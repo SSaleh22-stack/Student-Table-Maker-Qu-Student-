@@ -2,7 +2,7 @@
   "expo": {
     "name": "QU Student",
     "slug": "qu-student",
-    "version": "1.0.2",
+    "version": "1.0.4",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "qustudent",
@@ -132,6 +132,38 @@
               "mimeType": "application/zip"
             }
           ]
+        },
+        {
+          "action": "VIEW",
+          "category": [
+            "DEFAULT"
+          ],
+          "data": [
+            {
+              "scheme": "content",
+              "mimeType": "multipart/related"
+            },
+            {
+              "scheme": "file",
+              "mimeType": "multipart/related"
+            },
+            {
+              "scheme": "content",
+              "mimeType": "application/x-mimearchive"
+            },
+            {
+              "scheme": "file",
+              "mimeType": "application/x-mimearchive"
+            },
+            {
+              "scheme": "content",
+              "mimeType": "text/html"
+            },
+            {
+              "scheme": "file",
+              "mimeType": "text/html"
+            }
+          ]
         }
       ]
     },
@@ -168,7 +200,10 @@
               "image/*",
               "application/octet-stream",
               "application/zip",
-              "application/vnd.qustudent.qunote"
+              "application/vnd.qustudent.qunote",
+              "multipart/related",
+              "application/x-mimearchive",
+              "text/html"
             ],
             "multipleShareMimeTypes": [
               "image/*",

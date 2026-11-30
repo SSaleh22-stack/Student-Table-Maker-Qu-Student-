@@ -11,14 +11,44 @@
  *
  * Never throws (a throw here can crash the app): any failure falls back to the path as it came.
  */
-import { File } from 'expo-file-system';
+import { File, FileMode } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 
+import { isSavedPageFile, looksLikeSavedPage, utf8Decode } from '@/lib/portal/savedPage';
+import { importPageHref, setIncomingPage } from '@/lib/portal/sharedImport';
 import type { IncomingFile } from '@/notebook/contracts/importing';
 import { nameFromUri, setIncoming } from '@/notebook/import/incoming';
 
 const RECEIVE = '/notebook/receive';
+
+/** The first bytes of a file, as text ('' when it cannot be read). */
+async function headOf(uri: string): Promise<string> {
+  let handle: ReturnType<File['open']> | null = null;
+  try {
+    handle = new File(uri).open(FileMode.ReadOnly);
+    return utf8Decode(await handle.readBytes(1024));
+  } catch {
+    return '';
+  } finally {
+    try {
+      handle?.close();
+    } catch {
+      // Nothing to release.
+    }
+  }
+}
+
+/**
+ * True for a saved web page: by its name or MIME type, else (a nameless content:// file, or one
+ * Android calls application/octet-stream) by its first bytes. PDFs and notebooks never match.
+ */
+async function isSavedPage(uri: string, name?: string, mimeType?: string): Promise<boolean> {
+  if (isSavedPageFile(name, mimeType)) return true;
+  if (name && /\.(pdf|qunote|zip|png|jpe?g|heic|webp|gif)$/i.test(name)) return false;
+  if (mimeType && !/^application\/octet-stream$/i.test(mimeType)) return false;
+  return looksLikeSavedPage(await headOf(uri));
+}
 
 function isShareLink(path: string): boolean {
   // '<scheme>://expo-sharing' (optionally with a path or query).
@@ -53,7 +83,10 @@ async function sharedFiles(): Promise<IncomingFile[]> {
   const payloads = await Sharing.getResolvedSharedPayloadsAsync();
   const out: IncomingFile[] = [];
   for (const p of payloads) {
-    if (!p.contentUri || p.contentType === 'text' || p.contentType === 'website' || p.contentType == null) continue;
+    if (!p.contentUri || p.contentType == null || p.shareType === 'text' || p.shareType === 'url') continue;
+    // A shared .html file resolves as 'website' too, but expo-sharing copied it into its cache
+    // (a file: URI, written "file:/data/…" with one slash). Only a real link share is skipped.
+    if ((p.contentType === 'text' || p.contentType === 'website') && !/^file:/i.test(p.contentUri)) continue;
     const file: IncomingFile = {
       uri: p.contentUri,
       name: p.originalName || nameFromUri(p.contentUri),
@@ -74,11 +107,18 @@ export async function redirectSystemPath({ path }: { path: string; initial: bool
     if (isShareLink(path)) {
       const files = await sharedFiles();
       if (!files.length) return '/';
+      if (files.length === 1 && (await isSavedPage(files[0].uri, files[0].name, files[0].mimeType))) {
+        // A saved copy of the offered courses page (Chrome ⋮ → Download) goes to the course import.
+        return importPageHref(setIncomingPage({ uri: files[0].uri, name: files[0].name, sharedPayload: true }));
+      }
       setIncoming(files);
       return RECEIVE;
     }
     if (path.startsWith('file://') || path.startsWith('content://')) {
       const meta = fileMeta(path);
+      if (await isSavedPage(path, meta.name)) {
+        return importPageHref(setIncomingPage({ uri: path, name: meta.name, sharedPayload: false }));
+      }
       setIncoming([
         {
           uri: path,
