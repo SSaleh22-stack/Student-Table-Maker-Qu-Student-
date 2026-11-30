@@ -57,7 +57,7 @@ export default function ImportScreen() {
   const browser = mode === 'browser';
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <View style={styles.top}>
+      <View style={[styles.top, { flexDirection: row }]}>
         <IconButton
           icon={browser ? 'back' : 'x'}
           label={browser ? tr('رجوع', 'Back') : tr('إغلاق', 'Close')}
