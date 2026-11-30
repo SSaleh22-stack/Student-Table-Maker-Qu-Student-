@@ -15,6 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IntroAnimation } from '@/components/IntroAnimation';
 import { LectureFollowUps } from '@/components/LectureFollowUps';
+import { SharedImportWatcher } from '@/components/SharedImportWatcher';
 import { UpdateGate } from '@/components/UpdateGate';
 import { WidgetSync } from '@/components/WidgetSync';
 import { useLang, useLanguageBoot } from '@/lib/i18n';
@@ -99,12 +100,14 @@ export default function RootLayout() {
               <TaskReminderActions />
               <LectureFollowUps />
               <WidgetSync />
+              <SharedImportWatcher />
               <StatusBar style="dark" />
               {/* Changing the language remounts every screen so text and layout direction update. */}
               <View key={lang} style={{ flex: 1 }}>
                 <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
                   <Stack.Screen name="(tabs)" />
                   <Stack.Screen name="import" options={{ presentation: 'fullScreenModal' }} />
+                  <Stack.Screen name="import-shared" options={{ presentation: 'fullScreenModal' }} />
                   <Stack.Screen name="summary" />
                   <Stack.Screen name="export" />
                   <Stack.Screen name="calendar" />
