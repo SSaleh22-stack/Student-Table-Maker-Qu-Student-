@@ -57,7 +57,7 @@ export default function ImportScreen() {
   const browser = mode === 'browser';
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <View style={styles.top}>
+      <View style={[styles.top, { flexDirection: row }]}>
         <IconButton
           icon={browser ? 'back' : 'x'}
           label={browser ? tr('رجوع', 'Back') : tr('إغلاق', 'Close')}
@@ -372,7 +372,7 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <View style={styles.top}>
+      <View style={[styles.top, { flexDirection: row }]}>
         <IconButton
           icon={onBack ? 'back' : 'x'}
           label={onBack ? tr('رجوع', 'Back') : tr('إغلاق', 'Close')}
@@ -520,7 +520,6 @@ function StepPill({ n, label, state }: { n: number; label: string; state: 'done'
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   top: {
-    flexDirection: row,
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
