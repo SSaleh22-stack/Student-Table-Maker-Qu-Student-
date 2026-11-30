@@ -92,7 +92,7 @@ export default function ImportScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <View style={styles.top}>
+      <View style={[styles.top, { flexDirection: row }]}>
         <IconButton icon="x" label={tr('إغلاق', 'Close')} tone="muted" onPress={goBack} />
         <View style={{ flex: 1, alignItems: 'center' }}>
           <AppText weight="bold" size={15} align="center">
@@ -299,7 +299,6 @@ function ImportedSheet({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   top: {
-    flexDirection: row,
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,

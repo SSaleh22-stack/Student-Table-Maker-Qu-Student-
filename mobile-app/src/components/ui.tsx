@@ -49,6 +49,7 @@ export function Button({
       accessibilityState={{ disabled: !!(disabled || loading) }}
       style={({ pressed }) => [
         styles.button,
+        { flexDirection: row },
         size === 'sm' ? styles.buttonSm : null,
         { backgroundColor: c.bg, borderColor: c.border ?? 'transparent', borderWidth: c.border ? 1 : 0 },
         (pressed || disabled) && { opacity: disabled ? 0.5 : 0.85 },
@@ -169,7 +170,7 @@ export function ScreenHeader({
   trailing?: ReactNode;
 }) {
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, { flexDirection: row }]}>
       {leading}
       <View style={{ flex: 1 }}>
         <AppText weight="bold" size={22}>
@@ -188,7 +189,6 @@ export function ScreenHeader({
 
 export const styles = StyleSheet.create({
   button: {
-    flexDirection: row,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -208,5 +208,5 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-  header: { flexDirection: row, alignItems: 'center', gap: 10, minHeight: 44 },
+  header: { alignItems: 'center', gap: 10, minHeight: 44 },
 });
