@@ -7,6 +7,7 @@ import {
   boundsOfPoints,
   boxCorners,
   emptyBounds,
+  inflateBounds,
   isEmptyBounds,
   itemBounds,
   itemsBounds,
@@ -26,7 +27,7 @@ import {
   pointInPolygon,
   segmentDistanceSq,
 } from '../../../src/notebook/core/ink/hittest.ts';
-import { getStroke, strokeOptions } from '../../../src/notebook/core/ink/freehand.ts';
+import { INK_FILL, inkCommands, inkMode } from '../../../src/notebook/core/ink/centerline.ts';
 import { outlineToCommands, outlineToSvgPath } from '../../../src/notebook/core/ink/outline.ts';
 import { polylineLength, resample, simplify, SIMPLIFY_EPSILON } from '../../../src/notebook/core/ink/resample.ts';
 import { straighten, streamlinePoints } from '../../../src/notebook/core/ink/smooth.ts';
@@ -263,7 +264,16 @@ describe('item bounds edge cases', () => {
       cases.push(stroke('s' + k, pts, { width: 1 + (k % 9) * 3, pressure: k % 2 === 0, tool: k % 5 === 0 ? 'highlighter' : 'pen' }));
     }
     for (const s of cases) {
-      const ob = boundsOfPoints(getStroke(s.pts, strokeOptions(s, true)), 2);
+      // every point the painter's commands pass through: stroke mode with the half width around it,
+      // fill mode (pressure) as drawn (line and conic end points lie on the capsules' circles)
+      const pts: number[] = [];
+      const fill = inkMode(s) === INK_FILL;
+      for (const c of inkCommands(s.pts, s)) {
+        if (c[0] === 0 || c[0] === 1) pts.push(c[1], c[2]);
+        else if (c[0] === 3) pts.push(c[3], c[4]);
+        else if (c[0] === 4) pts.push(c[1], c[2], c[3], c[4], c[5], c[6]);
+      }
+      const ob = inflateBounds(boundsOfPoints(pts, 2), fill ? 0 : s.width / 2);
       const b = itemBounds(s);
       const e = 1e-9;
       assert.ok(b[0] <= ob[0] + e && b[1] <= ob[1] + e && b[2] >= ob[2] - e && b[3] >= ob[3] - e, `${s.id}: ${b} vs ${ob}`);

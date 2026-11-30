@@ -13,9 +13,10 @@
  *   over              4 every other item (pen strokes, other shapes, text), in array order
  *
  * Geometry matches the Skia painter (src/notebook/ink/items.ts) item for item:
- * - strokes: the freehand outline of THE stroke style strokeOptions(item, true), as the quadratic
- *   outline curve of core/ink/outline.ts (the curve outlineToSvgPath writes), converted to cubic
- *   Béziers, filled with the nonzero rule
+ * - strokes: the append-only centerline of core/ink/centerline.ts (inkCommands, the screen's
+ *   geometry): stroked with round caps and joins at the stroke width (pen without pressure,
+ *   highlighter), or the union of capsules filled with the nonzero rule (pen with pressure; its
+ *   conic arcs written as the equivalent cubic Béziers)
  * - shapes: shapeOutline centerlines stroked with round caps and joins, filled first when item.fill is
  *   set; ellipses are true rotated ovals (4 Béziers); arrows are a stroked shaft plus a FILLED head;
  *   a one-point shape is a dot of the stroke width
@@ -33,9 +34,8 @@
  * Pure core: no Skia, no pdf-lib. The exporter (src/notebook/export/pdfExport.ts) turns the ops into
  * pdf-lib operators and resolves `images`.
  */
-import { getStroke, strokeOptions } from '../ink/freehand.ts';
 import { shapeOutline } from '../ink/bounds.ts';
-import { outlineToCommands } from '../ink/outline.ts';
+import { INK_STROKE, inkCommands, inkMode, inkWidth } from '../ink/centerline.ts';
 import type { Box, Hex, ImageItem, Page, PageItem, PaperSpec, ShapeItem, Size, StrokeItem, TextItem } from '../model/index.ts';
 import { patternFor } from '../paper/pattern.ts';
 
@@ -307,6 +307,18 @@ class OpWriter {
     this.curveTo(x0 + (2 / 3) * (qx - x0), y0 + (2 / 3) * (qy - y0), x + (2 / 3) * (qx - x), y + (2 / 3) * (qy - y), x, y, local);
   }
 
+  /**
+   * A conic segment from the current point (a circular arc of at most 90 degrees in this app) as the
+   * equivalent cubic: handles at 4/3 * w / (1 + w) of the way to the control point (the standard
+   * cubic approximation of a circular arc).
+   */
+  conicTo(qx: number, qy: number, x: number, y: number, weight: number, local: Mat | null = null): void {
+    const x0 = this.cx;
+    const y0 = this.cy;
+    const k = (4 / 3) * (weight / (1 + weight));
+    this.curveTo(x0 + k * (qx - x0), y0 + k * (qy - y0), x + k * (qx - x), y + k * (qy - y), x, y, local);
+  }
+
   close(): void {
     this.ops.push({ op: 'close' });
   }
@@ -404,16 +416,25 @@ function unitToRect(w: number, h: number): Mat {
 function writeStroke(w: OpWriter, s: StrokeItem): void {
   const pts = Array.isArray(s.pts) ? s.pts : [];
   if (pts.length < 3) return;
-  const cmds = outlineToCommands(getStroke(pts, strokeOptions(s, true)), true);
+  const cmds = inkCommands(pts, s);
   if (cmds.length === 0) return;
-  fillPath(w, s.color, () => {
-    for (const c of cmds) {
-      if (c[0] === 0) w.moveTo(c[1], c[2]);
-      else if (c[0] === 1) w.lineTo(c[1], c[2]);
+  const path = () => {
+    for (let k = 0; k < cmds.length; k++) {
+      const c = cmds[k];
+      if (c[0] === 0) {
+        // a move straight followed by another move draws nothing (a viewer could draw it as a dot)
+        const next = cmds[k + 1];
+        if (!next || next[0] === 0) continue;
+        w.moveTo(c[1], c[2]);
+      } else if (c[0] === 1) w.lineTo(c[1], c[2]);
       else if (c[0] === 2) w.quadTo(c[1], c[2], c[3], c[4]);
+      else if (c[0] === 3) w.conicTo(c[1], c[2], c[3], c[4], c[5]);
+      else if (c[0] === 4) w.curveTo(c[1], c[2], c[3], c[4], c[5], c[6]);
       else w.close();
     }
-  });
+  };
+  if (inkMode(s) === INK_STROKE) strokePath(w, s.color, inkWidth(s), 1, 1, path);
+  else fillPath(w, s.color, path);
 }
 
 function writeShape(w: OpWriter, s: ShapeItem): void {

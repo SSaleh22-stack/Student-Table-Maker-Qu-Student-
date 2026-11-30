@@ -3,10 +3,14 @@
  * renderPageImage (thumbnails, PNG export) all come through here, so the canvas, the pages grid and
  * the exports look the same. Drawing is in page points; the caller sets the canvas matrix.
  *
- * - Strokes: the freehand outline of core/ink/freehand.ts with THE stroke style strokeOptions(item,
- *   last = true) (pen with pressure 0.5x..1.5x, pen without pressure and highlighter constant width,
- *   round caps), turned into quads by outlineToCommands and filled (nonzero). The outline commands are
- *   cached per item object (items are immutable: every edit makes a new object).
+ * - Strokes: the append-only centerline of core/ink/centerline.ts (inkCommands), the same geometry
+ *   the wet ink draws, so lifting the pen changes nothing: a round-cap, round-join stroke of the
+ *   stroke's width (pen without pressure, highlighter), or the filled union of capsules (pen with
+ *   pressure, 0.5x..1.5x the width). A round stroke is turned into its fill outline HERE, once per
+ *   picture build (Skia.Path.Stroke at STROKE_PRECISION), so pictures hold fills: replaying a
+ *   stroke paint would re-stroke every visible stroke on the CPU on every scroll, zoom and
+ *   pixel-eraser frame. The commands are cached per item object (items are immutable: every edit
+ *   makes a new object).
  * - Shapes: the centerline of core/ink/bounds.ts shapeOutline, stroked with round caps and joins at
  *   item.width, filled first when item.fill is set. Ellipses are drawn as true ovals (rotated with the
  *   box); arrows are a stroked shaft plus a FILLED head triangle (left barb, tip, right barb) stroked
@@ -34,8 +38,8 @@ import {
 } from '@shopify/react-native-skia';
 
 import { shapeOutline } from '@/notebook/core/ink/bounds';
-import { getStroke, strokeOptions } from '@/notebook/core/ink/freehand';
-import { outlineToCommands, polygonToCommands } from '@/notebook/core/ink/outline';
+import { INK_STROKE, inkCommands, inkMode, inkWidth } from '@/notebook/core/ink/centerline';
+import { polygonToCommands } from '@/notebook/core/ink/outline';
 import type { Id, ImageItem, PageItem, ShapeItem, StrokeItem, TextItem } from '@/notebook/core/model';
 
 import { layoutText, paintTextLayout } from './textLayout';
@@ -63,12 +67,19 @@ export function isHighlighterItem(item: PageItem): boolean {
 
 const strokeCmds = new WeakMap<StrokeItem, number[][]>();
 
-/** Skia path commands of a committed stroke's outline (cached per item object). */
+/**
+ * Resolution scale of a stroke's fill outline (Skia.Path.Stroke precision): device px per page pt at
+ * the deepest zoom (layout scale ~1.6 x zoom 4 x 3x screens, rounded up), so the outline stays well
+ * under a pixel from the live stroke Skia draws with the canvas matrix.
+ */
+const STROKE_PRECISION = 20;
+
+/** Skia path commands of a committed stroke (cached per item object); paint them with strokeInkPaint. */
 export function strokeCommands(s: StrokeItem): number[][] {
   let cmds = strokeCmds.get(s);
   if (!cmds) {
     const pts = Array.isArray(s.pts) ? s.pts : [];
-    cmds = pts.length >= 3 ? outlineToCommands(getStroke(pts, strokeOptions(s, true)), true) : [];
+    cmds = pts.length >= 3 ? inkCommands(pts, s) : [];
     strokeCmds.set(s, cmds);
   }
   return cmds;
@@ -93,13 +104,48 @@ function withPath(cmds: number[][], fn: (path: SkPath) => void): void {
   }
 }
 
-function drawStroke(c: SkCanvas, s: StrokeItem, alpha: number): void {
-  const paint = colorPaint(s.color, alpha);
-  try {
-    withPath(strokeCommands(s), (path) => c.drawPath(path, paint));
-  } finally {
-    paint.dispose();
+/** The paint of a committed stroke's commands: a round stroke of its width, or a fill (pressure pen). */
+function strokeInkPaint(s: StrokeItem, alpha: number): SkPaint {
+  const p = colorPaint(s.color, alpha);
+  if (inkMode(s) === INK_STROKE) {
+    p.setStyle(PaintStyle.Stroke);
+    p.setStrokeWidth(inkWidth(s));
+    p.setStrokeCap(StrokeCap.Round);
+    p.setStrokeJoin(StrokeJoin.Round);
   }
+  return p;
+}
+
+function drawStroke(c: SkCanvas, s: StrokeItem, alpha: number): void {
+  if (inkMode(s) !== INK_STROKE) {
+    const paint = colorPaint(s.color, alpha);
+    try {
+      withPath(strokeCommands(s), (path) => c.drawPath(path, paint));
+    } finally {
+      paint.dispose();
+    }
+    return;
+  }
+  withPath(strokeCommands(s), (path) => {
+    const outline = Skia.Path.Stroke(path, { width: inkWidth(s), cap: StrokeCap.Round, join: StrokeJoin.Round, precision: STROKE_PRECISION });
+    if (!outline) {
+      // no outline (should not happen): draw the stroke itself
+      const paint = strokeInkPaint(s, alpha);
+      try {
+        c.drawPath(path, paint);
+      } finally {
+        paint.dispose();
+      }
+      return;
+    }
+    const paint = colorPaint(s.color, alpha);
+    try {
+      c.drawPath(outline, paint);
+    } finally {
+      paint.dispose();
+      outline.dispose();
+    }
+  });
 }
 
 function strokePaint(s: ShapeItem, alpha: number): SkPaint {

@@ -203,9 +203,10 @@
     "tests": []
   },
   "P05": {
-    "title": "Ink geometry core: vendored freehand + incremental wet outline, smoothing, simplify, matrices, bounds, hit test, stroke+pixel erase, lasso, transforms, ruler snap, straighten",
+    "title": "Ink geometry core: append-only centerline (wet + committed), vendored freehand + incremental wet outline, smoothing, simplify, matrices, bounds, hit test, stroke+pixel erase, lasso, transforms, ruler snap, straighten",
     "wave": 2,
     "files": [
+      "src/notebook/core/ink/centerline.ts",
       "src/notebook/core/ink/freehand.ts",
       "src/notebook/core/ink/wetOutline.ts",
       "src/notebook/core/ink/outline.ts",
@@ -218,6 +219,7 @@
       "src/notebook/core/ink/lasso.ts",
       "src/notebook/core/ink/ruler.ts",
       "src/notebook/core/ink/transform.ts",
+      "tests/notebook/ink/centerline.test.ts",
       "tests/notebook/ink/freehand.test.ts",
       "tests/notebook/ink/wetOutline.test.ts",
       "tests/notebook/ink/hittest.test.ts",
@@ -227,6 +229,7 @@
       "tests/notebook/ink/ruler.test.ts"
     ],
     "tests": [
+      "tests/notebook/ink/centerline.test.ts",
       "tests/notebook/ink/freehand.test.ts",
       "tests/notebook/ink/wetOutline.test.ts",
       "tests/notebook/ink/hittest.test.ts",

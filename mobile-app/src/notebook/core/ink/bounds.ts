@@ -11,7 +11,8 @@
  * - rect: the box corners. ellipse: the box ellipse in ELLIPSE_SEGMENTS segments.
  */
 import type { Box, PageItem, ShapeItem, StrokeItem } from '../model/index.ts';
-import { getStrokePoints, maxOutlineRadius, strokeOptions } from './freehand.ts';
+import { inkCenterBounds, inkCenterQuickBounds } from './centerline.ts';
+import { maxOutlineRadius, strokeOptions } from './freehand.ts';
 
 export const ELLIPSE_SEGMENTS = 48;
 
@@ -199,45 +200,20 @@ export function shapeOutline(s: ShapeItem): ShapeOutline {
   return { pts: out, closed: true };
 }
 
-/** Half the visible ink width of a stroke at its widest (freehand's largest radius). */
+/** Half the visible ink width of a stroke at its widest (the largest radius: 0.75 x width with pressure). */
 export function strokeHalfWidth(s: Pick<StrokeItem, 'tool' | 'width' | 'pressure'>): number {
   'worklet';
   return maxOutlineRadius(strokeOptions(s, true));
-}
-
-/**
- * Extra reach of a committed stroke's start cap beyond halfWidth. When the stroke points span less
- * than 3 pt, upstream drops the leading points as end noise and swings the start cap around the
- * first point from the first KEPT outline point, so the cap reaches halfWidth + up to 3 pt (bounded
- * by the stroke's extent) from the first point. Longer strokes keep their first point: 0.
- */
-function shortStrokeCapReach(s: Pick<StrokeItem, 'tool' | 'width' | 'pressure' | 'pts'>, b: ArrayLike<number>): number {
-  'worklet';
-  const pts = s.pts;
-  const n = Math.floor(pts.length / 3);
-  const diag = Math.hypot(b[2] - b[0], b[3] - b[1]);
-  if (diag < 3) return diag;
-  const o = (n - 1) * 3;
-  // the last stroke point of a committed stroke is the last raw point
-  if (Math.hypot(pts[o] - pts[0], pts[o + 1] - pts[1]) >= 3) return 0;
-  const sp = getStrokePoints(pts, strokeOptions(s, true));
-  const k = Math.floor(sp.length / 7);
-  if (k > 0 && sp[(k - 1) * 7 + 6] >= 3) return 0;
-  return Math.min(3, diag);
 }
 
 /** Axis-aligned bounds of what an item draws (ink width included). */
 export function itemBounds(item: PageItem): number[] {
   'worklet';
   if (item.kind === 'stroke') {
-    const b = boundsOfPoints(item.pts, 3);
+    // the centerline of core/ink/centerline.ts (what the painter and the wet ink draw), plus the ink
+    const b = inkCenterBounds(item.pts, item);
     if (isEmptyBounds(b)) return b;
-    // freehand draws a single point as a short capsule to (x + 1, y + 1) (upstream behaviour)
-    if (item.pts.length < 6) {
-      b[2] += 1;
-      b[3] += 1;
-    }
-    return inflateBounds(b, strokeHalfWidth(item) + shortStrokeCapReach(item, b));
+    return inflateBounds(b, strokeHalfWidth(item));
   }
   if (item.kind === 'shape') {
     const box = item.box;
@@ -256,6 +232,19 @@ export function itemBounds(item: PageItem): number[] {
     return inflateBounds(boundsOfPoints(shapeOutline(item).pts, 2), item.width / 2);
   }
   return boundsOfBox(item.box);
+}
+
+/**
+ * A box that holds itemBounds, cheaper for strokes (no curve handles computed). For prefilters that
+ * run over every item before an exact test (hit tests, the eraser, the lasso); itemBounds stays the
+ * tight box (selection frames).
+ */
+export function itemQuickBounds(item: PageItem): number[] {
+  'worklet';
+  if (item.kind !== 'stroke') return itemBounds(item);
+  const b = inkCenterQuickBounds(item.pts, item);
+  if (isEmptyBounds(b)) return b;
+  return inflateBounds(b, strokeHalfWidth(item));
 }
 
 /** Union of itemBounds (empty bounds for no items). */

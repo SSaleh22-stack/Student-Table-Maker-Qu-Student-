@@ -1,0 +1,339 @@
+diff --git a/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/core/GestureHandler.kt b/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/core/GestureHandler.kt
+index 1b6c7a9..f432d2d 100644
+--- a/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/core/GestureHandler.kt
++++ b/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/core/GestureHandler.kt
+@@ -92,6 +92,11 @@ open class GestureHandler {
+     private set
+   var allTouchesPayload: WritableArray? = null
+     private set
++
++  // PATCH: every sample (MotionEvent history + current) of the changed pointers, flat doubles with
++  // stride 5: id, x (dp), y (dp), eventTime (ms), pressure. Null when the event carried none.
++  var coalescedTouchesPayload: WritableArray? = null
++    private set
+   var touchEventType = RNGestureHandlerTouchEvent.EVENT_UNDETERMINED
+     private set
+   var trackedPointersCount = 0
+@@ -443,6 +448,7 @@ open class GestureHandler {
+ 
+   private fun dispatchTouchDownEvent(event: MotionEvent, sourceEvent: MotionEvent) {
+     changedTouchesPayload = null
++    coalescedTouchesPayload = null
+     touchEventType = RNGestureHandlerTouchEvent.EVENT_TOUCH_DOWN
+     val pointerId = event.getPointerId(event.actionIndex)
+     val offsetX = sourceEvent.rawX - sourceEvent.x
+@@ -471,6 +477,7 @@ open class GestureHandler {
+ 
+     extractAllPointersData()
+     changedTouchesPayload = null
++    coalescedTouchesPayload = null
+     touchEventType = RNGestureHandlerTouchEvent.EVENT_TOUCH_UP
+     val offsetX = sourceEvent.rawX - sourceEvent.x
+     val offsetY = sourceEvent.rawY - sourceEvent.y
+@@ -489,8 +496,28 @@ open class GestureHandler {
+     dispatchTouchEvent()
+   }
+ 
++  // PATCH: `event` is the orchestrator's MotionEvent.obtain copy, transformed into the handler's
++  // coordinate view (GestureHandlerOrchestrator.deliverEventToGestureHandler), and still carries the
++  // batched history: getHistoricalX/Y are in the same space as getX/getY.
++  private fun addCoalescedSamples(event: MotionEvent, index: Int, pointerId: Int) {
++    val out = coalescedTouchesPayload ?: Arguments.createArray().also { coalescedTouchesPayload = it }
++    for (h in 0 until event.historySize) {
++      out.pushDouble(pointerId.toDouble())
++      out.pushDouble(PixelUtil.toDIPFromPixel(event.getHistoricalX(index, h)).toDouble())
++      out.pushDouble(PixelUtil.toDIPFromPixel(event.getHistoricalY(index, h)).toDouble())
++      out.pushDouble(event.getHistoricalEventTime(h).toDouble())
++      out.pushDouble(event.getHistoricalPressure(index, h).toDouble())
++    }
++    out.pushDouble(pointerId.toDouble())
++    out.pushDouble(PixelUtil.toDIPFromPixel(event.getX(index)).toDouble())
++    out.pushDouble(PixelUtil.toDIPFromPixel(event.getY(index)).toDouble())
++    out.pushDouble(event.eventTime.toDouble())
++    out.pushDouble(event.getPressure(index).toDouble())
++  }
++
+   private fun dispatchTouchMoveEvent(event: MotionEvent, sourceEvent: MotionEvent) {
+     changedTouchesPayload = null
++    coalescedTouchesPayload = null
+     touchEventType = RNGestureHandlerTouchEvent.EVENT_TOUCH_MOVE
+     val offsetX = sourceEvent.rawX - sourceEvent.x
+     val offsetY = sourceEvent.rawY - sourceEvent.y
+@@ -507,6 +534,7 @@ open class GestureHandler {
+         pointer.absoluteY = sourceEvent.getY(i) + offsetY - windowOffset[1]
+ 
+         addChangedPointer(pointer)
++        addCoalescedSamples(event, i, pointerId)
+         pointersAdded++
+       }
+     }
+@@ -549,6 +577,7 @@ open class GestureHandler {
+   private fun cancelPointers() {
+     touchEventType = RNGestureHandlerTouchEvent.EVENT_TOUCH_CANCEL
+     changedTouchesPayload = null
++    coalescedTouchesPayload = null
+     extractAllPointersData()
+ 
+     for (pointer in trackedPointers) {
+@@ -599,6 +628,12 @@ open class GestureHandler {
+     return result
+   }
+ 
++  fun consumeCoalescedTouchesPayload(): WritableArray? {
++    val result = coalescedTouchesPayload
++    coalescedTouchesPayload = null
++    return result
++  }
++
+   private fun moveToState(newState: Int) {
+     UiThreadUtil.assertOnUiThread()
+     if (state == newState) {
+diff --git a/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/react/events/RNGestureHandlerTouchEvent.kt b/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/react/events/RNGestureHandlerTouchEvent.kt
+index 0d20984..d026379 100644
+--- a/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/react/events/RNGestureHandlerTouchEvent.kt
++++ b/node_modules/react-native-gesture-handler/android/src/main/java/com/swmansion/gesturehandler/react/events/RNGestureHandlerTouchEvent.kt
+@@ -71,6 +71,9 @@ class RNGestureHandlerTouchEvent private constructor() : Event<RNGestureHandlerT
+ 
+       putArray("changedTouches", handler.consumeChangedTouchesPayload() ?: Arguments.createArray())
+       putArray("allTouches", handler.consumeAllTouchesPayload() ?: Arguments.createArray())
++      // PATCH: same keys and layout as the iOS codegen event (predicted samples are iOS only).
++      putArray("coalescedTouches", handler.consumeCoalescedTouchesPayload() ?: Arguments.createArray())
++      putArray("predictedTouches", Arguments.createArray())
+ 
+       if (handler.isAwaiting && handler.state == GestureHandler.STATE_ACTIVE) {
+         putInt("state", GestureHandler.STATE_BEGAN)
+diff --git a/node_modules/react-native-gesture-handler/apple/RNGestureHandlerManager.mm b/node_modules/react-native-gesture-handler/apple/RNGestureHandlerManager.mm
+index ba06fea..57b471b 100644
+--- a/node_modules/react-native-gesture-handler/apple/RNGestureHandlerManager.mm
++++ b/node_modules/react-native-gesture-handler/apple/RNGestureHandlerManager.mm
+@@ -450,6 +450,14 @@ static BOOL RNGHIsScreensTouchHandlerHost(RNGHUIView *view)
+   }
+ }
+ 
++// PATCH: NSData of doubles (stride 5) -> the codegen std::vector<double>.
++static void RNGHCopySamples(NSData *data, std::vector<double> &out)
++{
++  const NSUInteger n = data.length / sizeof(double);
++  const double *p = static_cast<const double *>(data.bytes);
++  out.assign(p, p + n);
++}
++
+ - (void)sendNativeTouchEventForGestureHandler:(RNGestureHandler *)handler
+                               withPointerType:(NSInteger)pointerType
+                                forHandlerType:(RNGestureHandlerEventHandlerType)eventHandlerType
+@@ -488,6 +496,9 @@ static BOOL RNGHIsScreensTouchHandlerHost(RNGHUIView *view)
+       });
+     }
+ 
++    RNGHCopySamples(handler.pointerTracker.coalescedPointersData, nativeEvent.coalescedTouches);
++    RNGHCopySamples(handler.pointerTracker.predictedPointersData, nativeEvent.predictedTouches);
++
+     [detector dispatchReanimatedTouchEvent:nativeEvent];
+   } else {
+     facebook::react::RNGestureHandlerDetectorEventEmitter::OnGestureHandlerTouchEvent nativeEvent = {
+@@ -520,6 +531,9 @@ static BOOL RNGHIsScreensTouchHandlerHost(RNGHUIView *view)
+       });
+     }
+ 
++    RNGHCopySamples(handler.pointerTracker.coalescedPointersData, nativeEvent.coalescedTouches);
++    RNGHCopySamples(handler.pointerTracker.predictedPointersData, nativeEvent.predictedTouches);
++
+     [detector dispatchTouchEvent:nativeEvent];
+   }
+ }
+diff --git a/node_modules/react-native-gesture-handler/apple/RNGestureHandlerPointerTracker.h b/node_modules/react-native-gesture-handler/apple/RNGestureHandlerPointerTracker.h
+index 446b769..6014563 100644
+--- a/node_modules/react-native-gesture-handler/apple/RNGestureHandlerPointerTracker.h
++++ b/node_modules/react-native-gesture-handler/apple/RNGestureHandlerPointerTracker.h
+@@ -12,6 +12,10 @@
+ @property (nonatomic) NSArray<NSDictionary *> *changedPointersData;
+ @property (nonatomic) NSArray<NSDictionary *> *allPointersData;
+ @property (nonatomic) int trackedPointersCount;
++// PATCH: flat doubles, stride 5: id, x, y, timestampMs, force (see the detector spec). NSData keeps
++// this header plain Objective-C (Handlers/*.m import it through RNGestureHandler.h).
++@property (nonatomic, readonly) NSData *coalescedPointersData;
++@property (nonatomic, readonly) NSData *predictedPointersData;
+ 
+ - (id)initWithGestureHandler:(RNGestureHandler *)gestureHandler;
+ 
+diff --git a/node_modules/react-native-gesture-handler/apple/RNGestureHandlerPointerTracker.mm b/node_modules/react-native-gesture-handler/apple/RNGestureHandlerPointerTracker.mm
+index b2cb301..cb3862a 100644
+--- a/node_modules/react-native-gesture-handler/apple/RNGestureHandlerPointerTracker.mm
++++ b/node_modules/react-native-gesture-handler/apple/RNGestureHandlerPointerTracker.mm
+@@ -8,6 +8,9 @@
+   __weak RNGestureHandler *_gestureHandler;
+   RNGHUITouch *_trackedPointers[MAX_POINTERS_COUNT];
+   int _trackedPointersCount;
++  // PATCH: coalesced / predicted samples of the current event (stride 5 doubles).
++  NSMutableData *_coalesced;
++  NSMutableData *_predicted;
+ }
+ 
+ - (id)initWithGestureHandler:(id)gestureHandler
+@@ -16,6 +19,8 @@
+   _trackedPointersCount = 0;
+   _changedPointersData = nil;
+   _allPointersData = nil;
++  _coalesced = [NSMutableData dataWithCapacity:16 * 5 * sizeof(double)];
++  _predicted = [NSMutableData dataWithCapacity:4 * 5 * sizeof(double)];
+ 
+   for (int i = 0; i < MAX_POINTERS_COUNT; i++) {
+     _trackedPointers[i] = nil;
+@@ -24,6 +29,58 @@
+   return self;
+ }
+ 
++- (NSData *)coalescedPointersData
++{
++  return _coalesced;
++}
++
++- (NSData *)predictedPointersData
++{
++  return _predicted;
++}
++
++- (void)clearSamples
++{
++  _coalesced.length = 0;
++  _predicted.length = 0;
++}
++
++#if !TARGET_OS_OSX
++static void RNGHAppendSample(NSMutableData *data, int index, UITouch *t, UIView *view)
++{
++  // preciseLocationInView: is Apple's recommendation for drawing (sub-point for Apple Pencil; the
++  // same as locationInView: for a finger).
++  CGPoint p = [t preciseLocationInView:view];
++  double s[5] = {
++      (double)index,
++      p.x,
++      p.y,
++      t.timestamp * 1000.0,
++      t.maximumPossibleForce > 0 ? t.force / t.maximumPossibleForce : -1.0,
++  };
++  [data appendBytes:s length:sizeof(s)];
++}
++
++// Appends every coalesced (and, when asked, predicted) sample of one changed touch.
++- (void)appendSamplesOf:(UITouch *)touch index:(int)index event:(UIEvent *)event predicted:(BOOL)withPredicted
++{
++  UIView *view = _gestureHandler.recognizer.view;
++  NSArray<UITouch *> *coalesced = [event coalescedTouchesForTouch:touch];
++  if (coalesced.count == 0) {
++    RNGHAppendSample(_coalesced, index, touch, view);
++  } else {
++    for (UITouch *c in coalesced) {
++      RNGHAppendSample(_coalesced, index, c, view);
++    }
++  }
++  if (withPredicted) {
++    for (UITouch *p in [event predictedTouchesForTouch:touch]) {
++      RNGHAppendSample(_predicted, index, p, view);
++    }
++  }
++}
++#endif
++
+ - (int)registerTouch:(RNGHUITouch *)touch
+ {
+   for (int index = 0; index < MAX_POINTERS_COUNT; index++) {
+@@ -126,6 +183,7 @@
+   }
+ 
+   _eventType = RNGHTouchEventTypePointerDown;
++  [self clearSamples];
+ 
+   NSDictionary *data[touches.count];
+   int changedCount = 0;
+@@ -159,6 +217,7 @@
+   }
+ 
+   _eventType = RNGHTouchEventTypePointerMove;
++  [self clearSamples];
+ 
+   NSDictionary *data[touches.count];
+   int changedCount = 0;
+@@ -175,6 +234,8 @@
+     // Replace the stored mouse-down event with the latest one so extractAllTouches
+     // reads the pointer's current position, not where the sequence started.
+     _trackedPointers[index] = touch;
++#else
++    [self appendSamplesOf:touch index:index event:event predicted:YES];
+ #endif
+ 
+     data[changedCount++] = [self extractPointerData:index forTouch:touch];
+@@ -211,6 +272,7 @@
+   [self extractAllTouches];
+ 
+   _eventType = RNGHTouchEventTypePointerUp;
++  [self clearSamples];
+ 
+   NSDictionary *data[touches.count];
+   int changedCount = 0;
+@@ -223,6 +285,11 @@
+       continue;
+     }
+ 
++#if !TARGET_OS_OSX
++    // The lift can carry samples that never got their own touchesMoved.
++    [self appendSamplesOf:touch index:index event:event predicted:NO];
++#endif
++
+     _trackedPointersCount--;
+     data[changedCount++] = [self extractPointerData:index forTouch:touch];
+   }
+@@ -265,6 +332,7 @@
+ 
+ - (void)cancelPointers
+ {
++  [self clearSamples];
+   // extract all touches first to include the ones that were just cancelled
+   [self extractAllTouches];
+ 
+diff --git a/node_modules/react-native-gesture-handler/lib/typescript/handlers/gestureHandlerCommon.d.ts b/node_modules/react-native-gesture-handler/lib/typescript/handlers/gestureHandlerCommon.d.ts
+index 094cc09..6e1b411 100644
+--- a/node_modules/react-native-gesture-handler/lib/typescript/handlers/gestureHandlerCommon.d.ts
++++ b/node_modules/react-native-gesture-handler/lib/typescript/handlers/gestureHandlerCommon.d.ts
+@@ -47,6 +47,8 @@ export type GestureTouchEvent = {
+     allTouches: TouchData[];
+     changedTouches: TouchData[];
+     pointerType: PointerType;
++    coalescedTouches?: number[];
++    predictedTouches?: number[];
+ };
+ export interface StylusData {
+     tiltX: number;
+diff --git a/node_modules/react-native-gesture-handler/src/handlers/gestureHandlerCommon.ts b/node_modules/react-native-gesture-handler/src/handlers/gestureHandlerCommon.ts
+index c7c0e94..1395897 100644
+--- a/node_modules/react-native-gesture-handler/src/handlers/gestureHandlerCommon.ts
++++ b/node_modules/react-native-gesture-handler/src/handlers/gestureHandlerCommon.ts
+@@ -163,6 +163,10 @@ export type GestureTouchEvent = {
+   allTouches: TouchData[];
+   changedTouches: TouchData[];
+   pointerType: PointerType;
++  /** PATCH: flat [id, x, y, timestampMs, force] samples of the changed touches, oldest first. */
++  coalescedTouches?: number[];
++  /** PATCH: flat [id, x, y, timestampMs, force] predicted samples (iOS only). */
++  predictedTouches?: number[];
+ };
+ 
+ export interface StylusData {
+diff --git a/node_modules/react-native-gesture-handler/src/specs/RNGestureHandlerDetectorNativeComponent.ts b/node_modules/react-native-gesture-handler/src/specs/RNGestureHandlerDetectorNativeComponent.ts
+index 0617534..d2c1f00 100644
+--- a/node_modules/react-native-gesture-handler/src/specs/RNGestureHandlerDetectorNativeComponent.ts
++++ b/node_modules/react-native-gesture-handler/src/specs/RNGestureHandlerDetectorNativeComponent.ts
+@@ -34,6 +34,13 @@ type GestureHandlerTouchEvent = Readonly<{
+     absoluteY: CodegenTypes.Double;
+   }[];
+   pointerType: CodegenTypes.Int32;
++  // PATCH (coalesced input): every hardware sample of the changed touches since the previous
++  // event, oldest first, flat with stride 5: [id, x, y, timestampMs, force, ...]. x / y are in the
++  // same coordinate space as changedTouches[].x / y. force is 0..1, or -1 when the device has none.
++  // timestampMs: iOS UITouch.timestamp * 1000 (seconds since boot), Android eventTime (uptime ms).
++  coalescedTouches: CodegenTypes.Double[];
++  // PATCH (predicted input, iOS only): UIKit's predicted samples, same layout. Empty on Android.
++  predictedTouches: CodegenTypes.Double[];
+ }>;
+ 
+ export interface VirtualChildrenProps {

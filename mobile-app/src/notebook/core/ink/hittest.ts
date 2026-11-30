@@ -15,7 +15,7 @@
  * flatEntry(item) gives one item's { bbox, pts } in exactly this format.
  */
 import type { PageItem, StrokeItem } from '../model/index.ts';
-import { boundsOfPoints, boxCorners, itemBounds, pointInBox, shapeOutline, strokeHalfWidth, toBoxLocal, boundsIntersect, inflateBounds } from './bounds.ts';
+import { boundsOfPoints, boxCorners, itemQuickBounds, pointInBox, shapeOutline, strokeHalfWidth, toBoxLocal, boundsIntersect, inflateBounds } from './bounds.ts';
 
 export const FLAT_BBOX_STRIDE = 5;
 
@@ -157,7 +157,7 @@ export function itemDistance(item: PageItem, x: number, y: number): number {
 export function hitItem(item: PageItem, x: number, y: number, radius: number): boolean {
   'worklet';
   if (item.kind === 'text' || item.kind === 'image') return pointInBox(item.box, x, y, radius);
-  const b = inflateBounds(itemBounds(item), radius);
+  const b = inflateBounds(itemQuickBounds(item), radius);
   if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) return false;
   return itemDistance(item, x, y) <= radius;
 }
@@ -173,7 +173,7 @@ export function nearestItemWithRec(items: readonly PageItem[], x: number, y: num
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     if (!it.rec) continue;
-    const b = inflateBounds(itemBounds(it), maxDist);
+    const b = inflateBounds(itemQuickBounds(it), maxDist);
     if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue;
     const d = itemDistance(it, x, y);
     if (d <= maxDist && d <= bestD) {
@@ -240,7 +240,7 @@ export function itemsIntersectingSegment(
     if (inkOnly || hlOnly) {
       if (!isErasable(it, hlOnly)) continue;
     }
-    if (!boundsIntersect(inflateBounds(itemBounds(it), radius), seg)) continue;
+    if (!boundsIntersect(inflateBounds(itemQuickBounds(it), radius), seg)) continue;
     if (segmentHitsItem(it, x0, y0, x1, y1, radius)) out.push(it.id);
   }
   return out;

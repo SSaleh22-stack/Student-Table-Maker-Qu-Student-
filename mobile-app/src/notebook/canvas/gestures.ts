@@ -5,6 +5,11 @@
  *   draw    useManualGesture with NO maxPointers. It locks to ONE pointer (the first that may draw,
  *           palm.ts shouldDraw) and ignores every other touch, so a palm landing mid-stroke never
  *           cancels the stroke. Pen, highlighter, eraser, and the forwarded lasso / shapes / text.
+ *           Ink takes EVERY hardware sample of the locked touch (coalescedTouches: Apple Pencil's
+ *           240 Hz samples, Android's batched history; patches/react-native-gesture-handler) in one
+ *           wet-ink step per event, and draws the predicted samples (iOS predictedTouches) as a
+ *           short provisional tip, so the line follows the pen closely and does not advance in
+ *           per-frame jumps.
  *   stylus  a pan with minDistance 0 that only reads stylusData (pressure): manual gestures carry
  *           none (Phase 0 spike).
  *   nav     a pan (one or two fingers) plus a pinch, simultaneous: zoom 1 to 4 about the focal
@@ -72,7 +77,7 @@ import { recognizeShape, type ShapeCandidate } from '@/notebook/core/shapes/reco
 import { insetsOf, setViewport, stopMotion, viewOf, viewportOf, type CanvasCore } from './useCanvasApi';
 import { shapeFromDrag, type ShapeDragKind } from '@/notebook/core/shapes/drag';
 
-import { clearEraserPath, clearShapePreview, setEraserPath, setPreview, setShapePreview, wetAdd, wetBegin, wetDiscard, wetEnd, wetReplace, type WetInk, type WetStyle } from './wetInk';
+import { clearEraserPath, clearShapePreview, setEraserPath, setPreview, setShapePreview, wetAddSamples, wetBegin, wetDiscard, wetEnd, wetReplace, type WetInk, type WetStyle } from './wetInk';
 
 // ===== tuning
 
@@ -86,6 +91,16 @@ export const PLAY_HIT_PX = 24;
 export const JS_ERASE_INTERVAL_MS = 16;
 /** The highlighter's straighten hold needs a stroke whose ends are at least this far apart (screen px). */
 export const STRAIGHT_MIN_PX = 24;
+/**
+ * Ink stores a sample once it is this far (screen px) from the last stored one; closer ones only move
+ * the head (the tip, redrawn every event). Denser points would add path work on every page redraw
+ * without changing what the eye sees.
+ */
+export const INK_MIN_STEP_PX = 0.75;
+/** ... and never closer than this (page pt: page files keep 0.1 pt, so denser points would only add noise). */
+export const INK_MIN_STEP_PT = 0.15;
+/** The predicted tip (iOS) reaches at most this far (screen px) beyond the last real sample. */
+export const PRED_MAX_PX = 12;
 
 // ===== payloads (plain data, safe for scheduleOnRN)
 
@@ -570,16 +585,66 @@ function beginInk(x: Ctx, s: DrawState, js: Js, c: GestureConfig, sx: number, sy
   s.mode = 'ink';
 }
 
-function moveInk(x: Ctx, s: DrawState, js: Js, sx: number, sy: number, now: number): void {
+/**
+ * The screen samples of touch `id` in a gesture-handler sample list (flat id, x, y, timestampMs,
+ * force; oldest first), as flat x, y, force (force < 0: none).
+ */
+function touchSamples(list: readonly number[] | undefined, id: number): number[] {
   'worklet';
-  const p = strokePoint(x, s, sx, sy);
-  if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return;
+  const out: number[] = [];
+  if (!list) return out;
+  for (let i = 0; i + 4 < list.length; i += 5) if (list[i] === id) out.push(list[i + 1], list[i + 2], list[i + 4]);
+  return out;
+}
+
+/**
+ * Adds the screen samples scr (flat x, y, force) to the live stroke in ONE wet-ink step, with the
+ * predicted samples pred (same layout) as its provisional tip.
+ */
+function moveInk(x: Ctx, s: DrawState, js: Js, scr: number[], pred: number[], now: number): void {
+  'worklet';
+  const samples: number[] = [];
+  let lx = NaN;
+  let ly = NaN;
+  for (let i = 0; i + 2 < scr.length; i += 3) {
+    const p = strokePoint(x, s, scr[i], scr[i + 1]);
+    if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+    // each Pencil / S Pen sample carries its own force (0..1); the stylus pan's value is the fallback
+    const f = scr[i + 2];
+    if (s.lockPtr === 'stylus' && f > 0) s.pressure = Math.min(1, f);
+    samples.push(p[0], p[1], inkPressure(s));
+    lx = p[0];
+    ly = p[1];
+  }
+  if (samples.length === 0) return;
+  // the predicted tip, capped at PRED_MAX_PX; none along a ruler (it would leave the edge)
+  const tip: number[] = [];
+  if (s.edge === 0 && pred.length >= 3) {
+    let left = PRED_MAX_PX / (s.z > 0 ? s.z : 1);
+    let px = lx;
+    let py = ly;
+    for (let i = 0; i + 2 < pred.length && left > 0; i += 3) {
+      const q = strokePoint(x, s, pred[i], pred[i + 1]);
+      if (!Number.isFinite(q[0]) || !Number.isFinite(q[1])) break;
+      const d = Math.hypot(q[0] - px, q[1] - py);
+      if (d > left) {
+        const k = left / d;
+        tip.push(px + (q[0] - px) * k, py + (q[1] - py) * k);
+        break;
+      }
+      tip.push(q[0], q[1]);
+      left -= d;
+      px = q[0];
+      py = q[1];
+    }
+  }
   const seq = x.wet.seq.get();
   const style = x.wet.style.get();
-  const done = wetAdd(x.wet, p[0], p[1], inkPressure(s));
+  const minDist = Math.max(INK_MIN_STEP_PT, INK_MIN_STEP_PX / (s.z > 0 ? s.z : 1));
+  const done = wetAddSamples(x.wet, samples, minDist, tip);
   // WET_MAX_POINTS: the first part is committed now and the stroke continues.
   if (done) commitInk(x, s, js, done, seq, style, null, false);
-  if (s.holdKind !== '') handleHold(x, s, js, updateHold(s.hold, p[0], p[1], now, holdTolerance(s.z)));
+  if (s.holdKind !== '') handleHold(x, s, js, updateHold(s.hold, lx, ly, now, holdTolerance(s.z)));
 }
 
 function endInk(x: Ctx, s: DrawState, js: Js): void {
@@ -935,11 +1000,28 @@ export function useCanvasGestures(
       const dy = t.y - s.downSy;
       const d = Math.sqrt(dx * dx + dy * dy);
       if (d > s.moved) s.moved = d;
+      if (s.mode === 'ink') {
+        // Every sample of the locked touch. A list without it: the pen did not move in this event
+        // (another touch did). No list at all (a build without the gesture-handler patch): the
+        // touch's current position.
+        const list = e.coalescedTouches;
+        let scr: number[];
+        if (list && list.length > 0) {
+          scr = touchSamples(list, s.lockId);
+          if (scr.length === 0) return;
+        } else {
+          if (t.x === s.lastSx && t.y === s.lastSy) return;
+          scr = [t.x, t.y, -1];
+        }
+        s.lastSx = t.x;
+        s.lastSy = t.y;
+        moveInk(x, s, js, scr, touchSamples(e.predictedTouches, s.lockId), now);
+        return;
+      }
       if (t.x === s.lastSx && t.y === s.lastSy) return;
       s.lastSx = t.x;
       s.lastSy = t.y;
-      if (s.mode === 'ink') moveInk(x, s, js, t.x, t.y, now);
-      else if (s.mode === 'erase') {
+      if (s.mode === 'erase') {
         const p = screenToPageOf(core.layout.get(), viewportOf(core), s.page, t.x, t.y);
         eraseSegment(x, s, js, p[0], p[1], now, false);
       } else if (s.mode === 'forward') moveForward(x, s, js, t.x, t.y, now);
@@ -954,6 +1036,11 @@ export function useCanvasGestures(
         if (mine) {
           const x: Ctx = { core, wet, ds, cfg, mirrors, dark, ringOn };
           const js: Js = { commitStroke, commitErase, eraseOnJs, forward, setTicking };
+          // the lift can carry samples that never got their own move event
+          if (s.mode === 'ink') {
+            const up = touchSamples(e.coalescedTouches, s.lockId);
+            if (up.length > 0) moveInk(x, s, js, up, [], nowMs());
+          }
           finishStroke(x, s, js, nowMs(), false);
         }
       }

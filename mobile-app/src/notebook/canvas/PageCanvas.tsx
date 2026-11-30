@@ -4,15 +4,19 @@
  * playback dimming. Contract: contracts/canvas.ts (PageCanvasProps, PageCanvasHandle via `ref`).
  *
  * STRUCTURE
- * - ONE Skia <Canvas opaque> (explicitly opaque, so Android backs it with a SurfaceView, the cheapest
- *   path). A <Group transform> holds the view transform (scale, tx, ty shared values written by the
- *   gestures on the UI runtime).
- * - PageLayer for the visible pages +-1 only (virtualized; their images are pinned under the 48 MB
- *   budget while mounted). Pages +-2 are loaded ahead. Background first: the paper fill shows before
- *   the pictures are built (PRD9-open-time).
- * - The wet ink (wetInk.ts, frozen path plus tail, built on the UI runtime from every pointer event:
- *   PRD9-ink-latency) and the dashed snap preview are drawn over the pages; the hold ring in screen
- *   space at the pen tip.
+ * - TWO Skia canvases, stacked in the gesture view. Each has its own recorder and redraws only when
+ *   its own shared values change:
+ *   - the PAGE canvas (<Canvas opaque>: explicitly opaque, so Android backs it with a SurfaceView, the
+ *     cheapest path). A <Group transform> holds the view transform (scale, tx, ty shared values
+ *     written by the gestures on the UI runtime). PageLayer for the visible pages +-1 only
+ *     (virtualized; their images are pinned under the 48 MB budget while mounted). Pages +-2 are
+ *     loaded ahead. Background first: the paper fill shows before the pictures are built
+ *     (PRD9-open-time). It redraws on scroll, zoom, a committed change and the pixel eraser.
+ *   - the INK canvas above it (transparent, pointerEvents none): the wet ink (wetInk.ts, built on the
+ *     UI runtime from every pointer sample: PRD9-ink-latency), the ghost, the dashed snap preview, the
+ *     shape preview and the hold ring (screen space at the pen tip). A pen event redraws only this
+ *     small scene, never the page's committed strokes, PDF tiles or images. On Android it is a
+ *     translucent SurfaceView too, placed above the page's (patches/@shopify+react-native-skia).
  * - The `overlays` prop renders in OverlayHost as SIBLING views above the canvas (pointerEvents
  *   'box-none') inside the OverlayContext provider (ruling (p)).
  * - Gestures: gestures.ts (the thread boundary is documented there). The JS side of every stroke is the
@@ -38,11 +42,15 @@
  * - 4000-point strokes: the stroke continues seamlessly across the automatic split.
  * - Zoom to 400 % on a PDF page: tiles sharpen after the view settles; the budget stays <= 48 MB.
  * - Android: no black flash or misplaced canvas while the editor route fades in and out (the
- *   SurfaceView of the opaque canvas during the transition); rotate the tablet mid-stroke.
+ *   SurfaceViews of both canvases during the transition); rotate the tablet mid-stroke; the live ink
+ *   shows ABOVE the page (ink canvas stacking) and the toolbars stay above both.
+ * - Writing (Pencil on a ProMotion iPad, a 60 Hz iPad, a finger on a phone): ink stays under the tip,
+ *   nothing behind the tip changes shape, the line flows without per-frame jumps, and the stroke
+ *   does not change when the pen lifts or when its picture replaces the wet ink.
  * - Apple Pencil double tap / squeeze follow the notebook settings (eraser, last tool, off).
  * - Playback: ink after the current moment is dimmed and catches up as the audio plays.
  */
-import { Canvas, Circle, DashPathEffect, Fill, Group, Paint, Path, type Transforms3d } from '@shopify/react-native-skia';
+import { Canvas, Circle, DashPathEffect, Fill, Group, Path, type Transforms3d } from '@shopify/react-native-skia';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type Ref } from 'react';
 import { AppState, PixelRatio, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -55,6 +63,7 @@ import { getSelection } from '@/notebook/canvas/selection';
 import { computeLayout, layoutCount, layoutScale, pageRect, LAYOUT_HEADER } from '@/notebook/core/canvas/layout';
 import { currentPage, visiblePages, type Viewport, type ViewSize } from '@/notebook/core/canvas/viewport';
 import type { PagePoint, ShapeSnapEvent, ToolId, ToolPointerHandler } from '@/notebook/core/contracts/tools';
+import { INK_FILL } from '@/notebook/core/ink/centerline';
 import { eraseItems } from '@/notebook/core/ink/erase';
 import { itemsIntersectingSegment, nearestItemWithRec } from '@/notebook/core/ink/hittest';
 import { PAGE_SIZES, newId, type Id, type Page, type PaperColor, type RecMark, type Size, type StrokeItem } from '@/notebook/core/model';
@@ -89,6 +98,8 @@ const PREVIEW_DASH_PX = [9, 7];
 const PREVIEW_FILL_OPACITY = 0.06;
 
 const EMPTY_IDS: readonly string[] = Object.freeze([]);
+/** The ink canvas is transparent: on Android a SurfaceView too (not a TextureView, which adds a frame). */
+const INK_CANVAS_ANDROID = { surfaceType: 'SurfaceView' as const };
 const hidden = getSelection().hidden;
 
 // ===== small worklets for the JS -> UI hops
@@ -381,48 +392,41 @@ function createBridge(wet: WetInk, setRange: (r: ViewRange) => void): Bridge {
 
 // ===== wet ink and hold ring (inside the Canvas)
 
-function WetLayer({ core, wet, hlLayer }: { core: CanvasCore; wet: WetInk; hlLayer: boolean }) {
+function WetLayer({ core, wet }: { core: CanvasCore; wet: WetInk }) {
   const liveT = useDerivedValue(() => pageTransformOf(core.layout.get(), wet.page.get()));
   const ghostT = useDerivedValue(() => pageTransformOf(core.layout.get(), wet.ghostPage.get()));
   const shapeT = useDerivedValue(() => pageTransformOf(core.layout.get(), wet.shapePage.get()));
   const shapeOn = useDerivedValue(() => (wet.shapePage.get() >= 0 ? 1 : 0));
   const livePen = useDerivedValue(() => (wet.tool.get() === 'pen' ? 1 : 0));
-  const liveHl = useDerivedValue(() => (wet.tool.get() === 'highlighter' ? 1 : 0));
+  const liveHl = useDerivedValue(() => (wet.tool.get() === 'highlighter' ? HIGHLIGHTER_ALPHA : 0));
   const ghostPen = useDerivedValue(() => (wet.ghostTool.get() === 'pen' ? 1 : 0));
-  const ghostHl = useDerivedValue(() => (wet.ghostTool.get() === 'highlighter' ? 1 : 0));
+  const ghostHl = useDerivedValue(() => (wet.ghostTool.get() === 'highlighter' ? HIGHLIGHTER_ALPHA : 0));
+  // the committed painter's paint (items.ts): a round stroke of the width, or a fill (pressure pen)
+  const liveStyle = useDerivedValue<'fill' | 'stroke'>(() => (wet.mode.get() === INK_FILL ? 'fill' : 'stroke'));
+  const ghostStyle = useDerivedValue<'fill' | 'stroke'>(() => (wet.ghostMode.get() === INK_FILL ? 'fill' : 'stroke'));
   // The dashed preview keeps its screen size at any zoom.
   const previewW = useDerivedValue(() => PREVIEW_STROKE_PX / Math.max(1e-6, layoutScale(core.layout.get()) * core.scale.get()));
   const dash = useDerivedValue(() => {
     const z = Math.max(1e-6, layoutScale(core.layout.get()) * core.scale.get());
     return [PREVIEW_DASH_PX[0] / z, PREVIEW_DASH_PX[1] / z];
   });
-  const hlPaint = hlLayer ? <Paint opacity={HIGHLIGHTER_ALPHA} /> : false;
-  const hlOpacity = hlLayer ? 1 : HIGHLIGHTER_ALPHA;
+  // A highlighter stroke is ONE path (wetInk.ts: tail = frozen + tip), drawn at the highlighter alpha
+  // with no layer: nothing in it is covered twice.
   return (
     <>
       <Group transform={ghostT}>
         <Group opacity={ghostPen}>
-          <Path path={wet.ghostFrozen} color={wet.ghostColor} />
-          <Path path={wet.ghostTail} color={wet.ghostColor} />
+          <Path path={wet.ghostFrozen} color={wet.ghostColor} style={ghostStyle} strokeWidth={wet.ghostWidth} strokeCap="round" strokeJoin="round" />
+          <Path path={wet.ghostTail} color={wet.ghostColor} style={ghostStyle} strokeWidth={wet.ghostWidth} strokeCap="round" strokeJoin="round" />
         </Group>
-        <Group layer={hlPaint} opacity={hlOpacity}>
-          <Group opacity={ghostHl}>
-            <Path path={wet.ghostFrozen} color={wet.ghostColor} />
-            <Path path={wet.ghostTail} color={wet.ghostColor} />
-          </Group>
-        </Group>
+        <Path path={wet.ghostFrozen} color={wet.ghostColor} opacity={ghostHl} style={ghostStyle} strokeWidth={wet.ghostWidth} strokeCap="round" strokeJoin="round" />
       </Group>
       <Group transform={liveT}>
         <Group opacity={livePen}>
-          <Path path={wet.frozen} color={wet.color} />
-          <Path path={wet.tail} color={wet.color} />
+          <Path path={wet.frozen} color={wet.color} style={liveStyle} strokeWidth={wet.width} strokeCap="round" strokeJoin="round" />
+          <Path path={wet.tail} color={wet.color} style={liveStyle} strokeWidth={wet.width} strokeCap="round" strokeJoin="round" />
         </Group>
-        <Group layer={hlPaint} opacity={hlOpacity}>
-          <Group opacity={liveHl}>
-            <Path path={wet.frozen} color={wet.color} />
-            <Path path={wet.tail} color={wet.color} />
-          </Group>
-        </Group>
+        <Path path={wet.tail} color={wet.color} opacity={liveHl} style={liveStyle} strokeWidth={wet.width} strokeCap="round" strokeJoin="round" />
         <Path path={wet.preview} color={nbColors.accent} opacity={PREVIEW_FILL_OPACITY} />
         <Path path={wet.preview} color={nbColors.accent} style="stroke" strokeWidth={previewW} strokeJoin="round">
           <DashPathEffect intervals={dash} />
@@ -672,6 +676,7 @@ function PageCanvasImpl(props: PageCanvasProps & { ref?: Ref<PageCanvasHandle> }
   const viewTransform = useDerivedValue(() => [{ translateX: core.tx.get() }, { translateY: core.ty.get() }, { scale: core.scale.get() }]);
   const onShown = bridge.onShown;
   const pixelEraser = tools.tool === 'eraser' && tools.eraser.mode === 'pixel';
+  const hasPages = view.w > 0 && layoutCount(layout) > 0;
   const k = layoutScale(layout);
   const fallbackPaper: PaperColor = defaults.color;
 
@@ -681,7 +686,7 @@ function PageCanvasImpl(props: PageCanvasProps & { ref?: Ref<PageCanvasHandle> }
         <View style={StyleSheet.absoluteFill} collapsable={false}>
           <Canvas style={StyleSheet.absoluteFill} opaque>
             <Fill color={nbColors.canvas} />
-            {view.w > 0 && layoutCount(layout) > 0 ? (
+            {hasPages ? (
               <Group transform={viewTransform}>
                 {mountedIds.map((id, j) => {
                   const i = mountLo + j;
@@ -711,7 +716,13 @@ function PageCanvasImpl(props: PageCanvasProps & { ref?: Ref<PageCanvasHandle> }
                     />
                   );
                 })}
-                <WetLayer core={core} wet={wet} hlLayer={tools.tool === 'highlighter'} />
+              </Group>
+            ) : null}
+          </Canvas>
+          <Canvas style={StyleSheet.absoluteFill} pointerEvents="none" android={INK_CANVAS_ANDROID}>
+            {hasPages ? (
+              <Group transform={viewTransform}>
+                <WetLayer core={core} wet={wet} />
               </Group>
             ) : null}
             <HoldRing ringOn={ringOn} />

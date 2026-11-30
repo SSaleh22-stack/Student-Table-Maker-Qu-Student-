@@ -1,0 +1,17 @@
+diff --git a/node_modules/@shopify/react-native-skia/android/src/main/java/com/reactnative/skia/SkiaSurfaceView.java b/node_modules/@shopify/react-native-skia/android/src/main/java/com/reactnative/skia/SkiaSurfaceView.java
+index ff2b6cc..7eeadfe 100644
+--- a/node_modules/@shopify/react-native-skia/android/src/main/java/com/reactnative/skia/SkiaSurfaceView.java
++++ b/node_modules/@shopify/react-native-skia/android/src/main/java/com/reactnative/skia/SkiaSurfaceView.java
+@@ -19,6 +19,12 @@ public class SkiaSurfaceView extends SurfaceView implements SurfaceHolder.Callba
+         mDebug = debug;
+         // Must be set before the surface is created.
+         setZOrderOnTop(zOrderOnTop);
++        // PATCH (QU Student notebook): a translucent SurfaceView stacked over an opaque one (the
++        // live-ink canvas over the page canvas) must sit above it; both stay behind the window, so
++        // React Native views above them still draw on top.
++        if (!zOrderOnTop && !opaque) {
++            setZOrderMediaOverlay(true);
++        }
+         setOpaque(opaque);
+         getHolder().addCallback(this);
+     }

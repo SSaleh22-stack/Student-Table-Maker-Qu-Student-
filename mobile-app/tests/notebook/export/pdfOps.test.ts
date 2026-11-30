@@ -129,15 +129,15 @@ describe('buildPageOps: draw order split', () => {
     assert.equal(underImages.length, 1);
     assert.match(underImages[0].key, /^asset:img1:/);
 
-    // group: two fills (highlighter stroke outline, highlighter rect stroke), opaque
+    // group: two strokes (the highlighter stroke's centerline, the highlighter rect), opaque
     assert.ok(ops.highlighterGroup.length > 0);
     assert.ok(!ops.highlighterGroup.some((o) => o.op === 'alpha'), 'the group is drawn opaque');
-    assert.equal(kinds(ops.highlighterGroup).filter((k) => k === 'fill').length, 1);
-    assert.equal(kinds(ops.highlighterGroup).filter((k) => k === 'stroke').length, 1);
+    assert.equal(kinds(ops.highlighterGroup).filter((k) => k === 'fill').length, 0);
+    assert.equal(kinds(ops.highlighterGroup).filter((k) => k === 'stroke').length, 2);
 
-    // over: pen stroke (fill), text (image), line (stroke) in that order
+    // over: pen stroke (stroke), text (image), line (stroke) in that order
     const seq = ops.over.filter((o) => o.op === 'fill' || o.op === 'stroke' || o.op === 'image').map((o) => o.op);
-    assert.deepEqual(seq, ['fill', 'image', 'stroke']);
+    assert.deepEqual(seq, ['stroke', 'image', 'stroke']);
     assert.deepEqual(
       ops.images.map((r) => r.kind),
       ['asset', 'text'],
@@ -179,15 +179,41 @@ describe('buildPageOps: geometry', () => {
     assert.ok(firstRule.op === 'moveTo' && near(firstRule.y, A4.h - pat.lines[0].y1));
   });
 
-  test('pen strokes are filled outlines made of cubic curves', () => {
+  test('pen strokes are round-capped centerlines of cubic curves at the pen width (the screen geometry)', () => {
     const ops = buildPageOps(paperPage([stroke('a', 'pen')]), blankTarget(A4));
     const k = kinds(ops.over);
     assert.equal(k[0], 'save');
     assert.ok(k.includes('moveTo'));
-    assert.ok(k.filter((x) => x === 'curveTo').length > 4);
-    assert.ok(k.indexOf('close') < k.indexOf('fill'));
+    // 4 points: 2 cubics, then the last interval as a line
+    assert.equal(k.filter((x) => x === 'curveTo').length, 2);
+    assert.equal(k.filter((x) => x === 'lineTo').length, 1);
+    assert.ok(!k.includes('fill'));
+    const lw = ops.over.find((o) => o.op === 'lineWidth');
+    assert.ok(lw && lw.op === 'lineWidth' && near(lw.w, 3));
+    assert.ok(ops.over.some((o) => o.op === 'lineCap' && o.cap === 1));
+    assert.ok(ops.over.some((o) => o.op === 'lineJoin' && o.join === 1));
+    // no lone moveTo: every moveTo is followed by a segment
+    for (let i = 0; i < k.length; i++) if (k[i] === 'moveTo') assert.ok(k[i + 1] === 'curveTo' || k[i + 1] === 'lineTo');
     const m = firstMove(ops.over);
     assert.ok(m && m.y > A4.h - 140 && m.y < A4.h - 80, 'y is flipped');
+  });
+
+  test('pressure pen strokes are filled capsules (closed, cubic arcs)', () => {
+    const ops = buildPageOps(paperPage([{ ...stroke('a', 'pen'), pressure: true }]), blankTarget(A4));
+    const k = kinds(ops.over);
+    assert.ok(k.includes('fill') && !k.includes('stroke'));
+    assert.equal(k.filter((x) => x === 'close').length, 3, 'one capsule per interval');
+    assert.ok(k.filter((x) => x === 'curveTo').length >= 12);
+    assert.ok(k.lastIndexOf('close') < k.indexOf('fill'));
+  });
+
+  test('a one-point stroke is a dot: a tiny round-capped line', () => {
+    const ops = buildPageOps(paperPage([{ ...stroke('a', 'pen'), pts: [50, 50, 0.5] }]), blankTarget(A4));
+    const k = kinds(ops.over);
+    assert.deepEqual(
+      k.filter((x) => x === 'moveTo' || x === 'lineTo' || x === 'stroke'),
+      ['moveTo', 'lineTo', 'stroke'],
+    );
   });
 
   test('a color with alpha adds a constant-alpha op', () => {

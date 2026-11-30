@@ -7,7 +7,7 @@
  *   inside, or at least 3 of its 4 corners are.
  */
 import type { Id, PageItem } from '../model/index.ts';
-import { boundsIntersect, boundsOfPoints, boxCenter, boxCorners, itemBounds, shapeOutline } from './bounds.ts';
+import { boundsIntersect, boundsOfPoints, boxCenter, boxCorners, itemQuickBounds, shapeOutline } from './bounds.ts';
 import { pointInPolygon } from './hittest.ts';
 import { resample } from './resample.ts';
 
@@ -62,7 +62,7 @@ export function selectByLasso(items: readonly PageItem[], lasso: ArrayLike<numbe
   const lb = boundsOfPoints(lasso, 2);
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    if (!boundsIntersect(itemBounds(it), lb)) continue;
+    if (!boundsIntersect(itemQuickBounds(it), lb)) continue;
     if (itemInLasso(lasso, it)) out.push(it.id);
   }
   return out;

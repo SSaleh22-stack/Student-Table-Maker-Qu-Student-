@@ -13,7 +13,7 @@
  *   touched). Text and images are never erased.
  */
 import type { Id, PageItem, ShapeItem, StrokeItem } from '../model/index.ts';
-import { boundsIntersect, boundsOfPoints, inflateBounds, itemBounds, shapeOutline } from './bounds.ts';
+import { boundsIntersect, boundsOfPoints, inflateBounds, itemQuickBounds, shapeOutline } from './bounds.ts';
 import { resolveFreehand, strokeOptions } from './freehand.ts';
 import { distToSegmentSq, isErasable, segmentHitsItem } from './hittest.ts';
 
@@ -270,7 +270,7 @@ export interface EraseResult {
 export function pathHitsItem(item: PageItem, path: ArrayLike<number>, radius: number): boolean {
   const n = Math.floor(path.length / 2);
   if (n === 0) return false;
-  if (!boundsIntersect(inflateBounds(itemBounds(item), radius), inflateBounds(boundsOfPoints(path, 2), 0))) return false;
+  if (!boundsIntersect(inflateBounds(itemQuickBounds(item), radius), inflateBounds(boundsOfPoints(path, 2), 0))) return false;
   if (n === 1) return segmentHitsItem(item, path[0], path[1], path[0], path[1], radius);
   for (let i = 0; i + 1 < n; i++) {
     if (segmentHitsItem(item, path[i * 2], path[i * 2 + 1], path[i * 2 + 2], path[i * 2 + 3], radius)) return true;
