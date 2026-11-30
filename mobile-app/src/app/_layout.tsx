@@ -22,6 +22,7 @@ import { useLang, useLanguageBoot } from '@/lib/i18n';
 import { markIntroDone } from '@/lib/appTours';
 import { setCrashReportLanguage, startCrashReports } from '@/lib/crashReports';
 import { useIsTablet } from '@/lib/layout';
+import { useOtaUpdates } from '@/lib/otaUpdates';
 import { setupReminders } from '@/lib/reminders';
 import { reminderFireDate } from '@/lib/tasks';
 import { colors } from '@/lib/theme';
@@ -77,6 +78,8 @@ export default function RootLayout() {
   const langReady = useLanguageBoot();
   const lang = useLang();
   useEffect(() => setCrashReportLanguage(lang), [lang]);
+  // Over-the-air updates: downloaded in the background, shown the next time the app opens.
+  useOtaUpdates();
   // On an iPad the task editor fills the screen (a page sheet there is a small card in the middle).
   const tablet = useIsTablet();
   // The opening animation plays once per app start (not when the language changes).

@@ -57,6 +57,25 @@ npx expo-doctor
 Use EAS: `npx eas-cli@latest build` (needs an Expo account). The app id is `net.qustudent.app`
 in `app.json`. Change it before the first store build if you want a different one.
 
+## Over-the-air updates
+
+JavaScript and image fixes can reach installed apps without a store release (EAS Update,
+`expo-updates`). Publish from `mobile-app/` (needs the Expo account):
+
+```bash
+npm run update:preview -- --message "What changed"      # internal test builds (preview channel)
+npm run update:production -- --message "What changed"   # App Store and Google Play builds
+```
+
+- Students get the update the next time they open the app: it downloads in the background at
+  launch and when the app comes back to the foreground (`src/lib/otaUpdates.ts`), and never
+  reloads the app while it is in use.
+- An update only reaches builds with the same `version` in `app.json` (runtime version policy
+  `appVersion`). Native changes (a new native library, a change in `patches/`, native settings in
+  `app.json`) cannot ship as an update: raise `version` and release through the stores.
+- Only builds made after `expo-updates` was added can receive updates. Each build profile has its
+  own channel in `eas.json` (development, preview, production).
+
 ## Not built yet
 
 Export as image / PDF / calendar, adding a course by hand, the course-evaluation helper,
