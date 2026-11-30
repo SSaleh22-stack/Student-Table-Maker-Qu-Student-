@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import Chooser Options</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #EEF3F8; --surface: #FFFFFF; --line: #E3E9F0; --ink: #1B2533; --muted: #4A5668; --faint: #8A94A3;
+    --teal: #0E7490; --teal-2: #155E75; --soft: #DDF0F4; --tint: #E9F6F9; --ok: #166534; --ok-bg: #E3F5EA;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif; background: #E2E8EF; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  svg { display: block; flex-shrink: 0; }
+  .intro { max-width: 1240px; margin: 0 auto; padding: 36px 20px 0; }
+  .intro h1 { font-size: 26px; }
+  .intro p { color: var(--muted); font-size: 15px; margin-top: 4px; }
+  .grid { max-width: 1240px; margin: 28px auto 64px; padding: 0 20px; display: flex; gap: 36px; flex-wrap: wrap; justify-content: center; }
+  .opt { width: 370px; }
+  .head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .num { width: 34px; height: 34px; border-radius: 11px; background: var(--teal); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 17px; }
+  .head h2 { font-size: 20px; }
+  .desc { color: var(--muted); font-size: 14px; margin-bottom: 14px; min-height: 42px; }
+  .frame { padding: 10px; border-radius: 44px; background: #151C24; box-shadow: 0 24px 50px rgba(19,32,46,.25); }
+  .dev { width: 350px; height: 720px; border-radius: 35px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column; }
+  .status { height: 46px; flex-shrink: 0; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 28px 6px; font-size: 14px; font-weight: 600; direction: ltr; }
+  .top { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border-bottom: 1px solid var(--line); }
+  .top .x { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--muted); }
+  .top h3 { flex: 1; text-align: center; font-size: 15px; font-weight: 700; margin-inline-end: 40px; }
+  .body { padding: 18px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .lead { font-size: 13.5px; color: var(--muted); }
+  .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); }
+  .note { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--faint); font-weight: 500; }
+  .sample { text-align: center; font-size: 13px; font-weight: 600; color: var(--teal); margin-top: 6px; }
+
+  /* 1. Soft cards */
+  .soft { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 18px; background: #fff; border: 1px solid var(--line); }
+  .soft .ic { width: 40px; height: 40px; border-radius: 13px; background: var(--tint); display: grid; place-items: center; color: var(--teal); }
+  .soft .t { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
+  .soft .s { font-size: 12.5px; color: var(--muted); margin-top: 2px; line-height: 1.6; }
+  .soft .chev { color: #B4BDC9; }
+
+  /* 2. Recommended + quiet alternative */
+  .hero { padding: 18px; border-radius: 22px; background: #fff; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+  .hero .ic { width: 46px; height: 46px; border-radius: 15px; background: var(--tint); display: grid; place-items: center; color: var(--teal); }
+  .hero .t { font-size: 17px; font-weight: 700; }
+  .hero .s { font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .btn { height: 46px; border-radius: 14px; background: var(--teal); color: #fff; font-size: 15px; font-weight: 600; display: grid; place-items: center; margin-top: 4px; }
+  .alt { padding: 14px 16px; border-radius: 18px; background: rgba(255,255,255,.55); display: flex; align-items: center; gap: 10px; }
+  .alt .t { font-size: 13.5px; font-weight: 600; }
+  .alt .s { font-size: 12px; color: var(--muted); }
+  .alt .go { color: var(--teal); font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+
+  /* 3. One grouped list */
+  .group { border-radius: 18px; background: #fff; border: 1px solid var(--line); overflow: hidden; }
+  .rowi { display: flex; align-items: center; gap: 12px; padding: 14px; }
+  .rowi + .rowi { border-top: 1px solid var(--line); }
+  .rowi .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--tint); display: grid; place-items: center; color: var(--teal); }
+  .rowi .t { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; }
+  .rowi .s { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .rowi .chev { color: #B4BDC9; }
+  .label { font-size: 12.5px; font-weight: 600; color: var(--faint); padding: 0 6px; }
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>شاشة «استيراد المقررات»</h1>
+  <p>ثلاثة تصاميم أهدأ وأبسط. الطريقة الأسهل (تسجيل الدخول داخل التطبيق) أولًا وعليها شارة «الأسهل»، وطريقة Safari باقية لمن لا يريد تسجيل الدخول في التطبيق. على أندرويد تصبح «Safari» ← «Chrome».</p>
+</div>
+
+<div class="grid">
+
+  <!-- 1 -->
+  <div class="opt">
+    <div class="head"><div class="num">1</div><h2>بطاقتان ناعمتان</h2></div>
+    <p class="desc">نفس البطاقتين لكن أخف: بلا ظل، أيقونة أصغر، عنوان قصير وسطر واحد، والشارة بجانب العنوان.</p>
+    <div class="frame"><div class="dev">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="top"><div class="x"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></div><h3>استيراد المقررات</h3></div>
+      <div class="body">
+        <p class="lead">كيف تريد إحضار مقرراتك؟</p>
+        <div class="soft">
+          <div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l9 5H3z"/><path d="M5 10.5v7M9.7 10.5v7M14.3 10.5v7M19 10.5v7M3 21h18"/></svg></div>
+          <div style="flex:1">
+            <div class="t">تسجيل الدخول هنا <span class="tag">الأسهل</span></div>
+            <div class="s">سجّل دخولك في موقع الجامعة داخل التطبيق ونستخرج مقرراتك.</div>
+          </div>
+          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </div>
+        <div class="soft">
+          <div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>
+          <div style="flex:1">
+            <div class="t">من Safari</div>
+            <div class="s">سجّل دخولك في Safari ثم أرسل الصفحة إلى التطبيق.</div>
+            <div class="note" style="margin-top:4px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>كلمة المرور لا تمر بالتطبيق</div>
+          </div>
+          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </div>
+        <div class="sample">جرّب التطبيق ببيانات تجريبية</div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- 2 -->
+  <div class="opt">
+    <div class="head"><div class="num">2</div><h2>الأسهل أولًا، والبديل بهدوء</h2></div>
+    <p class="desc">بطاقة واحدة واضحة بزر للطريقة الأسهل، وتحتها سطر هادئ لمن يفضّل Safari.</p>
+    <div class="frame"><div class="dev">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="top"><div class="x"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></div><h3>استيراد المقررات</h3></div>
+      <div class="body">
+        <div class="hero">
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l9 5H3z"/><path d="M5 10.5v7M9.7 10.5v7M14.3 10.5v7M19 10.5v7M3 21h18"/></svg></div>
+            <span class="tag">الأسهل</span>
+          </div>
+          <div class="t">سجّل الدخول وأحضر مقرراتك</div>
+          <div class="s">تسجّل دخولك في موقع الجامعة داخل التطبيق، ونستخرج المقررات المطروحة بضغطة.</div>
+          <div class="btn">تسجيل الدخول</div>
+        </div>
+        <div class="alt">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <div style="flex:1">
+            <div class="t">لا تريد تسجيل الدخول هنا؟</div>
+            <div class="s">سجّل في Safari وأرسل الصفحة.</div>
+          </div>
+          <div class="go">من Safari<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></div>
+        </div>
+        <div class="sample">جرّب التطبيق ببيانات تجريبية</div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- 3 -->
+  <div class="opt">
+    <div class="head"><div class="num">3</div><h2>قائمة واحدة بسيطة</h2></div>
+    <p class="desc">الطريقتان سطران في بطاقة واحدة، مثل قوائم الإعدادات. الأقل ازدحامًا.</p>
+    <div class="frame"><div class="dev">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="top"><div class="x"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></div><h3>استيراد المقررات</h3></div>
+      <div class="body">
+        <div class="label">اختر طريقة الاستيراد</div>
+        <div class="group">
+          <div class="rowi">
+            <div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l9 5H3z"/><path d="M5 10.5v7M9.7 10.5v7M14.3 10.5v7M19 10.5v7M3 21h18"/></svg></div>
+            <div style="flex:1">
+              <div class="t">تسجيل الدخول هنا <span class="tag">الأسهل</span></div>
+              <div class="s">نستخرج مقرراتك مباشرة</div>
+            </div>
+            <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </div>
+          <div class="rowi">
+            <div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>
+            <div style="flex:1">
+              <div class="t">من Safari</div>
+              <div class="s">بدون تسجيل الدخول في التطبيق</div>
+            </div>
+            <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </div>
+        </div>
+        <div class="note" style="padding:0 6px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>في الطريقتين تسجّل دخولك في موقع الجامعة نفسه.</div>
+        <div class="sample">جرّب التطبيق ببيانات تجريبية</div>
+      </div>
+    </div></div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -41,6 +41,16 @@ type Mode = 'choose' | 'browser' | 'portal';
 /** Safari (iPhone/iPad) and Chrome (Android) can hand the page to the app; the web preview cannot. */
 const BROWSER_IMPORT = Platform.OS === 'ios' || Platform.OS === 'android';
 
+/**
+ * The sample data is hidden from students: pressing and holding a screen title this long loads it.
+ * App Store reviewers have no student account, so the review notes (store.config.json) tell them
+ * about it. Keep the two in step.
+ */
+const SAMPLE_HOLD_MS = 3000;
+
+/** Universities whose portal the import reads. Add one here when it is supported. */
+const SUPPORTED_UNIVERSITIES = [{ ar: 'جامعة القصيم', en: 'Qassim University' }];
+
 export default function ImportScreen() {
   const [mode, setMode] = useState<Mode>(BROWSER_IMPORT ? 'choose' : 'portal');
   const { importCourses } = useAppData();
@@ -64,18 +74,24 @@ export default function ImportScreen() {
           tone="muted"
           onPress={browser ? () => setMode('choose') : goBack}
         />
-        <AppText weight="bold" size={15} align="center" style={{ flex: 1 }}>
-          {!browser
-            ? tr('استيراد المقررات', 'Import courses')
-            : Platform.OS === 'ios'
-              ? tr('الاستيراد من Safari', 'Import from Safari')
-              : tr('الاستيراد من Chrome', 'Import from Chrome')}
-        </AppText>
+        <Pressable
+          style={{ flex: 1 }}
+          onLongPress={browser ? undefined : loadSample}
+          delayLongPress={SAMPLE_HOLD_MS}
+          accessibilityRole="header">
+          <AppText weight="bold" size={15} align="center">
+            {!browser
+              ? tr('استيراد المقررات', 'Import courses')
+              : Platform.OS === 'ios'
+                ? tr('الاستيراد من Safari', 'Import from Safari')
+                : tr('الاستيراد من Chrome', 'Import from Chrome')}
+          </AppText>
+        </Pressable>
         <View style={{ width: 40 }} />
       </View>
       <ScrollView contentContainerStyle={styles.chooseBody}>
         {!browser ? (
-          <ChooseMethod onBrowser={() => setMode('browser')} onPortal={() => setMode('portal')} onSample={loadSample} />
+          <ChooseMethod onBrowser={() => setMode('browser')} onPortal={() => setMode('portal')} />
         ) : Platform.OS === 'ios' ? (
           <SafariSteps />
         ) : (
@@ -94,71 +110,88 @@ export default function ImportScreen() {
   );
 }
 
-function ChooseMethod({ onBrowser, onPortal, onSample }: { onBrowser: () => void; onPortal: () => void; onSample: () => void }) {
-  const ios = Platform.OS === 'ios';
+/** The two ways in, as one simple list: the easiest first (tagged), then the student's own browser. */
+function ChooseMethod({ onBrowser, onPortal }: { onBrowser: () => void; onPortal: () => void }) {
   return (
     <>
-      <AppText size={13.5} color={colors.muted}>
-        {tr('اختر طريقة استيراد مقرراتك من البوابة الأكاديمية.', 'Choose how to bring your courses in from the student portal.')}
+      <AppText size={12.5} weight="semibold" color={colors.faint} style={styles.chooseLabel}>
+        {tr('اختر طريقة الاستيراد', 'Choose how to import')}
       </AppText>
-      <MethodCard
-        icon="globe"
-        title={
-          ios
-            ? tr('من Safari بدون تسجيل الدخول في التطبيق', 'From Safari, without signing in to the app')
-            : tr('من Chrome بدون تسجيل الدخول في التطبيق', 'From Chrome, without signing in to the app')
-        }
-        body={
-          ios
-            ? tr(
-                'تسجّل دخولك في Safari كالمعتاد، ثم ترسل صفحة المقررات إلى التطبيق بزر المشاركة أو بإضافة QU Student.',
-                'Sign in on Safari as usual, then send the courses page to the app with the Share button or the QU Student extension.',
-              )
-            : tr(
-                'تسجّل دخولك في Chrome كالمعتاد، ثم تحفظ صفحة المقررات وتفتحها في التطبيق.',
-                'Sign in on Chrome as usual, then save the courses page and open it in the app.',
-              )
-        }
-        tag={tr('كلمة المرور لا تمر بالتطبيق', 'Your password never goes through the app')}
-        onPress={onBrowser}
-      />
-      <MethodCard
-        icon="university"
-        title={tr('تسجيل الدخول داخل التطبيق', 'Sign in inside the app')}
-        body={tr(
-          'تفتح MyQU هنا وتسجّل دخولك في موقع الجامعة، ثم تستخرج المقررات مباشرة. الطريقة الأسرع.',
-          'Open MyQU here and sign in on the university website, then extract the courses right away. The quickest way.',
-        )}
-        onPress={onPortal}
-      />
-      {/* Lets anyone (including store reviewers) try every feature without a student account. */}
-      <Button label={tr('تجربة التطبيق ببيانات تجريبية (بدون تسجيل دخول)', 'Try the app with sample data (no sign-in)')} variant="ghost" onPress={onSample} />
+      <View style={styles.methodGroup}>
+        <MethodRow
+          icon="university"
+          title={tr('تسجيل الدخول هنا', 'Sign in here')}
+          body={tr('نستخرج مقرراتك مباشرة', 'We extract your courses right away')}
+          tag={tr('الأسهل', 'Easiest')}
+          onPress={onPortal}
+        />
+        <View style={styles.methodDivider} />
+        <MethodRow
+          icon="globe"
+          title={Platform.OS === 'ios' ? tr('من Safari', 'From Safari') : tr('من Chrome', 'From Chrome')}
+          body={tr('بدون تسجيل الدخول في التطبيق', 'Without signing in to the app')}
+          onPress={onBrowser}
+        />
+      </View>
+      <View style={[styles.privacy, styles.chooseLabel, { flexDirection: row }]}>
+        <Icon name="lock" size={12} color={colors.faint} />
+        <AppText size={11.5} color={colors.faint} style={styles.privacyText}>
+          {tr('في الطريقتين تسجّل دخولك في موقع الجامعة نفسه.', 'Either way, you sign in on the university website itself.')}
+        </AppText>
+      </View>
+      <SupportedUniversities />
     </>
   );
 }
 
-function MethodCard({ icon, title, body, tag, onPress }: { icon: IconName; title: string; body: string; tag?: string; onPress: () => void }) {
+/** "الجامعات المدعومة": the universities the import works with, and more on the way. */
+function SupportedUniversities() {
+  return (
+    <View style={styles.universities}>
+      <AppText size={12.5} weight="semibold" color={colors.faint} style={styles.chooseLabel}>
+        {tr('الجامعات المدعومة', 'Supported universities')}
+      </AppText>
+      <View style={[styles.chips, { flexDirection: row }]}>
+        {SUPPORTED_UNIVERSITIES.map((u) => (
+          <View key={u.en} style={[styles.chip, styles.chipOn, { flexDirection: row }]}>
+            <Icon name="check" size={13} color={colors.success} strokeWidth={2.6} />
+            <AppText size={12.5} weight="semibold" color={colors.success}>
+              {tr(u.ar, u.en)}
+            </AppText>
+          </View>
+        ))}
+        <View style={[styles.chip, styles.chipSoon, { flexDirection: row }]}>
+          <Icon name="clock" size={13} color={colors.faint} />
+          <AppText size={12.5} weight="medium" color={colors.faint}>
+            {tr('جامعات أخرى قريبًا', 'More universities soon')}
+          </AppText>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function MethodRow({ icon, title, body, tag, onPress }: { icon: IconName; title: string; body: string; tag?: string; onPress: () => void }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={title}
-      style={({ pressed }) => [styles.method, shadow, { flexDirection: row }, pressed && { opacity: 0.85 }]}>
-      <View style={styles.panelIcon}>
-        <Icon name={icon} size={22} color={colors.accent} />
+      accessibilityLabel={tag ? `${title}، ${tag}` : title}
+      accessibilityHint={body}
+      style={({ pressed }) => [styles.methodRow, { flexDirection: row }, pressed && { backgroundColor: colors.surfaceMuted }]}>
+      <View style={styles.methodIcon}>
+        <Icon name={icon} size={18} color={colors.accent} />
       </View>
-      <View style={{ flex: 1, gap: 4 }}>
-        <AppText weight="bold" size={15}>
-          {title}
-        </AppText>
-        <AppText size={12.5} color={colors.muted}>
+      <View style={{ flex: 1, gap: 1 }}>
+        <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
+          <AppText weight="semibold" size={14.5}>
+            {title}
+          </AppText>
+          {tag ? <Tag label={tag} tone="ok" /> : null}
+        </View>
+        <AppText size={12} color={colors.muted}>
           {body}
         </AppText>
-        {tag ? (
-          <View style={{ flexDirection: row, marginTop: 4 }}>
-            <Tag label={tag} tone="ok" />
-          </View>
-        ) : null}
       </View>
       <Icon name="forward" size={18} color={colors.faint} />
     </Pressable>
@@ -380,9 +413,12 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
           onPress={onBack ?? goBack}
         />
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <AppText weight="bold" size={15} align="center">
-            {tr('استيراد من البوابة', 'Import from the portal')}
-          </AppText>
+          {/* Hidden sample data, as on the chooser (SAMPLE_HOLD_MS): the web preview opens straight here. */}
+          <Pressable onLongPress={loadSample} delayLongPress={SAMPLE_HOLD_MS} accessibilityRole="header">
+            <AppText weight="bold" size={15} align="center">
+              {tr('استيراد من البوابة', 'Import from the portal')}
+            </AppText>
+          </Pressable>
           <View style={[styles.url, { flexDirection: row }]}>
             <Icon name="lock" size={11} color={colors.muted} />
             <AppText size={11} color={colors.muted}>
@@ -463,8 +499,6 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
               variant={step === 1 ? 'outline' : 'soft'}
               onPress={() => frame.current?.load(OFFERED_COURSES_URL)}
             />
-            {/* Lets anyone (including store reviewers) try every feature without a student account. */}
-            <Button label={tr('تجربة التطبيق ببيانات تجريبية (بدون تسجيل دخول)', 'Try the app with sample data (no sign-in)')} variant="ghost" onPress={loadSample} />
           </>
         )}
         <View style={[styles.privacy, { flexDirection: row }]}>
@@ -574,14 +608,28 @@ const styles = StyleSheet.create({
   privacy: { alignItems: 'center', gap: 6 },
   privacyText: { flex: 1 },
   chooseBody: { padding: 16, gap: 14 },
-  method: {
-    alignItems: 'center',
-    gap: 12,
-    padding: 16,
-    borderRadius: 20,
+  chooseLabel: { paddingHorizontal: 6 },
+  universities: { gap: 8, marginTop: 6 },
+  chips: { flexWrap: 'wrap', gap: 8, paddingHorizontal: 4 },
+  chip: { alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999 },
+  chipOn: { backgroundColor: colors.successSoft },
+  chipSoon: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  methodGroup: {
+    borderRadius: 18,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  methodRow: { alignItems: 'center', gap: 12, padding: 14 },
+  methodDivider: { height: 1, backgroundColor: colors.border },
+  methodIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: colors.accentTint,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   howCard: { gap: 18, padding: 16, borderRadius: 20, backgroundColor: colors.surface },
   howRow: { gap: 12, alignItems: 'flex-start' },
