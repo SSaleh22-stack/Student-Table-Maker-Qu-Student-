@@ -84,6 +84,16 @@ describe('htmlFromSavedPage', () => {
     assert.equal(htmlFromSavedPage(file), PAGE);
   });
 
+  test('reads a file saved with LF line endings only', () => {
+    assert.equal(htmlFromSavedPage(mhtml(PAGE).replace(/\r\n/g, '\n'))?.trimEnd(), PAGE);
+  });
+
+  test('handles a boundary with characters that are special in regular expressions', () => {
+    const b = '----=_Part_1.2+(x)*?[y]$^';
+    const file = ['MIME-Version: 1.0', `Content-Type: multipart/related; type="text/html"; boundary="${b}"`, '', `--${b}`, 'Content-Type: text/html', 'Content-Transfer-Encoding: quoted-printable', '', '<html><body>=D8=A7</body></html>', `--${b}--`].join('\r\n');
+    assert.equal(htmlFromSavedPage(file)?.trimEnd(), '<html><body>ا</body></html>');
+  });
+
   test('rejects anything else', () => {
     assert.equal(htmlFromSavedPage('%PDF-1.7\n...'), null);
     assert.equal(htmlFromSavedPage('MIME-Version: 1.0\nContent-Type: text/plain\n\nhello'), null);

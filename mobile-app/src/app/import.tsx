@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
 import { tr } from '@/lib/i18n';
@@ -20,7 +21,7 @@ import {
   parsePortalMessage,
   SCAN_SCRIPT,
 } from '@/lib/portal/portal';
-import { setIncomingPage } from '@/lib/portal/sharedImport';
+import { importPageHref, setIncomingPage } from '@/lib/portal/sharedImport';
 import { row } from '@/lib/rtl';
 import { SAMPLE_COURSES } from '@/lib/sampleCourses';
 import { colors, shadow } from '@/lib/theme';
@@ -187,11 +188,42 @@ const openCoursesPage = () => {
   Linking.openURL(OFFERED_COURSES_URL).catch(() => {});
 };
 
+/**
+ * iPhone: the share action and the extension exist only in Safari, but a plain link opens the
+ * default browser (which may be Chrome). "x-safari-https://…" opens Safari on iOS 17 and later
+ * (not documented by Apple); older iOS refuses it, and the plain link is used instead.
+ */
+const openCoursesPageInSafari = () => {
+  Linking.openURL(`x-safari-${OFFERED_COURSES_URL}`).catch(openCoursesPage);
+};
+
 function SafariSteps() {
+  const [copied, setCopied] = useState(false);
+  const copyLink = async () => {
+    try {
+      await Clipboard.setStringAsync(OFFERED_COURSES_URL);
+      setCopied(true);
+    } catch {
+      // Nothing to do: the button stays as it was.
+    }
+  };
   return (
     <View style={[styles.howCard, shadow]}>
       <StepRow n={1} title={tr('افتح صفحة المقررات المطروحة في Safari وسجّل دخولك', 'Open the offered courses page in Safari and sign in')}>
-        <Button label={tr('فتح الصفحة في Safari', 'Open the page in Safari')} icon="external" variant="soft" size="sm" onPress={openCoursesPage} />
+        <Button label={tr('فتح الصفحة في Safari', 'Open the page in Safari')} icon="external" variant="soft" size="sm" onPress={openCoursesPageInSafari} />
+        <AppText size={12} color={colors.muted}>
+          {tr(
+            'زر المشاركة وإضافة QU Student يعملان في Safari فقط. إذا فُتحت الصفحة في متصفح آخر، انسخ الرابط والصقه في Safari.',
+            'The Share action and the QU Student extension only work in Safari. If the page opens in another browser, copy the link and paste it into Safari.',
+          )}
+        </AppText>
+        <Button
+          label={copied ? tr('تم نسخ الرابط', 'Link copied') : tr('نسخ رابط الصفحة', 'Copy the page link')}
+          icon={copied ? 'check' : 'copy'}
+          variant="ghost"
+          size="sm"
+          onPress={copyLink}
+        />
       </StepRow>
       <StepRow n={2} title={tr('أرسل الصفحة إلى التطبيق بإحدى الطريقتين', 'Send the page to the app, either way')}>
         <View style={[styles.howWay, { flexDirection: row }]}>
@@ -232,8 +264,7 @@ function ChromeSteps() {
       const r = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false });
       if (r.canceled || !r.assets?.[0]) return;
       const a = r.assets[0];
-      setIncomingPage({ uri: a.uri, name: a.name, sharedPayload: false, ownCopy: true });
-      router.push('/import-shared');
+      router.push(importPageHref(setIncomingPage({ uri: a.uri, name: a.name, sharedPayload: false, ownCopy: true })));
     } catch {
       setError(tr('تعذّر فتح الملف. حاول مرة أخرى.', 'Could not open the file. Try again.'));
     }

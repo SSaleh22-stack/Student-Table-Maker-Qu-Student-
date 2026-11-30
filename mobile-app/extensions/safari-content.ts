@@ -18,35 +18,43 @@ declare const browser: {
   };
 };
 
-const APP_LINK = 'qustudent://import-shared';
+/** The app's import screen. `h` changes on every hand-off, so a screen already open reloads (iPad Split View). */
+const appLink = () => `qustudent://import-shared?h=${Date.now()}`;
 const HOST_ID = 'qu-student-import';
 
-const count = (): number => {
+/** The sections on the page now, and the same as JSON (what is sent, and how a change is noticed). */
+function current(): { count: number; json: string } {
   try {
-    return extractCoursesFromDom(document).length;
+    const courses = extractCoursesFromDom(document);
+    return { count: courses.length, json: JSON.stringify(courses) };
   } catch {
-    return 0;
+    return { count: 0, json: '[]' };
   }
-};
+}
 
-/** Sends the sections to the app; true when the app has them. */
+const count = (): number => current().count;
+
+/** Sends the sections to the app; ok when the app has them. */
 async function sendToApp(): Promise<{ ok: boolean; count: number }> {
-  const courses = extractCoursesFromDom(document);
-  if (courses.length === 0) return { ok: false, count: 0 };
-  const reply = (await browser.runtime.sendMessage({ type: 'qu-import', courses: JSON.stringify(courses) })) as
+  const now = current();
+  if (now.count === 0) return { ok: false, count: 0 };
+  const reply = (await browser.runtime.sendMessage({ type: 'qu-import', courses: now.json })) as
     | { ok?: boolean }
     | undefined;
-  return { ok: !!reply?.ok, count: courses.length };
+  if (reply?.ok) sentJson = now.json;
+  return { ok: !!reply?.ok, count: now.count };
 }
 
 const openApp = () => {
-  window.location.href = APP_LINK;
+  window.location.href = appLink();
 };
 
 let button: HTMLButtonElement | null = null;
 let label: HTMLSpanElement | null = null;
-/** The sections were just handed to the app: the next tap opens it. */
+/** The sections were just handed to the app: the next tap opens it (while the table is unchanged). */
 let sent = false;
+/** What was last handed to the app. */
+let sentJson = '';
 let sentTimer: ReturnType<typeof setTimeout> | undefined;
 
 function ensureButton(): void {
@@ -79,10 +87,14 @@ function ensureButton(): void {
   button.appendChild(label);
   button.addEventListener('click', async () => {
     if (!button || !label) return;
-    // Second tap after a send: open the app straight from the tap (Safari asks "Open in QU Student?").
+    // Second tap after a send, same table: open the app straight from the tap (Safari asks
+    // "Open in QU Student?"). A table that changed since (another semester) is sent again.
     if (sent) {
-      openApp();
-      return;
+      if (current().json === sentJson) {
+        openApp();
+        return;
+      }
+      resetSent();
     }
     button.disabled = true;
     label.textContent = 'جارٍ الإرسال إلى التطبيق…';
@@ -113,13 +125,20 @@ function ensureButton(): void {
   document.documentElement.appendChild(host);
 }
 
+function resetSent(): void {
+  sent = false;
+  clearTimeout(sentTimer);
+}
+
 function refresh(): void {
-  const n = count();
-  if (n > 0) {
+  const now = current();
+  // The portal swapped its table (another semester or filter): the button offers the new one.
+  if (sent && now.json !== sentJson) resetSent();
+  if (now.count > 0) {
     ensureButton();
-    if (button && label && !button.disabled && !sent) {
-      label.textContent = `استيراد ${n} شعبة إلى QU Student`;
+    if (button && label) {
       button.style.display = '';
+      if (!button.disabled && !sent) label.textContent = `استيراد ${now.count} شعبة إلى QU Student`;
     }
   } else if (button) {
     button.style.display = 'none';

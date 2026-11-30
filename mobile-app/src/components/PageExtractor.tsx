@@ -1,4 +1,4 @@
-import { useRef, type ComponentType, type Ref } from 'react';
+import { useEffect, useRef, type ComponentType, type Ref } from 'react';
 import { StyleSheet, View } from 'react-native';
 import RNWebView, { type WebViewProps } from 'react-native-webview';
 
@@ -36,14 +36,35 @@ const extractScript = (html: string) => `(function(){
   }
 })(); true;`;
 
+/** A page the web view has not answered for in this long is reported as failed. */
+const TIMEOUT_MS = 45000;
+
+const failure = (message: string) => JSON.stringify({ type: 'error', message });
+
 /**
  * Reads the sections out of a saved copy of the offered courses page, in a hidden web view
  * (React Native has no DOM). Answers once through onMessage with the same messages as the
- * portal import ({type:'courses'} or {type:'error'}), checked by parsePortalMessage.
+ * portal import ({type:'courses'} or {type:'error'}), checked by parsePortalMessage. It always
+ * answers: when the web view's process dies or nothing comes back in time, with {type:'error'}.
  */
 export function PageExtractor({ html, onMessage }: { html: string; onMessage: (data: string) => void }) {
   const web = useRef<WebViewInstance>(null);
   const sent = useRef(false);
+  const answered = useRef(false);
+  const answer = (data: string) => {
+    if (answered.current) return;
+    answered.current = true;
+    onMessage(data);
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (answered.current) return;
+      answered.current = true;
+      onMessage(failure('timeout'));
+    }, TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [onMessage]);
 
   return (
     <View style={styles.hidden} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -59,13 +80,19 @@ export function PageExtractor({ html, onMessage }: { html: string; onMessage: (d
             web.current?.injectJavaScript(extractScript(html));
             return;
           }
-          onMessage(data);
+          answer(data);
         }}
+        onError={() => answer(failure('load failed'))}
+        // Android: a page too big for the phone can kill the web view's renderer.
+        onRenderProcessGone={() => answer(failure('renderer gone'))}
+        onContentProcessDidTerminate={() => answer(failure('content process terminated'))}
         // Nothing ever navigates: the blank page is all this web view shows.
         onShouldStartLoadWithRequest={(req) => req.url === 'about:blank' || req.url.startsWith('data:')}
         javaScriptEnabled
         domStorageEnabled={false}
-        incognito
+        // Not `incognito`: on Android it deletes every cookie in the app (the portal and Qeeem
+        // sign-ins). This view never loads anything, so there is nothing of its own to keep apart.
+        cacheEnabled={false}
         setSupportMultipleWindows={false}
       />
     </View>

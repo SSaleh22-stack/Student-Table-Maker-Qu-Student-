@@ -32,25 +32,15 @@ export function coursesFrom(raw: unknown): Course[] {
   return msg?.type === 'courses' ? msg.courses : [];
 }
 
-/** True when Safari left courses for the app (does not take them). */
-export function hasSafariImport(): boolean {
-  try {
-    return !!storage?.get(PENDING_KEY);
-  } catch {
-    return false;
-  }
-}
-
 /**
- * The sections Safari left for the app, and forgets them. Null when there are none (or they are
- * older than MAX_AGE_MS, or unreadable).
+ * The hand-off Safari left in the App Group, if it is fresh and readable. A stale or unreadable
+ * one is forgotten here, so nothing ever opens for it.
  */
-export function takeSafariImport(): Course[] | null {
+function readPending(): { courses: unknown } | null {
   if (!storage) return null;
   let raw: string | null = null;
   try {
     raw = storage.get(PENDING_KEY);
-    storage.remove(PENDING_KEY);
   } catch {
     return null;
   }
@@ -58,11 +48,38 @@ export function takeSafariImport(): Course[] | null {
   try {
     const payload = JSON.parse(raw) as { at?: unknown; courses?: unknown };
     const at = typeof payload.at === 'number' ? payload.at : 0;
-    if (!at || Date.now() - at > MAX_AGE_MS) return null;
-    return coursesFrom(payload.courses);
+    if (at && Date.now() - at <= MAX_AGE_MS && Array.isArray(payload.courses) && payload.courses.length > 0) {
+      return { courses: payload.courses };
+    }
   } catch {
-    return null;
+    // Unreadable: forgotten below.
   }
+  try {
+    storage.remove(PENDING_KEY);
+  } catch {
+    // Nothing more to do.
+  }
+  return null;
+}
+
+/** True when Safari left fresh courses for the app (does not take them). */
+export function hasSafariImport(): boolean {
+  return readPending() !== null;
+}
+
+/**
+ * The sections Safari left for the app, and forgets them. Null when there are none (or they are
+ * older than MAX_AGE_MS, or unreadable).
+ */
+export function takeSafariImport(): Course[] | null {
+  const pending = readPending();
+  if (!pending) return null;
+  try {
+    storage?.remove(PENDING_KEY);
+  } catch {
+    // Taken anyway: the screen imports it now.
+  }
+  return coursesFrom(pending.courses);
 }
 
 /** A saved page handed to the app (Android): where it is and how it came. */
@@ -75,15 +92,28 @@ export interface IncomingPage {
   ownCopy?: boolean;
 }
 
-let incomingPage: IncomingPage | null = null;
+let incomingPage: { id: string; page: IncomingPage } | null = null;
+let lastId = 0;
 
-export function setIncomingPage(page: IncomingPage): void {
-  incomingPage = { ...page };
+/**
+ * Stores the page for /import-shared and returns its id, which goes in the route
+ * (/import-shared?page=<id>). Only the screen opened for that id takes it: never another
+ * /import-shared still mounted underneath (for example below a notebook screen).
+ */
+export function setIncomingPage(page: IncomingPage): string {
+  lastId++;
+  const id = String(lastId);
+  incomingPage = { id, page: { ...page } };
+  return id;
 }
 
-/** The saved page waiting for /import-shared, and forgets it. */
-export function takeIncomingPage(): IncomingPage | null {
-  const page = incomingPage;
+/** The route of the screen that reads the page with this id. */
+export const importPageHref = (id: string) => `/import-shared?page=${id}` as const;
+
+/** The saved page stored under this id, and forgets it. Null for any other id. */
+export function takeIncomingPage(id: string | undefined): IncomingPage | null {
+  if (!id || incomingPage?.id !== id) return null;
+  const { page } = incomingPage;
   incomingPage = null;
   return page;
 }

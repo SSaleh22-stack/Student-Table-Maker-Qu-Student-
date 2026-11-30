@@ -2,7 +2,8 @@
  * Toolbar popup: asks the page (content.js) how many sections it shows and offers to import
  * them; elsewhere it explains where to go.
  */
-const APP_LINK = 'qustudent://import-shared';
+/** The app's import screen. `h` changes on every hand-off, so a screen already open reloads (iPad Split View). */
+const appLink = () => `qustudent://import-shared?h=${Date.now()}`;
 const COURSES_PAGE = 'https://stu-gate.qu.edu.sa/qu/ui/student/offeredCourses/index/offeredCoursesIndex.faces';
 
 const message = document.getElementById('message');
@@ -70,9 +71,9 @@ async function start() {
       go.textContent = 'فتح QU Student';
       go.addEventListener('click', async () => {
         try {
-          await browser.tabs.update(tab.id, { url: APP_LINK });
+          await browser.tabs.update(tab.id, { url: appLink() });
         } catch {
-          window.location.href = APP_LINK;
+          window.location.href = appLink();
         }
         window.close();
       });

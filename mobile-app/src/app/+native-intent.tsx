@@ -16,14 +16,11 @@ import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 
 import { isSavedPageFile, looksLikeSavedPage, utf8Decode } from '@/lib/portal/savedPage';
-import { setIncomingPage } from '@/lib/portal/sharedImport';
+import { importPageHref, setIncomingPage } from '@/lib/portal/sharedImport';
 import type { IncomingFile } from '@/notebook/contracts/importing';
 import { nameFromUri, setIncoming } from '@/notebook/import/incoming';
 
 const RECEIVE = '/notebook/receive';
-
-/** A saved copy of the offered courses page (Android: Chrome ⋮ → Download) goes to the course import. */
-const IMPORT_PAGE = '/import-shared';
 
 /** The first bytes of a file, as text ('' when it cannot be read). */
 async function headOf(uri: string): Promise<string> {
@@ -86,7 +83,10 @@ async function sharedFiles(): Promise<IncomingFile[]> {
   const payloads = await Sharing.getResolvedSharedPayloadsAsync();
   const out: IncomingFile[] = [];
   for (const p of payloads) {
-    if (!p.contentUri || p.contentType === 'text' || p.contentType === 'website' || p.contentType == null) continue;
+    if (!p.contentUri || p.contentType == null || p.shareType === 'text' || p.shareType === 'url') continue;
+    // A shared .html file resolves as 'website' too, but expo-sharing copied it into its cache
+    // (a file: URI, written "file:/data/…" with one slash). Only a real link share is skipped.
+    if ((p.contentType === 'text' || p.contentType === 'website') && !/^file:/i.test(p.contentUri)) continue;
     const file: IncomingFile = {
       uri: p.contentUri,
       name: p.originalName || nameFromUri(p.contentUri),
@@ -108,8 +108,8 @@ export async function redirectSystemPath({ path }: { path: string; initial: bool
       const files = await sharedFiles();
       if (!files.length) return '/';
       if (files.length === 1 && (await isSavedPage(files[0].uri, files[0].name, files[0].mimeType))) {
-        setIncomingPage({ uri: files[0].uri, name: files[0].name, sharedPayload: true });
-        return IMPORT_PAGE;
+        // A saved copy of the offered courses page (Chrome ⋮ → Download) goes to the course import.
+        return importPageHref(setIncomingPage({ uri: files[0].uri, name: files[0].name, sharedPayload: true }));
       }
       setIncoming(files);
       return RECEIVE;
@@ -117,8 +117,7 @@ export async function redirectSystemPath({ path }: { path: string; initial: bool
     if (path.startsWith('file://') || path.startsWith('content://')) {
       const meta = fileMeta(path);
       if (await isSavedPage(path, meta.name)) {
-        setIncomingPage({ uri: path, name: meta.name, sharedPayload: false });
-        return IMPORT_PAGE;
+        return importPageHref(setIncomingPage({ uri: path, name: meta.name, sharedPayload: false }));
       }
       setIncoming([
         {

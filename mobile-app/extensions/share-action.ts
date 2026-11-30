@@ -11,7 +11,8 @@
 import { extractCoursesFromDom } from '../../src/content/extractCourses';
 
 const PORTAL_HOST = 'stu-gate.qu.edu.sa';
-const APP_LINK = 'qustudent://import-shared';
+/** The app's import screen. `h` changes on every hand-off, so a screen already open reloads (iPad Split View). */
+const appLink = () => `qustudent://import-shared?h=${Date.now()}`;
 
 interface RunArgs {
   completionFunction: (result: Record<string, unknown>) => void;
@@ -35,7 +36,7 @@ class ImportAction {
 
   finalize(args?: { ok?: boolean; reason?: string }) {
     if (args?.ok) {
-      window.location.href = APP_LINK;
+      window.location.href = appLink();
       return;
     }
     alert(

@@ -1,5 +1,5 @@
 import { File } from 'expo-file-system';
-import { router } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -18,6 +18,7 @@ import { takeIncomingPage, takeSafariImport, type IncomingPage } from '@/lib/por
 import { row } from '@/lib/rtl';
 import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { takeIncoming } from '@/notebook/import/incoming';
 import { useAppData } from '@/store/AppData';
 
 type State =
@@ -33,13 +34,24 @@ const NO_COURSES = () =>
     'No courses found on this page. Open the “Offered courses by plan” page after signing in, wait for the table to show, then send it again.',
   );
 
+/** expo-sharing keeps each shared file in its own cache/expo-sharing/<uuid>/ folder. */
+const SHARE_FOLDER = /\/expo-sharing\/[^/]+\/?$/;
+
+/** Lets go of a shared page: its own cache folder, and the whole share if nothing else waits on it. */
+function releaseShare(page: IncomingPage): void {
+  const folder = new File(page.uri).parentDirectory;
+  if (SHARE_FOLDER.test(folder.uri) && folder.exists) folder.delete();
+  // A PDF shared to the notebook may still be waiting for its receive screen: its copy stays.
+  if (!takeIncoming()?.some((f) => f.sharedPayload)) Sharing.clearSharedPayloads();
+}
+
 /** Reads the saved page's text, then lets go of the file (the share cache, or the app's own copy). */
 async function readPage(page: IncomingPage): Promise<string> {
   try {
     return await new File(page.uri).text();
   } finally {
     try {
-      if (page.sharedPayload) Sharing.clearSharedPayloads();
+      if (page.sharedPayload) releaseShare(page);
       if (page.ownCopy) new File(page.uri).delete();
     } catch {
       // Cleaning up never stops the import.
@@ -51,10 +63,28 @@ async function readPage(page: IncomingPage): Promise<string> {
  * Courses handed to the app without signing in inside it (lib/portal/sharedImport): from Safari
  * (qustudent://import-shared, after the Safari extension or the share action) or from a page
  * saved in Chrome (shared, opened with the app, or picked on the import screen).
+ *
+ * Params: `page`, the id of a saved page (lib/portal/sharedImport: importPageHref); `h`, set by
+ * Safari's link to a new value on every open. Sending again while this screen is in front reuses
+ * the route with new params:
+ * - a new page id remounts the screen (fresh state) and reads that page;
+ * - a new `h` only checks again in the same screen. It never remounts: the screen may already
+ *   have taken the new hand-off when the app became active, and a fresh screen would then find
+ *   nothing and hide the result. A link with nothing new leaves the shown result as it is.
  */
-export default function ImportSharedScreen() {
+export default function ImportSharedRoute() {
+  const { page, h } = useLocalSearchParams<{ page?: string; h?: string }>();
+  return <ImportSharedScreen key={page ?? ''} pageId={page} openedAt={h} />;
+}
+
+function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: string }) {
   const win = useWindowDimensions();
-  const { importCourses } = useAppData();
+  // `ready`: the saved timetable has loaded. Importing before that (a cold start from Safari's
+  // link) would be overwritten by the saved data a moment later, so nothing is taken until then.
+  const { importCourses, ready } = useAppData();
+  // Only the screen in front takes a hand-off: one still mounted under another screen (a notebook
+  // opened from a share, a task from a reminder) leaves it for the screen the student sees.
+  const focused = useIsFocused();
   const [state, setState] = useState<State>({ kind: 'reading' });
   const busy = useRef(false);
 
@@ -75,7 +105,7 @@ export default function ImportSharedScreen() {
     if (busy.current) return;
     busy.current = true;
     try {
-      const page = takeIncomingPage();
+      const page = takeIncomingPage(pageId);
       if (page) {
         setState({ kind: 'reading' });
         let text: string;
@@ -108,22 +138,25 @@ export default function ImportSharedScreen() {
     } finally {
       busy.current = false;
     }
-  }, [finish]);
+  }, [finish, pageId]);
 
   useEffect(() => {
+    if (!ready || !focused) return;
     void check();
     // Safari may hand off again while this screen is open (the student went back and re-sent).
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') void check();
     });
     return () => sub.remove();
-  }, [check]);
+    // openedAt: Safari's link opened again (iPad Split View: the app never went inactive).
+  }, [check, ready, focused, openedAt]);
 
   const onPageMessage = useCallback(
     (data: string) => {
       const msg = parsePortalMessage(data);
-      if (!msg || msg.type === 'scan') return;
-      if (msg.type === 'error') {
+      if (msg?.type === 'scan') return;
+      // PageExtractor answers once: anything unreadable is a failure, never a wait.
+      if (!msg || msg.type === 'error') {
         setState({ kind: 'error', message: tr('تعذّر قراءة المقررات من هذه الصفحة.', 'Could not read the courses from this page.') });
         return;
       }
@@ -132,7 +165,8 @@ export default function ImportSharedScreen() {
     [finish],
   );
 
-  const toImport = () => router.replace('/import');
+  // Back to the import screen this came from (keeping its steps), or a new one in this screen's place.
+  const toImport = () => router.dismissTo('/import');
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
