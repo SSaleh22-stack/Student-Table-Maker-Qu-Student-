@@ -209,7 +209,7 @@ function DragPreview({ session, page, items }: { session: NotebookSession; page:
     const k = o.k;
     // screen = T(origin) · S(k) · drag, as Skia's row-major 3x3.
     return [k * d[0], k * d[2], k * d[4] + o.x, k * d[1], k * d[3], k * d[5] + o.y, 0, 0, 1];
-  }, [pageId, pageOrigin]);
+  });
   const opacity = useDerivedValue(() => (drag.get().length === 6 ? 1 : 0));
 
   if (!picture) return null;
@@ -324,7 +324,7 @@ export function SelectionOverlay({ session, hand }: SelectionOverlayProps) {
     if (!pasteAt) return [];
     const p = toScreen(pasteAt.pageId, pasteAt.x, pasteAt.y);
     return p ? [p.x - 1, p.y - 1, 2, 2] : [];
-  }, [pasteAt, toScreen]);
+  });
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;

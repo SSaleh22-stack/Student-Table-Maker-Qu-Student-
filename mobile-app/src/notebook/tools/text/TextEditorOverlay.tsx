@@ -312,7 +312,6 @@ function TextEditor({ state }: { state: TextEditState }) {
       if (prev && Math.abs(cur[0] - prev[0]) < 0.25 && Math.abs(cur[1] - prev[1]) < 0.25 && Math.abs(cur[2] - prev[2]) < 1e-4) return;
       scheduleOnRN(setOrigin, [cur[0], cur[1], cur[2]] as Origin);
     },
-    [pageId],
   );
 
   const release = () => {

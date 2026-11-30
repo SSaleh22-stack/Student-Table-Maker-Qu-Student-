@@ -580,14 +580,12 @@ function PageCanvasImpl(props: PageCanvasProps & { ref?: Ref<PageCanvasHandle> }
       if (cur[2] < 0) return;
       scheduleOnRN(onView, cur[0], cur[1], cur[2]);
     },
-    [core, onView],
   );
   useAnimatedReaction(
     () => Math.round(core.scale.get() * 100),
     (cur, prev) => {
       if (cur !== prev) scheduleOnRN(onZoom, cur / 100);
     },
-    [core, onZoom],
   );
 
   // ---- the settled view (PDF tiles load only when nothing moves)
@@ -601,7 +599,6 @@ function PageCanvasImpl(props: PageCanvasProps & { ref?: Ref<PageCanvasHandle> }
       if (prev && cur.every((v, i) => v === prev[i])) return;
       scheduleOnRN(reportSettled, cur[0] === 1, cur[1], cur[2], cur[3], cur[4], cur[5]);
     },
-    [core, reportSettled],
   );
   const settled: SettledView | null = useMemo(
     () => (settledVp && !settledVp.moving ? { vp: settledVp.vp, view: settledVp.view, layout, pixelRatio: PixelRatio.get(), settled: true } : null),
@@ -615,7 +612,6 @@ function PageCanvasImpl(props: PageCanvasProps & { ref?: Ref<PageCanvasHandle> }
     (cur, prev) => {
       if (cur !== prev) scheduleOnRN(setHiddenKey, cur);
     },
-    [],
   );
   const hiddenIds = useMemo(() => (hiddenKey ? hiddenKey.split('|') : EMPTY_IDS), [hiddenKey]);
 

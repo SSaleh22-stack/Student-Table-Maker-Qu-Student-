@@ -35,7 +35,6 @@ export function usePlaybackDim(playback: PlaybackProp | null | undefined): RecMa
       if (step === prev) return;
       scheduleOnRN(setMs, step < 0 ? null : step * DIM_STEP_MS);
     },
-    [on, src],
   );
 
   const recordingId = playback ? playback.recordingId : null;
