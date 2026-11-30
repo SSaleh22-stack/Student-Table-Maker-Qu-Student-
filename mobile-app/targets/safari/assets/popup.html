@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>QU Student</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0; padding: 18px 16px 20px; min-width: 280px;
+        font: 15px/1.45 -apple-system, "SF Arabic", system-ui, sans-serif;
+        background: #EEF3F8; color: #18222D;
+      }
+      @media (prefers-color-scheme: dark) { body { background: #18222D; color: #EEF3F8; } p { color: #A9B4C2 !important; } }
+      header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+      header img { width: 36px; height: 36px; border-radius: 9px; }
+      h1 { margin: 0; font-size: 17px; }
+      p { margin: 0 0 14px; color: #5B6676; font-size: 14px; }
+      button {
+        display: block; width: 100%; padding: 13px 16px; border: 0; border-radius: 14px;
+        background: #0E7490; color: #fff; font: 600 15px/1.2 inherit; font-family: inherit;
+      }
+      button.soft { background: rgba(14, 116, 144, .12); color: #0E7490; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="images/icon-48.png" alt="" />
+      <h1>استيراد إلى QU Student</h1>
+    </header>
+    <p id="message">جارٍ قراءة الصفحة…</p>
+    <button id="import" type="button" hidden>استيراد المقررات</button>
+    <button id="open" class="soft" type="button" hidden>فتح صفحة المقررات المطروحة</button>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { groupCourses, type CourseGroup } from '@/lib/courses';
 import type { GPAScale, GradeLetter } from '@/lib/gpa';
+import { isManualCourse, mergeImport } from '@/lib/manualCourses';
 import type { Course } from '@/lib/types';
 
 const STORAGE_KEY = 'qu-student:v1';
@@ -86,7 +87,12 @@ interface AppDataValue extends Persisted {
   removeSection: (section: Course) => void;
   /** Empties the timetable (the imported courses, grades and absences stay) */
   clearTimetable: () => void;
+  /** Adds a course typed in by hand (id "manual-…") and puts it in the timetable */
   addManualCourse: (course: Course) => void;
+  /** Saves changes to a hand-added course, keeping its place and whether it is in the timetable */
+  updateManualCourse: (course: Course) => void;
+  /** Deletes a hand-added course (from the timetable too) */
+  removeManualCourse: (id: string) => void;
   setGpa: (patch: Partial<Omit<GpaInputs, 'grades'>>) => void;
   setGrade: (code: string, grade: GradeLetter) => void;
   setAbsence: (patch: Partial<Pick<AbsenceInputs, 'studyWeeks' | 'maxPercent'>>) => void;
@@ -152,10 +158,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const importCourses = useCallback((courses: Course[]) => {
     setState((prev) => {
-      const ids = new Set(courses.map((c) => c.id));
-      // Keep manually added courses that the portal doesn't know about
-      const manual = prev.courses.filter((c) => c.id.startsWith('manual-') && !ids.has(c.id));
-      const all = [...courses, ...manual];
+      // Courses added by hand stay (the portal doesn't know about them)
+      const all = mergeImport(prev.courses, courses);
       // Keep earlier choices whose section still exists
       return {
         ...prev,
@@ -185,6 +189,24 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       ...prev,
       courses: [...prev.courses.filter((c) => c.id !== course.id), course],
       chosenIds: prev.chosenIds.includes(course.id) ? prev.chosenIds : [...prev.chosenIds, course.id],
+    }));
+  }, []);
+
+  const updateManualCourse = useCallback((course: Course) => {
+    if (!isManualCourse(course)) return;
+    setState((prev) =>
+      prev.courses.some((c) => c.id === course.id)
+        ? { ...prev, courses: prev.courses.map((c) => (c.id === course.id ? course : c)) }
+        : prev,
+    );
+  }, []);
+
+  const removeManualCourse = useCallback((id: string) => {
+    if (!isManualCourse({ id })) return;
+    setState((prev) => ({
+      ...prev,
+      courses: prev.courses.filter((c) => c.id !== id),
+      chosenIds: prev.chosenIds.filter((x) => x !== id),
     }));
   }, []);
 
@@ -267,6 +289,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     removeSection,
     clearTimetable,
     addManualCourse,
+    updateManualCourse,
+    removeManualCourse,
     setGpa,
     setGrade,
     setAbsence,

@@ -1,15 +1,17 @@
+import * as Clipboard from 'expo-clipboard';
+import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
 import { tr } from '@/lib/i18n';
 import { goBack } from '@/lib/nav';
-import { useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
+import { ImportedSheet } from '@/components/ImportedSheet';
 import { SafeAreaView } from '@/components/SafeAreaView';
-import { Button, CodeBadge, IconButton, Tag } from '@/components/ui';
+import { Button, IconButton, Tag } from '@/components/ui';
 import { WebFrame, type WebFrameHandle } from '@/components/WebFrame';
-import { coursesLabel, getCourseTheme, groupCourses, hasSchedule, sectionsLabel } from '@/lib/courses';
 import {
   allowImportFrame,
   EXTRACT_SCRIPT,
@@ -19,9 +21,10 @@ import {
   parsePortalMessage,
   SCAN_SCRIPT,
 } from '@/lib/portal/portal';
+import { importPageHref, setIncomingPage } from '@/lib/portal/sharedImport';
 import { row } from '@/lib/rtl';
 import { SAMPLE_COURSES } from '@/lib/sampleCourses';
-import { colors, radius, shadow } from '@/lib/theme';
+import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 import { useAppData } from '@/store/AppData';
 
@@ -30,7 +33,284 @@ type Step = 1 | 2 | 3;
 /** A window this short (a phone on its side) puts the help panel beside the page, not under it. */
 const SHORT_WINDOW = 520;
 
+type IconName = ComponentProps<typeof Icon>['name'];
+
+/** Where the courses come from: the student's own browser (no sign-in in the app) or the portal inside the app. */
+type Mode = 'choose' | 'browser' | 'portal';
+
+/** Safari (iPhone/iPad) and Chrome (Android) can hand the page to the app; the web preview cannot. */
+const BROWSER_IMPORT = Platform.OS === 'ios' || Platform.OS === 'android';
+
 export default function ImportScreen() {
+  const [mode, setMode] = useState<Mode>(BROWSER_IMPORT ? 'choose' : 'portal');
+  const { importCourses } = useAppData();
+  const [sample, setSample] = useState<Course[] | null>(null);
+  const win = useWindowDimensions();
+
+  const loadSample = () => {
+    importCourses(SAMPLE_COURSES);
+    setSample(SAMPLE_COURSES);
+  };
+
+  if (mode === 'portal') return <PortalImport onBack={BROWSER_IMPORT ? () => setMode('choose') : undefined} />;
+
+  const browser = mode === 'browser';
+  return (
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
+      <View style={styles.top}>
+        <IconButton
+          icon={browser ? 'back' : 'x'}
+          label={browser ? tr('رجوع', 'Back') : tr('إغلاق', 'Close')}
+          tone="muted"
+          onPress={browser ? () => setMode('choose') : goBack}
+        />
+        <AppText weight="bold" size={15} align="center" style={{ flex: 1 }}>
+          {!browser
+            ? tr('استيراد المقررات', 'Import courses')
+            : Platform.OS === 'ios'
+              ? tr('الاستيراد من Safari', 'Import from Safari')
+              : tr('الاستيراد من Chrome', 'Import from Chrome')}
+        </AppText>
+        <View style={{ width: 40 }} />
+      </View>
+      <ScrollView contentContainerStyle={styles.chooseBody}>
+        {!browser ? (
+          <ChooseMethod onBrowser={() => setMode('browser')} onPortal={() => setMode('portal')} onSample={loadSample} />
+        ) : Platform.OS === 'ios' ? (
+          <SafariSteps />
+        ) : (
+          <ChromeSteps />
+        )}
+      </ScrollView>
+      {sample ? (
+        <ImportedSheet
+          courses={sample}
+          short={win.height < SHORT_WINDOW}
+          onDone={() => router.dismissTo('/timetable')}
+          onAgain={() => setSample(null)}
+        />
+      ) : null}
+    </SafeAreaView>
+  );
+}
+
+function ChooseMethod({ onBrowser, onPortal, onSample }: { onBrowser: () => void; onPortal: () => void; onSample: () => void }) {
+  const ios = Platform.OS === 'ios';
+  return (
+    <>
+      <AppText size={13.5} color={colors.muted}>
+        {tr('اختر طريقة استيراد مقرراتك من البوابة الأكاديمية.', 'Choose how to bring your courses in from the student portal.')}
+      </AppText>
+      <MethodCard
+        icon="globe"
+        title={
+          ios
+            ? tr('من Safari بدون تسجيل الدخول في التطبيق', 'From Safari, without signing in to the app')
+            : tr('من Chrome بدون تسجيل الدخول في التطبيق', 'From Chrome, without signing in to the app')
+        }
+        body={
+          ios
+            ? tr(
+                'تسجّل دخولك في Safari كالمعتاد، ثم ترسل صفحة المقررات إلى التطبيق بزر المشاركة أو بإضافة QU Student.',
+                'Sign in on Safari as usual, then send the courses page to the app with the Share button or the QU Student extension.',
+              )
+            : tr(
+                'تسجّل دخولك في Chrome كالمعتاد، ثم تحفظ صفحة المقررات وتفتحها في التطبيق.',
+                'Sign in on Chrome as usual, then save the courses page and open it in the app.',
+              )
+        }
+        tag={tr('كلمة المرور لا تمر بالتطبيق', 'Your password never goes through the app')}
+        onPress={onBrowser}
+      />
+      <MethodCard
+        icon="university"
+        title={tr('تسجيل الدخول داخل التطبيق', 'Sign in inside the app')}
+        body={tr(
+          'تفتح MyQU هنا وتسجّل دخولك في موقع الجامعة، ثم تستخرج المقررات مباشرة. الطريقة الأسرع.',
+          'Open MyQU here and sign in on the university website, then extract the courses right away. The quickest way.',
+        )}
+        onPress={onPortal}
+      />
+      {/* Lets anyone (including store reviewers) try every feature without a student account. */}
+      <Button label={tr('تجربة التطبيق ببيانات تجريبية (بدون تسجيل دخول)', 'Try the app with sample data (no sign-in)')} variant="ghost" onPress={onSample} />
+    </>
+  );
+}
+
+function MethodCard({ icon, title, body, tag, onPress }: { icon: IconName; title: string; body: string; tag?: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      style={({ pressed }) => [styles.method, shadow, { flexDirection: row }, pressed && { opacity: 0.85 }]}>
+      <View style={styles.panelIcon}>
+        <Icon name={icon} size={22} color={colors.accent} />
+      </View>
+      <View style={{ flex: 1, gap: 4 }}>
+        <AppText weight="bold" size={15}>
+          {title}
+        </AppText>
+        <AppText size={12.5} color={colors.muted}>
+          {body}
+        </AppText>
+        {tag ? (
+          <View style={{ flexDirection: row, marginTop: 4 }}>
+            <Tag label={tag} tone="ok" />
+          </View>
+        ) : null}
+      </View>
+      <Icon name="forward" size={18} color={colors.faint} />
+    </Pressable>
+  );
+}
+
+function StepRow({ n, title, children }: { n: number; title: string; children?: ReactNode }) {
+  return (
+    <View style={[styles.howRow, { flexDirection: row }]}>
+      <View style={styles.howDot}>
+        <AppText size={12} weight="bold" color="#FFFFFF" align="center">
+          {n}
+        </AppText>
+      </View>
+      <View style={{ flex: 1, gap: 8 }}>
+        <AppText weight="semibold" size={14}>
+          {title}
+        </AppText>
+        {children}
+      </View>
+    </View>
+  );
+}
+
+/** Opens the courses page in the phone's browser, where the student signs in themselves. */
+const openCoursesPage = () => {
+  Linking.openURL(OFFERED_COURSES_URL).catch(() => {});
+};
+
+/**
+ * iPhone: the share action and the extension exist only in Safari, but a plain link opens the
+ * default browser (which may be Chrome). "x-safari-https://…" opens Safari on iOS 17 and later
+ * (not documented by Apple); older iOS refuses it, and the plain link is used instead.
+ */
+const openCoursesPageInSafari = () => {
+  Linking.openURL(`x-safari-${OFFERED_COURSES_URL}`).catch(openCoursesPage);
+};
+
+function SafariSteps() {
+  const [copied, setCopied] = useState(false);
+  const copyLink = async () => {
+    try {
+      await Clipboard.setStringAsync(OFFERED_COURSES_URL);
+      setCopied(true);
+    } catch {
+      // Nothing to do: the button stays as it was.
+    }
+  };
+  return (
+    <View style={[styles.howCard, shadow]}>
+      <StepRow n={1} title={tr('افتح صفحة المقررات المطروحة في Safari وسجّل دخولك', 'Open the offered courses page in Safari and sign in')}>
+        <Button label={tr('فتح الصفحة في Safari', 'Open the page in Safari')} icon="external" variant="soft" size="sm" onPress={openCoursesPageInSafari} />
+        <AppText size={12} color={colors.muted}>
+          {tr(
+            'زر المشاركة وإضافة QU Student يعملان في Safari فقط. إذا فُتحت الصفحة في متصفح آخر، انسخ الرابط والصقه في Safari.',
+            'The Share action and the QU Student extension only work in Safari. If the page opens in another browser, copy the link and paste it into Safari.',
+          )}
+        </AppText>
+        <Button
+          label={copied ? tr('تم نسخ الرابط', 'Link copied') : tr('نسخ رابط الصفحة', 'Copy the page link')}
+          icon={copied ? 'check' : 'copy'}
+          variant="ghost"
+          size="sm"
+          onPress={copyLink}
+        />
+      </StepRow>
+      <StepRow n={2} title={tr('أرسل الصفحة إلى التطبيق بإحدى الطريقتين', 'Send the page to the app, either way')}>
+        <View style={[styles.howWay, { flexDirection: row }]}>
+          <Icon name="share" size={16} color={colors.accent} />
+          <AppText size={12.5} color={colors.muted} style={{ flex: 1 }}>
+            {tr(
+              'زر المشاركة: اضغط زر المشاركة في Safari ثم اختر «استيراد إلى QU Student» من القائمة.',
+              'Share button: tap Share in Safari, then choose “Import to QU Student” in the list.',
+            )}
+          </AppText>
+        </View>
+        <View style={[styles.howWay, { flexDirection: row }]}>
+          <Icon name="layers" size={16} color={colors.accent} />
+          <AppText size={12.5} color={colors.muted} style={{ flex: 1 }}>
+            {tr(
+              'إضافة Safari: اضغط زر «استيراد إلى QU Student» الذي يظهر أسفل صفحة المقررات. فعّل الإضافة مرة واحدة من: الإعدادات ← التطبيقات ← Safari ← الإضافات ← QU Student، واسمح لها بموقع stu-gate.qu.edu.sa.',
+              'Safari extension: tap the “Import to QU Student” button at the bottom of the courses page. Turn the extension on once in Settings → Apps → Safari → Extensions → QU Student, and allow it on stu-gate.qu.edu.sa.',
+            )}
+          </AppText>
+        </View>
+      </StepRow>
+      <StepRow
+        n={3}
+        title={tr('اضغط «فتح» عندما يسألك Safari، ويستورد التطبيق المقررات تلقائيًا', 'Tap “Open” when Safari asks, and the app imports the courses by itself')}
+      />
+      <PrivacyNote />
+    </View>
+  );
+}
+
+function ChromeSteps() {
+  const [error, setError] = useState<string | null>(null);
+
+  const pickPage = async () => {
+    setError(null);
+    try {
+      // Any type: Android labels a saved page differently from one phone to another.
+      const r = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false });
+      if (r.canceled || !r.assets?.[0]) return;
+      const a = r.assets[0];
+      router.push(importPageHref(setIncomingPage({ uri: a.uri, name: a.name, sharedPayload: false, ownCopy: true })));
+    } catch {
+      setError(tr('تعذّر فتح الملف. حاول مرة أخرى.', 'Could not open the file. Try again.'));
+    }
+  };
+
+  return (
+    <View style={[styles.howCard, shadow]}>
+      <StepRow n={1} title={tr('افتح صفحة المقررات المطروحة في Chrome وسجّل دخولك', 'Open the offered courses page in Chrome and sign in')}>
+        <Button label={tr('فتح الصفحة في المتصفح', 'Open the page in the browser')} icon="external" variant="soft" size="sm" onPress={openCoursesPage} />
+      </StepRow>
+      <StepRow
+        n={2}
+        title={tr('احفظ الصفحة: اضغط ⋮ أعلى Chrome ثم زر التنزيل ⬇', 'Save the page: tap ⋮ at the top of Chrome, then the download button ⬇')}
+      />
+      <StepRow n={3} title={tr('ارجع هنا واختر الصفحة المحفوظة من التنزيلات', 'Come back here and choose the saved page from Downloads')}>
+        <Button label={tr('اختيار الصفحة المحفوظة', 'Choose the saved page')} icon="folder" onPress={pickPage} />
+        <AppText size={12} color={colors.muted}>
+          {tr(
+            'أو من تنزيلات Chrome: اضغط ⋮ بجانب الصفحة ثم «مشاركة» واختر QU Student.',
+            'Or from Chrome’s downloads: tap ⋮ beside the page, then “Share”, and choose QU Student.',
+          )}
+        </AppText>
+        {error ? (
+          <AppText size={12.5} color={colors.clash}>
+            {error}
+          </AppText>
+        ) : null}
+      </StepRow>
+      <PrivacyNote />
+    </View>
+  );
+}
+
+function PrivacyNote() {
+  return (
+    <View style={[styles.privacy, { flexDirection: row }]}>
+      <Icon name="lock" size={12} color={colors.muted} />
+      <AppText size={11.5} color={colors.muted} style={styles.privacyText}>
+        {tr('تسجّل دخولك في متصفحك أنت، والتطبيق يقرأ جدول المقررات فقط.', 'You sign in on your own browser; the app only reads the courses table.')}
+      </AppText>
+    </View>
+  );
+}
+
+/** The portal inside the app: the student signs in to MyQU here, then extracts the courses. */
+function PortalImport({ onBack }: { onBack?: () => void }) {
   const win = useWindowDimensions();
   const short = win.height < SHORT_WINDOW;
   // Only a short window scrolls the panel; elsewhere it keeps its own height under the page.
@@ -93,7 +373,12 @@ export default function ImportScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
       <View style={[styles.top, { flexDirection: row }]}>
-        <IconButton icon="x" label={tr('إغلاق', 'Close')} tone="muted" onPress={goBack} />
+        <IconButton
+          icon={onBack ? 'back' : 'x'}
+          label={onBack ? tr('رجوع', 'Back') : tr('إغلاق', 'Close')}
+          tone="muted"
+          onPress={onBack ?? goBack}
+        />
         <View style={{ flex: 1, alignItems: 'center' }}>
           <AppText weight="bold" size={15} align="center">
             {tr('استيراد من البوابة', 'Import from the portal')}
@@ -232,70 +517,6 @@ function StepPill({ n, label, state }: { n: number; label: string; state: 'done'
   );
 }
 
-function ImportedSheet({
-  courses,
-  short,
-  onDone,
-  onAgain,
-}: {
-  courses: Course[];
-  /** A short window (phone on its side): the whole sheet scrolls, so the list and buttons stay reachable. */
-  short: boolean;
-  onDone: () => void;
-  onAgain: () => void;
-}) {
-  const groups = groupCourses(courses);
-  // Short window: one scroll for the whole sheet (the list inside does not scroll); else as before.
-  const List = short ? View : ScrollView;
-  const Body = short ? ScrollView : View;
-  return (
-    <View style={styles.dim}>
-      <View style={[styles.sheet, short && styles.sheetShort]}>
-        <Body {...(short ? { style: styles.sheetScroll, bounces: false } : { style: styles.sheetPlain })}>
-        <View style={styles.okCircle}>
-          <Icon name="check" size={28} color={colors.accent} strokeWidth={2.6} />
-        </View>
-        <AppText weight="bold" size={21} align="center" style={{ marginTop: 10 }}>
-          {tr('تم استخراج المقررات', 'Courses extracted')}
-        </AppText>
-        <AppText size={13} color={colors.muted} align="center">
-          {coursesLabel(groups.length)} · {courses.length} {tr('شعبة', 'sections')}
-        </AppText>
-        <List style={styles.list} {...(short ? {} : { contentContainerStyle: { paddingVertical: 2 } })}>
-          {groups.map((g) => {
-            const theme = getCourseTheme(g.code);
-            const noTime = g.sections.every((s) => !hasSchedule(s));
-            return (
-              <View key={g.code} style={[styles.listRow, { flexDirection: row }]}>
-                <CodeBadge code={g.code} bg={theme.bg} fg={theme.text} />
-                <AppText size={13} weight="medium" numberOfLines={1} style={{ flex: 1 }}>
-                  {g.name}
-                </AppText>
-                {noTime ? (
-                  <Tag label={tr('بدون وقت', 'No time')} tone="muted" />
-                ) : (
-                  <AppText size={12} color={colors.muted}>
-                    {sectionsLabel(g.sections.length)}
-                  </AppText>
-                )}
-              </View>
-            );
-          })}
-        </List>
-        <View style={[styles.info, { flexDirection: row }]}>
-          <Icon name="clock" size={16} color={colors.muted} />
-          <AppText size={12.5} color={colors.muted} style={{ flex: 1 }}>
-            {tr('المقررات التي ليس لها وقت محدد تظهر في الملخص فقط ولا تُضاف إلى الجدول.', 'Courses without a set time show in the summary only and are not added to the timetable.')}
-          </AppText>
-        </View>
-        <Button label={tr('ابدأ بناء الجدول', 'Start building the timetable')} onPress={onDone} style={{ marginTop: 12 }} />
-        <Button label={tr('إعادة الاستخراج', 'Extract again')} variant="ghost" onPress={onAgain} />
-        </Body>
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   top: {
@@ -352,50 +573,25 @@ const styles = StyleSheet.create({
   alert: { gap: 8, padding: 10, borderRadius: 12, backgroundColor: colors.clashSoft, alignItems: 'flex-start' },
   privacy: { alignItems: 'center', gap: 6 },
   privacyText: { flex: 1 },
-  dim: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: colors.overlay,
-    justifyContent: 'flex-end',
-  },
-  sheet: {
+  chooseBody: { padding: 16, gap: 14 },
+  method: {
+    alignItems: 'center',
+    gap: 12,
+    padding: 16,
+    borderRadius: 20,
     backgroundColor: colors.surface,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    padding: 18,
-    paddingBottom: 28,
-    maxHeight: '86%',
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  sheetShort: { maxHeight: '94%', paddingBottom: 12 },
-  sheetScroll: { flexGrow: 0 },
-  sheetPlain: { flexShrink: 1, minHeight: 0 },
-  okCircle: {
-    alignSelf: 'center',
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: colors.accentSoft,
+  howCard: { gap: 18, padding: 16, borderRadius: 20, backgroundColor: colors.surface },
+  howRow: { gap: 12, alignItems: 'flex-start' },
+  howDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  list: { marginTop: 14, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, flexGrow: 0 },
-  listRow: {
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.divider,
-  },
-  info: {
-    marginTop: 12,
-    gap: 8,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: colors.surfaceMuted,
-    alignItems: 'flex-start',
-  },
+  howWay: { gap: 8, alignItems: 'flex-start', padding: 10, borderRadius: 12, backgroundColor: colors.surfaceMuted },
 });

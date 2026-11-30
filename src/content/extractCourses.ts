@@ -554,7 +554,7 @@ export function extractCoursesFromDom(doc: Document): Course[] {
           courses.push(course);
         }
       } catch (error) {
-        console.error(`Error parsing course row ${domIndex}:`, error, row);
+        console.error(`Error parsing course row ${arrayIndex}:`, error, row);
         errorRows++;
       }
     });

@@ -49,7 +49,7 @@ const sectionName = (s: Course) => {
 };
 
 export default function TimetableScreen() {
-  const { ready, groups, chosen, chooseSection, removeSection } = useAppData();
+  const { ready, groups, chosen, chooseSection, removeSection, addManualCourse, removeManualCourse } = useAppData();
   const [toast, setToast] = useState<ToastData | null>(null);
   // The section added last (red border while it clashes) and whether it was just added (teal outline).
   const [lastAdded, setLastAdded] = useState<string | null>(null);
@@ -135,6 +135,17 @@ export default function TimetableScreen() {
     showToast({ text: tr(`أُزيلت ${sectionName(section)}`, `Removed ${sectionName(section)}`), tone: 'ok', undo: () => chooseSection(section) });
   };
 
+  /** A course added by hand, deleted from its details card (it can be brought back from the toast). */
+  const deleteManual = (section: Course) => {
+    removeManualCourse(section.id);
+    if (lastAdded === section.id) setLastAdded(null);
+    showToast({
+      text: tr(`حُذف ${section.code} · ${section.name}`, `Deleted ${section.code} · ${section.name}`),
+      tone: 'ok',
+      undo: () => addManualCourse(section),
+    });
+  };
+
   /** Tap a section: add it; tap it again to remove it. */
   const tapSection = (section: Course) => {
     if (chosenIds.has(section.id)) remove(section);
@@ -155,6 +166,14 @@ export default function TimetableScreen() {
       onRemove={(section) => {
         setDetailOpen(false);
         remove(section);
+      }}
+      onEdit={(section) => {
+        setDetailOpen(false);
+        router.push({ pathname: '/add-course', params: { id: section.id } });
+      }}
+      onDelete={(section) => {
+        setDetailOpen(false);
+        deleteManual(section);
       }}
     />
   );
@@ -295,14 +314,16 @@ export default function TimetableScreen() {
   );
 }
 
-/** Header width (iPad) from which the four named buttons fit beside the title. */
-const BUTTONS_BESIDE_MIN_W = 600;
+/** Header width (iPad) from which the five named buttons fit beside the title. */
+const BUTTONS_BESIDE_MIN_W = 720;
+/** Width of one of those buttons, in a row of their own, from which its icon fits beside its name. */
+const BUTTON_WITH_ICON_MIN_W = 120;
 
 /** 3 → "مقررات", 1, 2, 11+ → "مقرر": the noun after a written number. */
 const unit = (n: number, one: string, many: string) => (n >= 3 && n <= 10 ? many : one);
 
 /**
- * Logo, title and the import / summary / export / delete actions (named buttons on iPad, one
+ * Logo, title and the import / add / summary / export / delete actions (named buttons on iPad, one
  * "options" button on phones). The totals sit under the title as
  * small pills with bold numbers: easy to read, without taking height from the timetable.
  */
@@ -335,6 +356,14 @@ function TimetableHeader({
       title: tr('استيراد من البوابة', 'Import from the portal'),
       subtitle: tr('المقررات المطروحة من MyQU', 'Offered courses from MyQU'),
       run: () => router.push('/import'),
+    },
+    {
+      key: 'add',
+      icon: 'plus',
+      short: tr('إضافة', 'Add'),
+      title: tr('إضافة مقرر يدوياً', 'Add a course by hand'),
+      subtitle: tr('الرمز والاسم والمواعيد، بدون استيراد', 'Code, name and times, no import needed'),
+      run: () => router.push('/add-course'),
     },
     {
       key: 'summary',
@@ -412,7 +441,8 @@ function TimetableHeader({
             <Button
               key={a.key}
               label={a.short}
-              icon={a.icon}
+              // Sharing a narrow row, the buttons keep their names and drop the icons (which would be squeezed).
+              icon={buttonsBelow && headerW / actions.length < BUTTON_WITH_ICON_MIN_W ? undefined : a.icon}
               variant={a.key === 'import' ? 'primary' : a.danger ? 'danger' : 'outline'}
               disabled={a.disabled}
               onPress={a.run}
@@ -445,7 +475,7 @@ function TimetableHeader({
 }
 
 interface TimetableAction {
-  key: 'import' | 'summary' | 'export' | 'delete';
+  key: 'import' | 'add' | 'summary' | 'export' | 'delete';
   icon: IconName;
   /** Button text on iPad */
   short: string;
@@ -686,11 +716,17 @@ function EmptyTimetable() {
               {tr('جدولك فارغ', 'Your timetable is empty')}
             </AppText>
             <AppText size={13} color={colors.muted} align="center">
-              {tr('استورد المقررات المطروحة من البوابة لتبدأ', 'Import the offered courses from the portal to start')}
+              {tr('استورد المقررات من البوابة أو أضفها يدوياً لتبدأ', 'Import your courses from the portal, or add them by hand, to start')}
             </AppText>
           </View>
         </Card>
         <Button label={tr('استيراد من البوابة', 'Import from the portal')} icon="download" onPress={() => router.push('/import')} />
+        <Button
+          label={tr('إضافة مقرر يدوياً', 'Add a course by hand')}
+          icon="plus"
+          variant="outline"
+          onPress={() => router.push('/add-course')}
+        />
         <Card>
           <AppText weight="bold" size={15} style={{ marginBottom: 8 }}>
             {tr('كيف يعمل الاستيراد؟', 'How does importing work?')}
