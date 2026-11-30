@@ -17,6 +17,7 @@ import {
   hoursLabel,
   slotsOf,
 } from '@/lib/courses';
+import { isManualCourse } from '@/lib/manualCourses';
 import { row } from '@/lib/rtl';
 import { sectionsClash } from '@/lib/schedule';
 import { colors, shadow } from '@/lib/theme';
@@ -30,10 +31,14 @@ interface SectionDetailsProps {
   chosen: Course[];
   onClose: () => void;
   onRemove: (section: Course) => void;
+  /** A course added by hand: open it in the add-course form */
+  onEdit?: (section: Course) => void;
+  /** A course added by hand: delete it altogether */
+  onDelete?: (section: Course) => void;
 }
 
 /** Everything about one section of the timetable, opened by tapping its block. */
-export function SectionDetails({ section, visible, chosen, onClose, onRemove }: SectionDetailsProps) {
+export function SectionDetails({ section, visible, chosen, onClose, onRemove, onEdit, onDelete }: SectionDetailsProps) {
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible && !!section} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
@@ -41,7 +46,7 @@ export function SectionDetails({ section, visible, chosen, onClose, onRemove }: 
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={tr('إغلاق التفاصيل', 'Close the details')} />
         {section ? (
           <View style={[styles.card, shadow, { paddingBottom: Math.max(16, insets.bottom + 8) }]} accessibilityViewIsModal>
-            <Details section={section} chosen={chosen} onClose={onClose} onRemove={onRemove} />
+            <Details section={section} chosen={chosen} onClose={onClose} onRemove={onRemove} onEdit={onEdit} onDelete={onDelete} />
           </View>
         ) : null}
       </View>
@@ -54,12 +59,17 @@ function Details({
   chosen,
   onClose,
   onRemove,
+  onEdit,
+  onDelete,
 }: {
   section: Course;
   chosen: Course[];
   onClose: () => void;
   onRemove: (section: Course) => void;
+  onEdit?: (section: Course) => void;
+  onDelete?: (section: Course) => void;
 }) {
+  const manual = isManualCourse(section);
   const theme = getCourseTheme(section.code);
   const activity = activityLabel(section);
   const slots = slotsOf(section);
@@ -88,6 +98,7 @@ function Details({
           <Tag label={section.status === 'closed' ? tr('مغلقة', 'Closed') : tr('مفتوحة', 'Open')} tone={section.status === 'closed' ? 'danger' : 'ok'} />
         ) : null}
         {hours ? <Tag label={hoursLabel(hours)} tone="muted" /> : null}
+        {manual ? <Tag label={tr('أضفته يدوياً', 'Added by hand')} tone="muted" /> : null}
       </View>
 
       {clashes.length > 0 ? (
@@ -135,6 +146,13 @@ function Details({
         ) : null}
       </ScrollView>
 
+      {manual && onEdit && onDelete ? (
+        // Typed in by the student: they can change it or delete it (the × at the top closes).
+        <View style={[styles.actions, { flexDirection: row }]}>
+          <Button label={tr('تعديل', 'Edit')} icon="pen" variant="outline" onPress={() => onEdit(section)} style={{ flex: 1 }} />
+          <Button label={tr('حذف المقرر', 'Delete course')} icon="trash" variant="danger" onPress={() => onDelete(section)} style={{ flex: 1 }} />
+        </View>
+      ) : (
       <View style={[styles.actions, { flexDirection: row }]}>
         <Button
           label={tr('إزالة من الجدول', 'Remove from timetable')}
@@ -145,6 +163,7 @@ function Details({
         />
         <Button label={tr('إغلاق', 'Close')} variant="outline" onPress={onClose} style={{ flex: 1 }} />
       </View>
+      )}
     </>
   );
 }
