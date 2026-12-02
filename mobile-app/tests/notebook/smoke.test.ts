@@ -54,6 +54,8 @@ describe('app.json', () => {
       '@react-native-firebase/app',
       '@react-native-firebase/crashlytics',
       'expo-build-properties',
+      // The background Blackboard check (src/lib/blackboard/background.ts): iOS BGTaskScheduler setup.
+      'expo-background-task',
     ]);
     assert.equal(pluginProps(plugins, 'expo-build-properties').ios.useFrameworks, 'dynamic');
   });

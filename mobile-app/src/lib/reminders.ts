@@ -260,6 +260,56 @@ export function snoozeReminder(task: Task, minutes: number): Promise<void> {
   });
 }
 
+/**
+ * "واجب جديد من Blackboard": tells the student about homework or tests the background check found
+ * while the app was closed (lib/blackboard/background.ts). Shown right away; a tap opens the tasks
+ * tab (the `taskId` in its data). At most a few, then one that counts the rest.
+ */
+export function notifyNewTasks(tasks: readonly Task[]): Promise<void> {
+  if (!enabled || tasks.length === 0) return Promise.resolve();
+  const MAX = 3;
+  return inOrder(async () => {
+    await ensureChannel();
+    const today = new Date();
+    const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    for (const task of tasks.slice(0, MAX)) {
+      let when: string | null = null;
+      if (task.date) {
+        const [y, m, d] = task.date.split('-').map(Number);
+        const days = Math.max(0, Math.round((new Date(y, m - 1, d).getTime() - midnight) / DAY_MS));
+        when = task.time ? `${daysAheadWords(days)} ${formatTime(task.time)}` : daysAheadWords(days);
+      }
+      await safely(() =>
+        Notifications.scheduleNotificationAsync({
+          identifier: `bb-new-${task.id}`,
+          content: {
+            title: tr('أُضيفت إلى مهامك من Blackboard', 'Added to your tasks from Blackboard'),
+            body: [task.title, when ? tr(`التسليم ${when}`, `Due ${when}`) : null, task.courseCode ?? null].filter(Boolean).join(' · '),
+            data: { taskId: task.id },
+            sound: 'default',
+          },
+          trigger: { channelId: CHANNEL_ID },
+        }),
+      );
+    }
+    const rest = tasks.length - MAX;
+    if (rest > 0) {
+      await safely(() =>
+        Notifications.scheduleNotificationAsync({
+          identifier: `bb-new-more-${Date.now()}`,
+          content: {
+            title: tr('مهام جديدة من Blackboard', 'More from Blackboard'),
+            body: tr(`و${rest} غيرها في مهامك`, `And ${rest} more in your tasks`),
+            data: { taskId: tasks[MAX].id },
+            sound: false,
+          },
+          trigger: { channelId: CHANNEL_ID },
+        }),
+      );
+    }
+  });
+}
+
 /** The same response can arrive both as an event and as the "last response" at a cold start. */
 const handled = new Set<string>();
 

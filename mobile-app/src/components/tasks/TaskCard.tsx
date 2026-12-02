@@ -52,7 +52,8 @@ export function TaskCard({ task, showDate, now, tablet, onToggle, onPress, onLon
     whenText = showDate ? formatTaskDate(task.date, now) : tr('طوال اليوم', 'All day');
   }
   const repeating = task.repeat !== 'none';
-  const hasMeta = !!whenIcon || !!task.courseCode || repeating || overdue;
+  const fromBlackboard = task.source === 'blackboard';
+  const hasMeta = !!whenIcon || !!task.courseCode || repeating || overdue || fromBlackboard;
   const course = task.courseCode ? getCourseTheme(task.courseCode) : null;
 
   // The card is one element for screen readers (the checkbox inside it can't get focus), so it
@@ -66,6 +67,7 @@ export function TaskCard({ task, showDate, now, tablet, onToggle, onPress, onLon
       ? `${tr('تذكير', 'Reminder')} ${reminderLabel(task.reminder, !!task.time, task.reminderCustom)}`
       : '',
     overdue ? tr('متأخرة', 'Overdue') : '',
+    fromBlackboard ? tr('من Blackboard', 'From Blackboard') : '',
     task.done ? tr('منجزة', 'Done') : '',
   ]
     .filter(Boolean)
@@ -173,6 +175,7 @@ export function TaskCard({ task, showDate, now, tablet, onToggle, onPress, onLon
               </View>
             ) : null}
             {overdue ? <Tag label={tr('متأخرة', 'Overdue')} tone="danger" /> : null}
+            {fromBlackboard ? <Tag label="Blackboard" tone="muted" /> : null}
           </View>
         ) : null}
       </View>

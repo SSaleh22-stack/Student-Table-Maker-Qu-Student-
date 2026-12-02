@@ -13,6 +13,7 @@ import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { BlackboardSync } from '@/components/BlackboardSync';
 import { IntroAnimation } from '@/components/IntroAnimation';
 import { LectureFollowUps } from '@/components/LectureFollowUps';
 import { SharedImportWatcher } from '@/components/SharedImportWatcher';
@@ -103,6 +104,7 @@ export default function RootLayout() {
               <TaskReminderActions />
               <LectureFollowUps />
               <WidgetSync />
+              <BlackboardSync />
               <SharedImportWatcher />
               <StatusBar style="dark" />
               {/* Changing the language remounts every screen so text and layout direction update. */}
@@ -121,6 +123,7 @@ export default function RootLayout() {
                   <Stack.Screen name="contact" />
                   <Stack.Screen name="feedback" />
                   <Stack.Screen name="reviews" />
+                  <Stack.Screen name="blackboard" />
                   <Stack.Screen name="notebook" />
                   <Stack.Screen
                     name="task"

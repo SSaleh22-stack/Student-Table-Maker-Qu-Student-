@@ -273,7 +273,8 @@
             "useFrameworks": "dynamic"
           }
         }
-      ]
+      ],
+      "expo-background-task"
     ],
     "experiments": {
       "typedRoutes": true,
