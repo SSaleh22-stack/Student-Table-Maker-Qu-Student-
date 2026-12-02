@@ -2,16 +2,20 @@
  * "Blackboard": connects the student's Blackboard calendar (its private share link) and their
  * university Outlook, so homework, quizzes and deadlines are added to the tasks on their own
  * (lib/blackboard, components/BlackboardSync.tsx).
+ *
+ * Connecting Outlook also asks, once, whether unclear emails may go to the AI check
+ * (lib/blackboard/aiCheck.ts). The answer can be changed here with a switch.
  */
 import * as Clipboard from 'expo-clipboard';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { Button, Card, IconButton, ScreenHeader, Tag } from '@/components/ui';
+import { aiCheckAvailable, forgetAi, readAiConsent, setAiConsent } from '@/lib/blackboard/aiCheck';
 import { readCalendar, readCourseRefs } from '@/lib/blackboard/collect';
 import { outlookAccount, outlookAvailable, signInOutlook, signOutOutlook } from '@/lib/blackboard/outlookAuth';
 import {
@@ -59,6 +63,26 @@ const errorText = (e: SyncError | 'host' | 'invalid'): string => {
   }
 };
 
+/**
+ * The permission the stores require before an email goes to an AI service: what is sent, to whom,
+ * and that it can be changed. Resolves true only when the student taps Allow.
+ */
+const askAiConsent = (): Promise<boolean> =>
+  new Promise((resolve) => {
+    Alert.alert(
+      tr('السماح بفحص الرسائل غير الواضحة بالذكاء الاصطناعي؟', 'Let AI check unclear emails?'),
+      tr(
+        'عندما لا يعرف التطبيق وحده هل في رسالة من Blackboard أو من منسوبي الجامعة واجب أو اختبار، يرسل عنوانها ونصها إلى Claude، وهو ذكاء اصطناعي من شركة Anthropic، ليجد المهمة وموعدها. تُحذف الروابط وعناوين البريد وأرقام الهواتف قبل الإرسال، ولا تُرسل باقي رسائلك، ولا يحفظ خادمنا شيئًا منها. يمكنك تغيير هذا في أي وقت من صفحة Blackboard.',
+        "When the app can't tell on its own whether an email from Blackboard or university staff has homework or a test in it, it sends that email's subject and text to Claude, an AI made by Anthropic, to find the task and its date. Links, email addresses and phone numbers are removed first. Your other emails are never sent, and our server keeps none of them. You can change this anytime on the Blackboard screen.",
+      ),
+      [
+        { text: tr('ليس الآن', 'Not now'), style: 'cancel', onPress: () => resolve(false) },
+        { text: tr('السماح', 'Allow'), onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
+
 /** 'آخر تحقق: اليوم 5:34 م · 6 عناصر' */
 const statusLine = (s?: SourceStatus): string | null => {
   if (!s) return null;
@@ -79,11 +103,13 @@ export default function BlackboardScreen() {
   const [linkError, setLinkError] = useState<SyncError | 'host' | 'invalid' | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [mailError, setMailError] = useState<SyncError | null>(null);
+  const [aiOn, setAiOn] = useState(false);
 
   useEffect(() => {
-    Promise.all([getCalendarLink(), outlookAccount()]).then(([l, a]) => {
+    Promise.all([getCalendarLink(), outlookAccount(), readAiConsent()]).then(([l, a, ai]) => {
       setLink(l);
       setAccount(a);
+      setAiOn(ai === 'yes');
       setLoaded(true);
     });
   }, []);
@@ -142,6 +168,12 @@ export default function BlackboardScreen() {
     setSigningIn(false);
     if (r.ok) {
       setAccount(r.account);
+      // Asked once, before the first mail check, so that check already follows the answer.
+      if (aiCheckAvailable() && (await readAiConsent()) === null) {
+        const allow = await askAiConsent();
+        await setAiConsent(allow ? 'yes' : 'no');
+        setAiOn(allow);
+      }
       void ensureReminderPermission();
       requestSync();
       return;
@@ -153,8 +185,22 @@ export default function BlackboardScreen() {
   const signOut = async () => {
     await signOutOutlook();
     await forgetMail();
+    await forgetAi();
     setAccount(null);
+    setAiOn(false);
     setMailError(null);
+    requestSync();
+  };
+
+  const toggleAi = async (on: boolean) => {
+    if (!on) {
+      await setAiConsent('no');
+      setAiOn(false);
+      return;
+    }
+    if (!(await askAiConsent())) return;
+    await setAiConsent('yes');
+    setAiOn(true);
     requestSync();
   };
 
@@ -249,14 +295,25 @@ export default function BlackboardScreen() {
                   {mailStatusError === 'signed-out' ? (
                     <Button label={tr('تسجيل الدخول مرة أخرى', 'Sign in again')} icon="user" onPress={signIn} loading={signingIn} />
                   ) : null}
+                  {aiCheckAvailable() ? (
+                    <ToggleRow
+                      title={tr('فحص الرسائل غير الواضحة بالذكاء الاصطناعي', 'AI check for unclear emails')}
+                      subtitle={tr(
+                        'الرسائل التي لا يفهمها التطبيق وحده، ورسائل منسوبي الجامعة عن واجب أو اختبار، تُرسل إلى Claude من Anthropic ليجد المهمة وموعدها.',
+                        "Emails the app can't read on its own, and staff emails about homework or tests, go to Anthropic's Claude to find the task and its date.",
+                      )}
+                      value={aiOn}
+                      onChange={(on) => void toggleAi(on)}
+                    />
+                  ) : null}
                   <Button label={tr('تسجيل الخروج', 'Sign out')} variant="ghost" onPress={signOut} />
                 </>
               ) : (
                 <>
                   <AppText size={13} color={colors.muted}>
                     {tr(
-                      'يقرأ التطبيق رسائل Blackboard فقط (واجب جديد، اختبار، اقتراب موعد التسليم) ويضيف ما فيها من مواعيد.',
-                      'The app reads only the emails Blackboard sends (new assignment, test, due soon) and adds the dates in them.',
+                      'يقرأ التطبيق رسائل Blackboard (واجب جديد، اختبار، اقتراب موعد التسليم) ويضيف ما فيها من مواعيد. وإذا سمحت، يستعين بالذكاء الاصطناعي في الرسائل غير الواضحة وفي رسائل منسوبي الجامعة عن واجب أو اختبار.',
+                      'The app reads the emails Blackboard sends (new assignment, test, due soon) and adds the dates in them. If you allow it, it also asks AI about unclear ones and about staff emails on homework or tests.',
                     )}
                   </AppText>
                   {mailError ? <ErrorBox text={errorText(mailError)} /> : null}
@@ -268,8 +325,8 @@ export default function BlackboardScreen() {
                   />
                   <Note icon="lock">
                     {tr(
-                      'تُقرأ الرسائل على جهازك فقط، ولا تُرسل إلى أي خادم.',
-                      'Emails are read on your device only and never sent to any server.',
+                      'تُقرأ الرسائل على جهازك. لا يُرسل منها شيء إلا إذا سمحت بفحص الذكاء الاصطناعي، وعندها تُرسل الرسائل غير الواضحة فقط، بلا روابط ولا عناوين بريد ولا أرقام هواتف. سنسألك بعد تسجيل الدخول.',
+                      "Emails are read on your device. None are sent anywhere unless you allow the AI check, and then only unclear ones, without links, email addresses or phone numbers. You'll be asked after signing in.",
                     )}
                   </Note>
                 </>
@@ -317,6 +374,36 @@ function SourceHeader({ icon, title, connected, line }: { icon: IconName; title:
       </View>
       {connected ? <Tag label={tr('متصل', 'Connected')} tone="ok" /> : null}
     </View>
+  );
+}
+
+/** A row with an on/off switch; tapping anywhere on the row flips it. */
+function ToggleRow({ title, subtitle, value, onChange }: { title: string; subtitle: string; value: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <Pressable
+      onPress={() => onChange(!value)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      accessibilityLabel={title}
+      accessibilityHint={subtitle}
+      style={[styles.toggle, { flexDirection: row }]}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <AppText size={14} weight="semibold">
+          {title}
+        </AppText>
+        <AppText size={12} color={colors.muted}>
+          {subtitle}
+        </AppText>
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ true: colors.accent, false: '#CBD5E1' }}
+        thumbColor="#FFFFFF"
+        accessibilityElementsHidden
+        importantForAccessibility="no"
+      />
+    </Pressable>
   );
 }
 
@@ -368,6 +455,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  toggle: {
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: colors.bg,
   },
   stepNum: {
     width: 22,

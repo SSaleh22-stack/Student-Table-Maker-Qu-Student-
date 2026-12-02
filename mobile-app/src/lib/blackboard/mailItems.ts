@@ -50,6 +50,12 @@ export const isBlackboardMail = (m: Pick<MailMessage, 'from' | 'fromName' | 'bod
   return /no-?reply|do-?not-?reply/i.test(m.from) && /blackboard/i.test(m.body);
 };
 
+/** Blackboard's code for the course in an email's text ('CS211'), when it has a course id. */
+export const blackboardCourse = (body: string): string | undefined => {
+  const id = COURSE_ID.exec(body.slice(0, 2000));
+  return id ? `${id[1].toUpperCase()}${id[2].toUpperCase()}` : undefined;
+};
+
 const SAUDI_OFFSET_MIN = 180;
 
 const EN_MONTHS: Record<string, number> = {

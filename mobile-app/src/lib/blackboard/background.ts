@@ -69,7 +69,7 @@ async function announce(items: readonly FoundItem[]): Promise<void> {
 /** One background run. Never throws. */
 export async function runBackgroundCheck(): Promise<boolean> {
   try {
-    const { items, connected } = await collectFound();
+    const { items, connected } = await collectFound(Date.now(), { background: true });
     if (!connected) return true;
     if (liveApply) liveApply(items);
     else await announce(items);

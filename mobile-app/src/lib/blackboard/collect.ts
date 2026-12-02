@@ -3,16 +3,21 @@
  * connected), turns what they hold into items, saves them with each source's status, and
  * returns every item known so far. Shared by the app (components/BlackboardSync.tsx) and the
  * background check (background.ts), so it reads everything it needs from storage itself.
+ *
+ * When the student allowed the AI check, emails the rules cannot decide about are also sent to it
+ * (aiPick.ts, aiCheck.ts) and the tasks it is sure of join the mail items.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { Course } from '@/lib/types';
 
+import { aiCheckAvailable, queueForAi, readAiConsent, runAiCheck } from './aiCheck';
+import { unclearMail } from './aiPick.ts';
 import { parseIcs } from './ics.ts';
 import { itemsFromIcs, type CourseRef } from './items.ts';
 import { itemsFromMail } from './mailItems.ts';
 import { UNDATED_MAX_AGE_MS, type FoundItem } from './merge.ts';
-import { outlookToken } from './outlookAuth';
+import { outlookAccount, outlookToken } from './outlookAuth';
 import { fetchMailSince } from './outlookMail';
 import {
   getCalendarLink,
@@ -87,8 +92,11 @@ export interface CheckResult {
   connected: boolean;
 }
 
-/** One check of every connected source. Never throws. */
-export async function collectFound(now = Date.now()): Promise<CheckResult> {
+/**
+ * One check of every connected source. Never throws. `background`: run by the background task,
+ * which has less time, so the AI check sends one batch instead of two.
+ */
+export async function collectFound(now = Date.now(), { background = false }: { background?: boolean } = {}): Promise<CheckResult> {
   const [link, status, kept, courses] = await Promise.all([getCalendarLink(), readStatus(), readFound(), readCourseRefs()]);
   const found: SavedFound = { calendar: recent(kept.calendar, now), mail: recent(kept.mail, now) };
   const at = new Date(now).toISOString();
@@ -116,6 +124,11 @@ export async function collectFound(now = Date.now()): Promise<CheckResult> {
       const fresh = itemsFromMail(r, courses);
       const byKey = new Map(found.mail.map((i) => [i.key, i]));
       for (const i of fresh) byKey.set(i.key, i);
+      if (aiCheckAvailable() && (await readAiConsent()) === 'yes') {
+        await queueForAi(unclearMail(r, await outlookAccount()), now);
+        // What the rules found wins over the AI's reading of the same item.
+        for (const i of await runAiCheck(courses, now, background ? 1 : 2)) if (!byKey.has(i.key)) byKey.set(i.key, i);
+      }
       found.mail = recent([...byKey.values()], now);
       mail = { at, ok: true, count: found.mail.length };
       mailSince = at;

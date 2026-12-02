@@ -1,0 +1,14 @@
+name = "qu-student-email-check"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# At most 30 requests per minute from one IP address (each request holds up to 5 emails).
+# Many students can share one address (campus Wi-Fi, mobile networks), so this is kept loose;
+# the real cap on cost is the monthly spend limit in the Anthropic Console (see README.md).
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1002"
+simple = { limit = 30, period = 60 }
+
+# Secret (never put it in this file):
+#   npx wrangler secret put ANTHROPIC_API_KEY

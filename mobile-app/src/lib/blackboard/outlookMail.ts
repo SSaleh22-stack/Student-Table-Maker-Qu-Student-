@@ -1,7 +1,8 @@
 /**
- * Reads recent emails from the student's Outlook inbox over Microsoft Graph, and keeps only the
- * ones Blackboard sent. Nothing is sent anywhere: the emails are read on the phone, turned into
- * items (mailItems.ts) and dropped.
+ * Reads recent emails from the student's Outlook inbox over Microsoft Graph. They are read on the
+ * phone, turned into items (mailItems.ts) and dropped. The only exception is the AI check, when
+ * the student allowed it: an email the rules cannot decide about is sent to it, cleaned of personal
+ * details first (aiPick.ts, aiCheck.ts).
  */
 import type { MailMessage } from './mailItems.ts';
 
