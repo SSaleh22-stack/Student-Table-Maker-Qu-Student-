@@ -44,8 +44,9 @@ const withAndroidAuto: ConfigPlugin = (config) =>
       $: {
         'android:name': CAR_SERVICE,
         'android:exported': 'true',
-        // Same as the widgets: the screen uses java.time (Android 8+).
-        'android:enabled': '@bool/qw_widgets_enabled',
+        // Same as the widgets: the screen uses java.time (Android 8+). Expo types this attribute as
+        // 'true' | 'false', but the manifest also takes a resource reference.
+        'android:enabled': '@bool/qw_widgets_enabled' as AndroidConfig.Manifest.StringBoolean,
       },
       'intent-filter': [
         {
@@ -53,7 +54,7 @@ const withAndroidAuto: ConfigPlugin = (config) =>
           category: [{ $: { 'android:name': 'androidx.car.app.category.POI' } }],
         },
       ],
-    } as AndroidConfig.Manifest.ManifestService);
+    });
     app.service = services;
     return cfg;
   });

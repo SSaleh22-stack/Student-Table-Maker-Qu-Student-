@@ -46,6 +46,8 @@ describe('app.json', () => {
       'expo-image-picker',
       'expo-dev-client',
       './plugins/withNotebookNative',
+      // Today's lectures on Android Auto and CarPlay (docs/car-apps.md).
+      './plugins/withCarApps',
       // OneDrive backup: the refresh token in the keychain / keystore.
       'expo-secure-store',
       // The iOS widget extension (targets/widgets).
