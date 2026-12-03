@@ -3,6 +3,7 @@ import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
+import { LectureLink } from '@/components/LectureLink';
 import { Chip, CodeBadge, Tag } from '@/components/ui';
 import { tr } from '@/lib/i18n';
 import {
@@ -16,12 +17,15 @@ import {
   formatSchedule,
   getCourseTheme,
   hoursLabel,
+  lectureLinkText,
+  neededHint,
   sectionsLabel,
   slotsOf,
   type CourseGroup,
 } from '@/lib/courses';
-import { inputDir, pushToEnd, row } from '@/lib/rtl';
+import { inputDir, padStart, pushToEnd, row } from '@/lib/rtl';
 import { findClash, findExamClash } from '@/lib/schedule';
+import { sectionLinks, wrongPairCodes, type SectionLink } from '@/lib/sectionLinks';
 import { colors, fonts } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 
@@ -53,6 +57,11 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
 
   const chosenIds = useMemo(() => new Set(chosen.map((c) => c.id)), [chosen]);
   const chosenCodes = useMemo(() => new Set(chosen.map((c) => c.code)), [chosen]);
+  // Courses with a lab next to another lecture of the course (allowed, but marked like a clash).
+  const wrongCodes = useMemo(() => wrongPairCodes(groups, chosenIds), [groups, chosenIds]);
+  // Every section of each course: which lecture a lab goes with depends on the whole list, so it is
+  // worked out before the "open" filter hides the closed sections.
+  const allSections = useMemo(() => new Map(groups.map((g) => [g.code, g.sections])), [groups]);
   const sectionCount = groups.reduce((n, g) => n + g.sections.length, 0);
   const openCount = groups.reduce((n, g) => n + g.sections.filter((s) => s.status !== 'closed').length, 0);
 
@@ -159,6 +168,11 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
           const theme = getCourseTheme(g.code);
           const hours = courseHours(g.sections);
           const activities = activitiesOf(g.sections);
+          const all = allSections.get(g.code) ?? g.sections;
+          const clash = clashCodes.has(g.code);
+          const wrong = wrongCodes.has(g.code);
+          const hint = isOpen ? neededHint(all) : null;
+          const links = isOpen ? sectionLinks(all, chosenIds) : null;
           return (
             <View style={[styles.group, isOpen && styles.groupOpen]}>
               <Pressable
@@ -179,8 +193,8 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
                 </View>
                 {picked.length > 0 ? (
                   <Tag
-                    label={`${clashCodes.has(g.code) ? tr('تعارض ·', 'Clash ·') : '✓'} ${picked.map((p) => p.section).join(tr('، ', ', '))}`}
-                    tone={clashCodes.has(g.code) ? 'warn' : 'ok'}
+                    label={`${clash ? tr('تعارض ·', 'Clash ·') : wrong ? tr('غير متوافق ·', 'Mismatch ·') : '✓'} ${picked.map((p) => p.section).join(tr('، ', ', '))}`}
+                    tone={clash || wrong ? 'warn' : 'ok'}
                   />
                 ) : null}
                 <Icon name={isOpen ? 'chevronUp' : 'chevronDown'} size={16} color={colors.muted} />
@@ -188,15 +202,16 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
 
               {isOpen ? (
                 <View style={{ marginTop: 8, gap: 6 }}>
-                  {activities.length > 1 ? (
+                  {hint ? (
                     <View style={[styles.hint, { flexDirection: row }]}>
                       <Icon name="info" size={13} color={colors.accentDark} />
                       <AppText size={11.5} color={colors.accentDark} style={{ flex: 1 }}>
-                        {tr('يلزمك شعبة من كل نوع:', 'You need one section of each type:')} {activities.join(' + ')}
+                        {hint}
                       </AppText>
                     </View>
                   ) : null}
-                  {/* Sections in the same order as the portal page */}
+                  {/* Sections in the same order as the portal page; in the list, each lab sits
+                      indented under the lecture it goes with. */}
                   {detailed ? (
                     <View style={{ gap: 6 }}>
                       {g.sections.map((s) => (
@@ -206,6 +221,7 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
                           chosen={chosenIds.has(s.id)}
                           clash={findClash(s, chosen)}
                           examClash={findExamClash(s, chosen)}
+                          link={links?.get(s.id) ?? null}
                           onPress={() => onTapSection(s)}
                         />
                       ))}
@@ -220,6 +236,7 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
                           chosen={chosenIds.has(s.id)}
                           clash={findClash(s, chosen)}
                           examClash={findExamClash(s, chosen)}
+                          link={links?.get(s.id) ?? null}
                           onPress={() => onTapSection(s)}
                         />
                       ))}
@@ -245,6 +262,7 @@ function SectionTile({
   chosen,
   clash,
   examClash,
+  link,
   onPress,
   wide,
 }: {
@@ -254,20 +272,28 @@ function SectionTile({
   clash: Course | null;
   /** A chosen section of another course with the same exam period */
   examClash: Course | null;
+  /** The lecture a lab or tutorial goes with; null for a lecture */
+  link: SectionLink | null;
   onPress: () => void;
 }) {
   const closed = section.status === 'closed';
   const slots = slotsOf(section);
   const activity = activityLabel(section);
   const period = section.finalExam?.date;
-  // A class at the same time, or the final exam in the same period as another course
-  const conflict = !!(clash || examClash);
+  // A class at the same time, the final exam in the same period as another course, or a lab next to
+  // another lecture of its course
+  const conflict = !!(clash || examClash || link?.state === 'wrong');
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: chosen }}
-      accessibilityLabel={`${tr('الشعبة', 'Section')} ${section.section}${activity ? ` ${activity}` : ''}`}
+      accessibilityLabel={[
+        `${tr('الشعبة', 'Section')} ${section.section}${activity ? ` ${activity}` : ''}`,
+        link ? lectureLinkText(link) : null,
+      ]
+        .filter(Boolean)
+        .join(tr('، ', ', '))}
       accessibilityHint={chosen ? tr('اضغط لإزالتها من الجدول', 'Tap to remove it from the timetable') : tr('اضغط لإضافتها إلى الجدول', 'Tap to add it to the timetable')}
       style={[
         styles.tile,
@@ -304,6 +330,7 @@ function SectionTile({
         </AppText>
       )}
 
+      {link ? <LectureLink link={link} /> : null}
       {section.instructor ? (
         <AppText size={11} color={colors.muted} style={styles.tight} numberOfLines={1}>
           {section.instructor}
@@ -343,50 +370,59 @@ function SectionRow({
   chosen,
   clash,
   examClash,
+  link,
   onPress,
 }: {
   section: Course;
   chosen: boolean;
   clash: Course | null;
   examClash: Course | null;
+  /** The lecture a lab or tutorial goes with; null for a lecture */
+  link: SectionLink | null;
   onPress: () => void;
 }) {
   const exam = formatExam(section.finalExam);
+  // As on a tile: a clash, a shared exam period, or a lab next to another lecture of its course
+  const conflict = !!(clash || examClash || link?.state === 'wrong');
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: chosen }}
-      accessibilityHint={chosen ? tr('اضغط لإزالتها من الجدول', 'Tap to remove it from the timetable') : tr('اضغط لإضافتها إلى الجدول', 'Tap to add it to the timetable')}
-      style={[
-        styles.secRow,
-        { flexDirection: row },
-        (clash || examClash) && styles.tileClash,
-        chosen && (clash || examClash ? styles.tileOnClash : styles.tileOn),
-      ]}>
-      <AppText size={14} weight="bold" style={{ width: 26 }}>
-        {section.section}
-      </AppText>
-      <View style={{ flex: 1 }}>
-        <AppText size={12.5}>{formatSchedule(section)}</AppText>
-        <AppText size={11.5} color={colors.muted} numberOfLines={1}>
-          {[activityLabel(section), section.instructor, section.location, exam ? `${tr('فترة الاختبار:', 'Exam period:')} ${section.finalExam?.date}` : null]
-            .filter(Boolean)
-            .join(' · ')}
+    // A lab sits indented under the lecture it goes with, as on the portal.
+    <View style={link ? padStart(22) : null}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityState={{ selected: chosen }}
+        accessibilityHint={chosen ? tr('اضغط لإزالتها من الجدول', 'Tap to remove it from the timetable') : tr('اضغط لإضافتها إلى الجدول', 'Tap to add it to the timetable')}
+        style={[
+          styles.secRow,
+          { flexDirection: row },
+          conflict && styles.tileClash,
+          chosen && (conflict ? styles.tileOnClash : styles.tileOn),
+        ]}>
+        <AppText size={14} weight="bold" style={{ width: 26 }}>
+          {section.section}
         </AppText>
-        {clash ? (
-          <AppText size={11.5} color={colors.clash} numberOfLines={1}>
-            {tr('تتعارض مع', 'Clashes with')} {clash.code} · {clash.section}
+        <View style={{ flex: 1 }}>
+          <AppText size={12.5}>{formatSchedule(section)}</AppText>
+          <AppText size={11.5} color={colors.muted} numberOfLines={1}>
+            {[activityLabel(section), section.instructor, section.location, exam ? `${tr('فترة الاختبار:', 'Exam period:')} ${section.finalExam?.date}` : null]
+              .filter(Boolean)
+              .join(' · ')}
           </AppText>
-        ) : null}
-        {examClash ? (
-          <AppText size={11.5} color={colors.clash} numberOfLines={1}>
-            {tr('نفس فترة الاختبار مع', 'Same exam period as')} {examClash.code}
-          </AppText>
-        ) : null}
-      </View>
-      {chosen ? <Tag label={tr('مضافة', 'Added')} tone={clash || examClash ? 'warn' : 'accent'} /> : section.status === 'closed' ? <Tag label={tr('مغلقة', 'Closed')} tone="danger" /> : null}
-    </Pressable>
+          {link ? <LectureLink link={link} size={11.5} /> : null}
+          {clash ? (
+            <AppText size={11.5} color={colors.clash} numberOfLines={1}>
+              {tr('تتعارض مع', 'Clashes with')} {clash.code} · {clash.section}
+            </AppText>
+          ) : null}
+          {examClash ? (
+            <AppText size={11.5} color={colors.clash} numberOfLines={1}>
+              {tr('نفس فترة الاختبار مع', 'Same exam period as')} {examClash.code}
+            </AppText>
+          ) : null}
+        </View>
+        {chosen ? <Tag label={tr('مضافة', 'Added')} tone={conflict ? 'warn' : 'accent'} /> : section.status === 'closed' ? <Tag label={tr('مغلقة', 'Closed')} tone="danger" /> : null}
+      </Pressable>
+    </View>
   );
 }
 

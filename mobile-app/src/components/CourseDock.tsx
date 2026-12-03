@@ -3,20 +3,22 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
+import { LectureLink } from '@/components/LectureLink';
 import { Tag } from '@/components/ui';
 import { tr } from '@/lib/i18n';
 import {
-  activityKey,
   activityLabel,
-  activityName,
   formatDaysCompact,
   formatTimeRangeShort,
   getCourseTheme,
+  lectureLinkText,
+  neededHint,
   slotsOf,
   type CourseGroup,
 } from '@/lib/courses';
 import { inputDir, padEnd, padStart, pushToEnd, row, scrollStartsAtReadingSide } from '@/lib/rtl';
 import { findClash, findExamClash } from '@/lib/schedule';
+import { sectionLinks, wrongPairCodes, type SectionLink } from '@/lib/sectionLinks';
 import { colors, fonts } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 
@@ -37,7 +39,10 @@ interface CourseDockProps {
 
 type Tone = 'ok' | 'warn' | 'muted' | 'accent' | 'danger';
 
-/** Section card height: badge, type + days, time, instructor, exam period, clash line and the button. */
+/**
+ * Section card height: badge, type + days, time, instructor, exam period (or, on a lab, its
+ * lecture), clash line and the button.
+ */
 const CARD_H = 174;
 /** Exam period tag colours (indigo, so it stands apart from the status badge). */
 const EXAM_FG = '#3730A3';
@@ -61,6 +66,8 @@ export function CourseDock({
   const [query, setQuery] = useState('');
 
   const chosenIds = useMemo(() => new Set(chosen.map((c) => c.id)), [chosen]);
+  // Courses with a lab next to another lecture of the course (allowed, but marked like a clash).
+  const wrongCodes = useMemo(() => wrongPairCodes(groups, chosenIds), [groups, chosenIds]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -74,13 +81,16 @@ export function CourseDock({
   }, [groups, query]);
 
   const active = groups.find((g) => g.code === activeCode) ?? null;
-  const activities = active ? [...new Set(active.sections.map(activityKey).filter(Boolean))].map(activityName) : [];
+  const hint = active ? neededHint(active.sections) : null;
+  // The lecture each lab of the shown course goes with.
+  const links = useMemo(() => (active ? sectionLinks(active.sections, chosenIds) : null), [active, chosenIds]);
 
   /** Short status on a chip: what is added, else how many sections are open (the portal's wording). */
   const chipStatus = (g: CourseGroup): { text: string; tone: Tone } => {
     const picked = g.sections.filter((s) => chosenIds.has(s.id));
     if (picked.length > 0) {
       if (clashCodes.has(g.code)) return { text: tr('تعارض', 'Clash'), tone: 'warn' };
+      if (wrongCodes.has(g.code)) return { text: tr('غير متوافق', 'Mismatch'), tone: 'warn' };
       return {
         text: `✓ ${picked.length <= 2 ? picked.map((p) => p.section).join(tr('، ', ', ')) : picked.length}`,
         tone: 'ok',
@@ -226,9 +236,9 @@ export function CourseDock({
             <AppText size={13} weight="semibold" numberOfLines={1} style={{ flexShrink: 1 }}>
               {active.name}
             </AppText>
-            {activities.length > 1 ? (
-              <AppText size={11.5} color={colors.accentDark} numberOfLines={1}>
-                · {tr('يلزمك شعبة من كل نوع:', 'You need one section of each type:')} {activities.join(' + ')}
+            {hint ? (
+              <AppText size={11.5} color={colors.accentDark} numberOfLines={1} style={{ flexShrink: 1 }}>
+                · {hint}
               </AppText>
             ) : null}
           </View>
@@ -251,6 +261,7 @@ export function CourseDock({
                 previewed={previewId === s.id}
                 clash={findClash(s, chosen)}
                 examClash={findExamClash(s, chosen)}
+                link={links?.get(s.id) ?? null}
                 onPreview={() => onPreview(s)}
                 onToggle={() => onToggle(s)}
               />
@@ -268,6 +279,7 @@ function SectionCard({
   previewed,
   clash,
   examClash,
+  link,
   onPreview,
   onToggle,
 }: {
@@ -276,6 +288,8 @@ function SectionCard({
   previewed: boolean;
   clash: Course | null;
   examClash: Course | null;
+  /** The lecture a lab or tutorial goes with; null for a lecture */
+  link: SectionLink | null;
   onPreview: () => void;
   onToggle: () => void;
 }) {
@@ -283,6 +297,8 @@ function SectionCard({
   const activity = activityLabel(section);
   const closed = section.status === 'closed';
   const period = section.finalExam?.date;
+  // A lab next to another lecture of its course: allowed, but marked like a clash.
+  const wrong = link?.state === 'wrong';
   // The portal's status words (مفتوحة / مغلقة); an open section that clashes says تعارض instead.
   const badge: { label: string; tone: Tone } | null = chosen
     ? { label: tr('مضافة', 'Added'), tone: 'accent' }
@@ -301,7 +317,7 @@ function SectionCard({
       style={[
         styles.card,
         chosen && styles.cardChosen,
-        previewed && (clash ? styles.cardPreviewClash : styles.cardPreview),
+        previewed && (clash || wrong ? styles.cardPreviewClash : styles.cardPreview),
         closed && !chosen && { opacity: 0.8 },
       ]}>
       <Pressable
@@ -311,6 +327,7 @@ function SectionCard({
         accessibilityLabel={[
           tr(`الشعبة ${section.section}`, `Section ${section.section}`),
           activity,
+          link ? lectureLinkText(link) : null,
           badge?.label,
           period ? tr(`فترة الاختبار ${period}`, `Exam period ${period}`) : null,
           clash && !chosen ? tr(`تتعارض مع ${clash.code}`, `Clashes with ${clash.code}`) : null,
@@ -355,6 +372,8 @@ function SectionCard({
             {section.instructor ?? ''}
           </AppText>
         ) : null}
+        {/* A lab or tutorial goes with the lecture listed above it on the portal. */}
+        {link ? <LectureLink link={link} /> : null}
         {/* The exam period matters when choosing: its own tag, orange when it matches an added course. */}
         {period ? (
           <View style={[styles.exam, { flexDirection: row }, examClash ? styles.examClash : null]}>

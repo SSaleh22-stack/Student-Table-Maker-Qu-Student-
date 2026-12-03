@@ -2,8 +2,10 @@
  * Display helpers for courses: colors, day names, labels and grouping (Arabic or English).
  * Ported from the extension's src/lib/courseTheme.ts.
  */
+import { isLecture, LECTURE, lectureOf } from './builder/linked';
 import { isEnglish, tr } from './i18n';
 import { ltr } from './rtl';
+import type { SectionLink } from './sectionLinks';
 import { activityKey, activityRaw, creditHours, hasSchedule, slotsOf, toMinutes } from './sectionTimes';
 import type { Course, Exam } from './types';
 
@@ -146,6 +148,43 @@ export const activityLabel = (course: Course): string | null => {
 
 /** An activity key (Arabic, from the portal) as shown in the app language. */
 export const activityName = (key: string): string => (isEnglish() ? (ACTIVITY_EN[key] ?? key) : key);
+
+/**
+ * What a student needs to take a course (`sections`: the whole course, in the portal's order):
+ * "يلزمك نظري + عملي يتبعه" when its labs and tutorials are listed under lectures (each goes with the
+ * lecture above it), "يلزمك شعبة من كل نوع: عملي + تدريب" otherwise. null when one section is enough.
+ */
+export const neededHint = (sections: Course[]): string | null => {
+  const under = lectureOf(sections);
+  if (sections.some((s) => !isLecture(s) && under.get(s.id))) {
+    const others = [...new Set(sections.filter((s) => !isLecture(s)).map(activityKey))];
+    const follows = others.length === 1 ? 'يتبعه' : others.length === 2 ? 'يتبعانه' : 'تتبعه';
+    return tr(
+      `يلزمك ${LECTURE} + ${others.join(' + ')} ${follows}`,
+      `You need a lecture + its ${others.map((k) => (ACTIVITY_EN[k] ?? k).toLowerCase()).join(' + ')}`,
+    );
+  }
+  const activities = [...new Set(sections.map(activityKey).filter(Boolean))];
+  if (activities.length < 2) return null;
+  return `${tr('يلزمك شعبة من كل نوع:', 'You need one section of each type:')} ${activities.map(activityName).join(' + ')}`;
+};
+
+/** "للنظري 03" on a lab or tutorial; "للنظري 03، لا 01" when another lecture of its course is in the timetable. */
+export const lectureLinkText = (link: SectionLink): string => {
+  const lecture = link.lecture.section;
+  if (link.state !== 'wrong') return tr(`للنظري ${lecture}`, `For lecture ${lecture}`);
+  const chosen = link.chosenLectures.map((l) => l.section);
+  return tr(`للنظري ${lecture}، لا ${chosen.join('، ')}`, `For lecture ${lecture}, not ${chosen.join(', ')}`);
+};
+
+/** "الشعبة 52 للنظري 03، لا 01": a wrong pair, for the message after adding or removing a section. */
+export const wrongPairText = (link: SectionLink): string => {
+  const chosen = link.chosenLectures.map((l) => l.section);
+  return tr(
+    `الشعبة ${link.section.section} للنظري ${link.lecture.section}، لا ${chosen.join('، ')}`,
+    `Section ${link.section.section} is for lecture ${link.lecture.section}, not ${chosen.join(', ')}`,
+  );
+};
 
 /** Lecture hours per week, from the section's time slots (rounded to the nearest half hour). */
 export const weeklyHours = (course: Course): number => {
