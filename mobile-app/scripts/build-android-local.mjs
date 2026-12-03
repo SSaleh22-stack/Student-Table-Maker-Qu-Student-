@@ -8,7 +8,8 @@
  *   3. node scripts/build-android-local.mjs
  *
  * With --apk it builds an installable APK instead (same signing key), to test on a phone without
- * going through Google Play.
+ * going through Google Play. With --offline Gradle uses only what is already in GRADLE_USER_HOME
+ * and stops with an error instead of downloading anything that is missing.
  *
  * The keystore passwords are read from credentials.json and handed to Gradle through environment
  * variables, so they are never printed or written anywhere else. The bundle is copied to dist/.
@@ -62,6 +63,7 @@ const env = {
   GRADLE_USER_HOME,
   PATH: `${join(JAVA_HOME, 'bin')};${process.env.PATH}`,
   NODE_ENV: 'production',
+  ...(process.argv.includes('--offline') ? { EXPO_OFFLINE: '1' } : {}),
   // Android Gradle Plugin's "injected" signing: overrides the release signing config for this run only.
   'ORG_GRADLE_PROJECT_android.injected.signing.store.file': keystoreFile,
   'ORG_GRADLE_PROJECT_android.injected.signing.store.password': ks.keystorePassword,
@@ -76,7 +78,9 @@ const env = {
 };
 
 // ".\" so it is found even when NoDefaultCurrentDirectoryInExePath is set.
-const gradle = spawnSync('cmd.exe', ['/d', '/c', '.\\gradlew.bat', apk ? 'assembleRelease' : 'bundleRelease', '--no-daemon'], {
+const gradleArgs = [apk ? 'assembleRelease' : 'bundleRelease', '--no-daemon'];
+if (process.argv.includes('--offline')) gradleArgs.push('--offline');
+const gradle = spawnSync('cmd.exe', ['/d', '/c', '.\\gradlew.bat', ...gradleArgs], {
   cwd: androidDir,
   env,
   stdio: 'inherit',

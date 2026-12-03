@@ -1,0 +1,4 @@
+node_modules/
+# Wrangler's local cache, and local secrets for `wrangler dev`
+.wrangler/
+.dev.vars*

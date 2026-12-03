@@ -262,6 +262,13 @@
         }
       ],
       "./plugins/withNotebookNative",
+      [
+        "./plugins/withCarApps",
+        {
+          "androidAuto": true,
+          "carPlayEntitlement": "com.apple.developer.carplay-driving-task"
+        }
+      ],
       "expo-secure-store",
       "@bacons/apple-targets",
       "@react-native-firebase/app",
@@ -273,7 +280,8 @@
             "useFrameworks": "dynamic"
           }
         }
-      ]
+      ],
+      "expo-background-task"
     ],
     "experiments": {
       "typedRoutes": true,

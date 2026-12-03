@@ -1,0 +1,108 @@
+/**
+ * Car screens: Android Auto and CarPlay show today's lectures, each with its time and room, and a tap
+ * starts navigation to the building. The screens are in modules/qu-widgets (android/.../car/,
+ * ios/CarPlaySceneDelegate.swift) and read the widgets' snapshot, so they work without opening the app.
+ *
+ * Each platform stays off until app.json turns it on, so a release can leave it out:
+ *
+ * - androidAuto: true declares the car service (category POI, places to drive to). Google reviews
+ *   Android Auto support by hand and holds every update of the app until it passes, so send the first
+ *   build with it as its own release. If Google turns it down, set it back to false to ship updates.
+ *
+ * - carPlayEntitlement: the entitlement Apple granted, e.g. "com.apple.developer.carplay-driving-task".
+ *   It adds the CarPlay scene to the scene manifest from Expo's template and the entitlement. The App
+ *   Store provisioning profile must include that entitlement: Apple adds it only to profiles made in the
+ *   developer website ("Additional Entitlements"), which then go to EAS with `eas credentials`.
+ */
+import {
+  AndroidConfig,
+  type ConfigPlugin,
+  createRunOncePlugin,
+  withAndroidManifest,
+  withEntitlementsPlist,
+  withInfoPlist,
+} from 'expo/config-plugins';
+
+export interface CarAppsProps {
+  androidAuto?: boolean;
+  carPlayEntitlement?: string;
+}
+
+const CAR_SERVICE = 'net.qustudent.widgets.car.QuCarAppService';
+const CARPLAY_DELEGATE = 'QUCarPlaySceneDelegate';
+const CARPLAY_ROLE = 'CPTemplateApplicationSceneSessionRoleApplication';
+
+const withAndroidAuto: ConfigPlugin = (config) =>
+  withAndroidManifest(config, (cfg) => {
+    const app = AndroidConfig.Manifest.getMainApplicationOrThrow(cfg.modResults);
+    AndroidConfig.Manifest.addMetaDataItemToMainApplication(app, 'com.google.android.gms.car.application', '@xml/qw_car_app_desc', 'resource');
+    // Templates from the first Car App API level are enough for a list and a navigation intent.
+    AndroidConfig.Manifest.addMetaDataItemToMainApplication(app, 'androidx.car.app.minCarApiLevel', '1');
+
+    const services = (app.service ?? []).filter((s) => s.$['android:name'] !== CAR_SERVICE);
+    services.push({
+      $: {
+        'android:name': CAR_SERVICE,
+        'android:exported': 'true',
+        // Same as the widgets: the screen uses java.time (Android 8+). Expo types this attribute as
+        // 'true' | 'false', but the manifest also takes a resource reference.
+        'android:enabled': '@bool/qw_widgets_enabled' as AndroidConfig.Manifest.StringBoolean,
+      },
+      'intent-filter': [
+        {
+          action: [{ $: { 'android:name': 'androidx.car.app.CarAppService' } }],
+          category: [{ $: { 'android:name': 'androidx.car.app.category.POI' } }],
+        },
+      ],
+    });
+    app.service = services;
+    return cfg;
+  });
+
+type SceneConfig = Record<string, string>;
+interface SceneManifest {
+  UIApplicationSupportsMultipleScenes?: boolean;
+  UISceneConfigurations?: Record<string, SceneConfig[]>;
+}
+
+const withCarPlay: ConfigPlugin<string> = (config, entitlement) => {
+  config = withInfoPlist(config, (cfg) => {
+    // Expo SDK 58's template declares the phone's scene; CarPlay is added beside it. Without the template
+    // (`expo config --type introspect`) the phone's scene is declared the way the template does it.
+    const manifest = (cfg.modResults.UIApplicationSceneManifest ??= {
+      UIApplicationSupportsMultipleScenes: false,
+      UISceneConfigurations: {
+        UIWindowSceneSessionRoleApplication: [
+          { UISceneConfigurationName: 'Default Configuration', UISceneDelegateClassName: 'EXExpoAppSceneDelegate' },
+        ],
+      },
+    }) as SceneManifest;
+    manifest.UISceneConfigurations ??= {};
+    manifest.UISceneConfigurations[CARPLAY_ROLE] = [
+      {
+        UISceneClassName: 'CPTemplateApplicationScene',
+        UISceneConfigurationName: 'CarPlay',
+        UISceneDelegateClassName: CARPLAY_DELEGATE,
+      },
+    ];
+    return cfg;
+  });
+  return withEntitlementsPlist(config, (cfg) => {
+    cfg.modResults[entitlement] = true;
+    return cfg;
+  });
+};
+
+const withCarApps: ConfigPlugin<CarAppsProps | void> = (config, props) => {
+  if (props?.androidAuto) config = withAndroidAuto(config);
+  const entitlement = props?.carPlayEntitlement;
+  if (entitlement) {
+    if (!/^com\.apple\.developer\.carplay-[a-z-]+$/.test(entitlement)) {
+      throw new Error(`withCarApps: "${entitlement}" is not a CarPlay entitlement (com.apple.developer.carplay-…).`);
+    }
+    config = withCarPlay(config, entitlement);
+  }
+  return config;
+};
+
+export default createRunOncePlugin(withCarApps, 'withCarApps', '1.0.0');

@@ -87,6 +87,8 @@ interface AppDataValue extends Persisted {
   removeSection: (section: Course) => void;
   /** Empties the timetable (the imported courses, grades and absences stay) */
   clearTimetable: () => void;
+  /** Puts exactly these sections in the timetable (a suggested timetable) */
+  replaceTimetable: (sectionIds: string[]) => void;
   /** Adds a course typed in by hand (id "manual-…") and puts it in the timetable */
   addManualCourse: (course: Course) => void;
   /** Saves changes to a hand-added course, keeping its place and whether it is in the timetable */
@@ -182,6 +184,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const clearTimetable = useCallback(() => {
     setState((prev) => (prev.chosenIds.length ? { ...prev, chosenIds: [] } : prev));
+  }, []);
+
+  const replaceTimetable = useCallback((sectionIds: string[]) => {
+    setState((prev) => ({ ...prev, chosenIds: keepExisting(sectionIds, prev.courses) }));
   }, []);
 
   const addManualCourse = useCallback((course: Course) => {
@@ -288,6 +294,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     chooseSection,
     removeSection,
     clearTimetable,
+    replaceTimetable,
     addManualCourse,
     updateManualCourse,
     removeManualCourse,

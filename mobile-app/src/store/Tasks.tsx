@@ -10,6 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { WidgetToggle } from '../../modules/qu-widgets';
+import { mergeFound, readLinks, type FoundItem, type Links } from '@/lib/blackboard/merge';
 import { useLang } from '@/lib/i18n';
 import { cancelTaskReminder, resyncAllReminders, snoozeReminder, syncTaskReminder } from '@/lib/reminders';
 import {
@@ -33,6 +34,8 @@ const SNOOZE_MINUTES = 10;
 interface Persisted {
   version: 1;
   tasks: Task[];
+  /** Which Blackboard item made (or matched) which task (lib/blackboard/merge.ts). Saved with the tasks so both always agree. */
+  links?: Links;
 }
 
 interface TasksValue {
@@ -57,6 +60,12 @@ interface TasksValue {
    */
   applyWidgetToggles: (toggles: readonly WidgetToggle[]) => void;
   getTask: (id: string) => Task | undefined;
+  /**
+   * Adds the homework and tests found on Blackboard as tasks, and moves tasks whose due date
+   * Blackboard changed (lib/blackboard/merge.ts). Returns what it added and changed, and the whole
+   * list after it.
+   */
+  applyFound: (items: readonly FoundItem[]) => { added: Task[]; updated: Task[]; tasks: readonly Task[] };
 }
 
 const REMINDERS: readonly ReminderOffset[] = ['atTime', '10m', '1h', '1d', 'morning', 'custom'];
@@ -105,8 +114,25 @@ const readTask = (raw: unknown): Task | null => {
     // A repeating task stays open, but keeps when its last occurrence was ticked off.
     completedAt: done || repeat !== 'none' ? optionalString(t.completedAt) : undefined,
     createdAt: optionalString(t.createdAt) ?? new Date(0).toISOString(),
+    source: t.source === 'blackboard' ? 'blackboard' : undefined,
   };
 };
+
+/**
+ * The saved tasks and Blackboard links, read straight from storage for the background check
+ * (when the app's screens are not running). Null when there is no readable save.
+ */
+export async function readPersistedTasks(): Promise<{ tasks: Task[]; links: Links } | null> {
+  try {
+    const json = await AsyncStorage.getItem(STORAGE_KEY);
+    if (!json) return { tasks: [], links: {} };
+    const saved = JSON.parse(json) as Partial<Persisted>;
+    if (!Array.isArray(saved.tasks)) return null;
+    return { tasks: saved.tasks.map(readTask).filter((t): t is Task => t !== null), links: readLinks(saved.links) };
+  } catch {
+    return null;
+  }
+}
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
@@ -114,6 +140,8 @@ const TasksContext = createContext<TasksValue | null>(null);
 
 export function TasksProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [links, setLinks] = useState<Links>({});
+  const latestLinks = useRef<Links>({});
   const [loaded, setLoaded] = useState(false);
   const [saved, setSaved] = useState(false);
   // The latest list, so actions called one after another (or from a notification) see each other's changes.
@@ -143,6 +171,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         return;
       }
       let list: Task[] = [];
+      let savedLinks: Links = {};
       if (json) {
         let saved: Partial<Persisted> | null = null;
         try {
@@ -152,6 +181,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         }
         if (saved && Array.isArray(saved.tasks)) {
           list = saved.tasks.map(readTask).filter((t): t is Task => t !== null);
+          savedLinks = readLinks(saved.links);
         } else {
           // Unreadable save: keep a copy aside before the next write replaces it.
           await AsyncStorage.setItem(BACKUP_KEY, json).catch(() => {});
@@ -163,6 +193,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       // Keep anything added while the save was still loading. Always a new list, so the save and
       // the reminder effects run now that writing is allowed.
       const known = new Set(list.map((t) => t.id));
+      latestLinks.current = { ...savedLinks, ...latestLinks.current };
+      setLinks(latestLinks.current);
       commit([...list, ...latest.current.filter((t) => !known.has(t.id))]);
     };
     read(0).finally(() => {
@@ -177,9 +209,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   // only thing the app does before the phone suspends it again.
   useEffect(() => {
     if (!loaded || !readOk.current) return;
-    const data: Persisted = { version: 1, tasks };
+    const data: Persisted = { version: 1, tasks, links };
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data)).catch(() => {});
-  }, [tasks, loaded]);
+  }, [tasks, links, loaded]);
 
   useEffect(() => {
     if (!loaded || !readOk.current) return;
@@ -265,6 +297,18 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     if (task && !task.done) snoozeReminder(task, minutes);
   }, []);
 
+  const applyFound = useCallback(
+    (items: readonly FoundItem[]) => {
+      const r = mergeFound(latest.current, latestLinks.current, items, Date.now());
+      if (!r.changed) return { added: [], updated: [], tasks: latest.current };
+      latestLinks.current = r.links;
+      setLinks(r.links);
+      commit(r.tasks);
+      return { added: r.added, updated: r.updated, tasks: r.tasks };
+    },
+    [commit],
+  );
+
   // Reads the rendered list (not the ref) so a memoized screen asking for a task re-reads it after a change.
   const getTask = useCallback((id: string) => tasks.find((t) => t.id === id), [tasks]);
 
@@ -282,8 +326,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       snooze,
       applyWidgetToggles,
       getTask,
+      applyFound,
     }),
-    [tasks, loaded, saved, addTask, updateTask, deleteTask, deleteTasks, restoreTasks, toggleDone, snooze, applyWidgetToggles, getTask],
+    [tasks, loaded, saved, addTask, updateTask, deleteTask, deleteTasks, restoreTasks, toggleDone, snooze, applyWidgetToggles, getTask, applyFound],
   );
 
   return <TasksContext.Provider value={value}>{children}</TasksContext.Provider>;

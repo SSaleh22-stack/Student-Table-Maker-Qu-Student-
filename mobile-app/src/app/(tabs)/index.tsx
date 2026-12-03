@@ -115,6 +115,13 @@ const features = (): Feature[] => [
     href: '/import',
   },
   {
+    icon: 'sliders',
+    label: tr('اقتراح جدول', 'Suggest'),
+    title: tr('اقترح لي جدولاً', 'Suggest a timetable'),
+    text: tr('أفضل الجداول بلا تعارض حسب تفضيلاتك', 'The best clash-free timetables for you'),
+    href: '/builder',
+  },
+  {
     icon: 'calendarDays',
     label: tr('التقويم', 'Calendar'),
     title: tr('التقويم الأكاديمي', 'Academic calendar'),

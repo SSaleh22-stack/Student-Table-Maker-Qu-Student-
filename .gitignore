@@ -9,3 +9,4 @@ dist/
 # Build outputs (extension packages and Android app bundles)
 *.zip
 *.aab
+private-samples/

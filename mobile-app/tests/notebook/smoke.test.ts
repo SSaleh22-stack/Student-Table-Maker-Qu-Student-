@@ -46,6 +46,8 @@ describe('app.json', () => {
       'expo-image-picker',
       'expo-dev-client',
       './plugins/withNotebookNative',
+      // Today's lectures on Android Auto and CarPlay (docs/car-apps.md).
+      './plugins/withCarApps',
       // OneDrive backup: the refresh token in the keychain / keystore.
       'expo-secure-store',
       // The iOS widget extension (targets/widgets).
@@ -54,6 +56,8 @@ describe('app.json', () => {
       '@react-native-firebase/app',
       '@react-native-firebase/crashlytics',
       'expo-build-properties',
+      // The background Blackboard check (src/lib/blackboard/background.ts): iOS BGTaskScheduler setup.
+      'expo-background-task',
     ]);
     assert.equal(pluginProps(plugins, 'expo-build-properties').ios.useFrameworks, 'dynamic');
   });

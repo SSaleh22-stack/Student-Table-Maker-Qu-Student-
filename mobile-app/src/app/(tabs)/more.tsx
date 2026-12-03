@@ -115,6 +115,20 @@ export default function MoreScreen() {
         </View>
 
         <Group title={tr('أدوات', 'Tools')}>
+          {Platform.OS === 'web' ? null : (
+            <Item
+              icon="university"
+              title={tr('ربط Blackboard', 'Connect Blackboard')}
+              subtitle={tr('أضف الواجبات والاختبارات إلى مهامك تلقائيًا', 'Add homework and tests to your tasks on their own')}
+              onPress={() => router.push('/blackboard')}
+            />
+          )}
+          <Item
+            icon="sliders"
+            title={tr('اقترح لي جدولاً', 'Suggest a timetable')}
+            subtitle={tr('أفضل الجداول بلا تعارض حسب تفضيلاتك', 'The best clash-free timetables for you')}
+            onPress={() => router.push('/builder')}
+          />
           <Item
             icon="fileText"
             title={tr('ملخص الجدول', 'Timetable summary')}

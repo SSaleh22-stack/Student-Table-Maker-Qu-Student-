@@ -12,6 +12,7 @@ import { TaskCard } from '@/components/tasks/TaskCard';
 import { TasksSummary } from '@/components/tasks/TasksSummary';
 import { Toast, type ToastData } from '@/components/Toast';
 import { Chip, ScreenHeader } from '@/components/ui';
+import { live, useBlackboardLive } from '@/lib/blackboard/state';
 import { dayName } from '@/lib/courses';
 import { arabicMonth } from '@/lib/export/dates';
 import { tr } from '@/lib/i18n';
@@ -141,6 +142,30 @@ export default function TasksScreen() {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(dismissToast, TOAST_MS);
   };
+
+  // Tasks the Blackboard check just added (components/BlackboardSync.tsx) are named once, the
+  // next time this tab is in front.
+  const { justAdded } = useBlackboardLive();
+  const showToastRef = useRef(showToast);
+  useEffect(() => {
+    showToastRef.current = showToast;
+  });
+  useFocusEffect(
+    useCallback(() => {
+      if (!justAdded) return;
+      live.set({ justAdded: null });
+      const n = justAdded.titles.length;
+      const arCount = n === 2 ? 'مهمتان' : n <= 10 ? `${n} مهام` : `${n} مهمة`;
+      showToastRef.current({
+        text:
+          n === 1
+            ? tr(`أُضيفت «${justAdded.titles[0]}» من Blackboard`, `Added “${justAdded.titles[0]}” from Blackboard`)
+            : tr(`أُضيفت ${arCount} من Blackboard`, `Added ${n} tasks from Blackboard`),
+        detail: n > 1 ? justAdded.titles.slice(0, 3).join('، ') : undefined,
+        tone: 'ok',
+      });
+    }, [justAdded]),
+  );
 
   /**
    * Ticks a task. Finishing one says so with an undo, since a finished task can drop out of the

@@ -48,7 +48,11 @@ export interface Task {
   completedAt?: string;
   /** ISO */
   createdAt: string;
+  /** Added by the app from Blackboard (its calendar or its emails), not typed in by the student. */
+  source?: TaskSource;
 }
+
+export type TaskSource = 'blackboard';
 
 export type TaskDraft = Pick<
   Task,
