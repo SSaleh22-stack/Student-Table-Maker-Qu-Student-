@@ -798,9 +798,13 @@
       "src/notebook/tools/ruler/RulerOverlay.tsx",
       "src/notebook/tools/text/useTextTool.ts",
       "src/notebook/tools/text/TextEditorOverlay.tsx",
-      "src/notebook/tools/text/TextFormatBar.tsx"
+      "src/notebook/tools/text/TextFormatBar.tsx",
+      "src/notebook/core/text/anchor.ts",
+      "tests/notebook/text/anchor.test.ts"
     ],
-    "tests": []
+    "tests": [
+      "tests/notebook/text/anchor.test.ts"
+    ]
   },
   "P29": {
     "title": "Editor shell: route, error states (exact strings), icon header with ed.actions pill, editorFrames placement (toolbar x dock), tools wiring incl. image action, recording lifecycle + playback entry/exit, calculator dock, export sheet, setup + tour",

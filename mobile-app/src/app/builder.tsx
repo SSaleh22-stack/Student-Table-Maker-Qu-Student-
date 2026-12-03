@@ -31,6 +31,7 @@ import { tr } from '@/lib/i18n';
 import { goBack } from '@/lib/nav';
 import { alignStart, inputDir, padStart, row } from '@/lib/rtl';
 import { formatTime } from '@/lib/tasks';
+import { searchMatcher } from '@/lib/search';
 import { colors, fonts, shadow } from '@/lib/theme';
 import { useAppData } from '@/store/AppData';
 
@@ -77,12 +78,8 @@ export default function BuilderScreen() {
   const mustSet = new Set(settings.must);
   const { prefs } = settings;
 
-  const q = query.trim().toLowerCase();
-  const visible = groups.filter(
-    (g) =>
-      (filter === 'all' || pickedSet.has(g.code)) &&
-      (!q || g.code.toLowerCase().includes(q) || g.name.toLowerCase().includes(q)),
-  );
+  const matches = searchMatcher(query);
+  const visible = groups.filter((g) => (filter === 'all' || pickedSet.has(g.code)) && matches(g.code, g.name));
 
   const toggleCourse = (group: CourseGroup) => {
     const ids = new Set(group.sections.map((s) => s.id));
@@ -211,7 +208,7 @@ export default function BuilderScreen() {
             ))}
             {visible.length === 0 ? (
               <AppText size={13} color={colors.muted} align="center" style={{ padding: 16 }}>
-                {filter === 'picked' && !q
+                {filter === 'picked' && !query.trim()
                   ? tr('لم تختر مقررات بعد.', 'You haven’t picked any course yet.')
                   : tr('لا توجد نتائج.', 'No results.')}
               </AppText>

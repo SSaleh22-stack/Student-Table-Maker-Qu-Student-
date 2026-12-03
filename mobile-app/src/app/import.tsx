@@ -443,8 +443,10 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
           injectedJavaScript={SCAN_SCRIPT}
           onMessage={onMessage}
           onNavigation={(s) => {
-            setUrl(s.url);
-            if (s.loading) setFound(0);
+            // The steps follow the page on screen: a load that never finishes (a redirect the
+            // frame stopped) must not tick "signed in" while the login page is still showing.
+            if (!s.loading) setUrl(s.url);
+            else setFound(0);
           }}
           allowUrl={allowImportFrame}
         />

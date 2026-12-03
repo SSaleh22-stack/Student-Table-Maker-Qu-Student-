@@ -120,6 +120,16 @@ export const formatSchedule = (course: Course): string => {
   return slots.map((s) => `${formatDays(s.days)} · ${formatTimeRange(s.startTime, s.endTime)}`).join(' / ');
 };
 
+/**
+ * formatSchedule as one line per meeting time, for lists with room for several lines. A time range
+ * never breaks across lines ("12:00–" / "12:50"): word joiners hold it together around the dash.
+ */
+export const formatScheduleLines = (course: Course): string[] => {
+  const slots = slotsOf(course);
+  if (slots.length === 0) return [tr('بدون وقت محدد', 'No set time')];
+  return slots.map((s) => `${formatDays(s.days)} · ${formatTimeRange(s.startTime, s.endTime).replace('–', '⁠–⁠')}`);
+};
+
 /** "ح ث · 8:00" */
 export const formatScheduleShort = (course: Course): string => {
   const slots = slotsOf(course);
@@ -186,13 +196,19 @@ export const wrongPairText = (link: SectionLink): string => {
   );
 };
 
-/** Lecture hours per week, from the section's time slots (rounded to the nearest half hour). */
+/**
+ * Minutes in one teaching hour. The university counts class time in 50-minute hours (a 100-minute
+ * lecture is 2 hours, a 75-minute one 1.5), which is what absence is measured against.
+ */
+export const TEACHING_HOUR_MINUTES = 50;
+
+/** Teaching hours per week, from the section's time slots (rounded to the nearest half hour). */
 export const weeklyHours = (course: Course): number => {
   const minutes = slotsOf(course).reduce(
     (sum, s) => sum + s.days.length * Math.max(0, toMinutes(s.endTime) - toMinutes(s.startTime)),
     0
   );
-  return Math.round((minutes / 60) * 2) / 2;
+  return Math.round((minutes / TEACHING_HOUR_MINUTES) * 2) / 2;
 };
 
 /**

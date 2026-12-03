@@ -79,8 +79,9 @@ const flipped = (t: Task, when: Date = new Date()): Task => {
   if (!t.done) {
     // Like phone reminder apps: finishing one occurrence moves the task to the next one.
     const next = nextOccurrence(t, when);
-    // completedAt records which day's occurrence was finished (for the summary card).
-    if (next) return { ...t, date: next, completedAt: when.toISOString() };
+    // completedAt records when it was finished and completedFor which day's occurrence (for the
+    // summary card: next week's occurrence ticked off early is not one of today's tasks).
+    if (next) return { ...t, date: next, completedAt: when.toISOString(), completedFor: t.date };
     return { ...t, done: true, completedAt: when.toISOString() };
   }
   return { ...t, done: false, completedAt: undefined };
@@ -113,6 +114,7 @@ const readTask = (raw: unknown): Task | null => {
     done,
     // A repeating task stays open, but keeps when its last occurrence was ticked off.
     completedAt: done || repeat !== 'none' ? optionalString(t.completedAt) : undefined,
+    completedFor: repeat !== 'none' && isDateKey(t.completedFor) ? t.completedFor : undefined,
     createdAt: optionalString(t.createdAt) ?? new Date(0).toISOString(),
     source: t.source === 'blackboard' ? 'blackboard' : undefined,
   };

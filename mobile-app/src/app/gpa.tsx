@@ -37,9 +37,10 @@ const gpaLabel = (gpa: number, scale: GPAScale): string => {
   return tr('أقل من مقبول', 'Below pass');
 };
 
-const toNumber = (s: string) => {
-  const n = parseFloat(s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))));
-  return Number.isFinite(n) ? n : 0;
+/** The number typed in a field (Arabic digits and the Arabic decimal comma too); null when empty or not a number. */
+const toNumber = (s: string): number | null => {
+  const n = parseFloat(s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace('٫', '.'));
+  return Number.isFinite(n) ? n : null;
 };
 
 export default function GpaScreen() {
@@ -65,11 +66,31 @@ export default function GpaScreen() {
     [chosen, gpa.grades],
   );
 
-  const prevGpa = Math.min(toNumber(gpa.prevGpa), gpa.scale);
-  const prevHours = Math.max(0, Math.round(toNumber(gpa.prevHours)));
+  // The previous record counts only when both fields hold a usable number. A GPA above the scale
+  // (a typo, or the other scale's GPA) is flagged instead of being quietly cut down to the scale.
+  const typedGpa = toNumber(gpa.prevGpa);
+  const typedHours = toNumber(gpa.prevHours);
+  const gpaError =
+    typedGpa !== null && (typedGpa < 0 || typedGpa > gpa.scale)
+      ? tr(`المعدل بين 0 و${gpa.scale}`, `Enter a GPA from 0 to ${gpa.scale}`)
+      : null;
+  const hoursError = typedHours !== null && typedHours < 0 ? tr('أدخل عدداً موجباً', 'Enter a positive number') : null;
+  const gpaOk = typedGpa !== null && !gpaError;
+  const hoursOk = typedHours !== null && !hoursError;
+  // What is still missing from the previous record (one field filled, the other empty or wrong).
+  const prevMissing =
+    gpa.prevGpa.trim() === '' && gpa.prevHours.trim() === ''
+      ? null
+      : !gpaOk
+        ? tr('أدخل معدلك السابق', 'Enter your previous GPA')
+        : !hoursOk
+          ? tr('أدخل عدد الساعات السابقة', 'Enter your previous credit hours')
+          : null;
+  const prevGpa = gpaOk && hoursOk ? (typedGpa ?? 0) : 0;
+  const prevHours = gpaOk && hoursOk ? Math.round(typedHours ?? 0) : 0;
   const graded = rows.filter((r) => r.grade !== '');
   const semester = calcSemesterGpa(graded, map);
-  const cumulative = calcNewCumulativeGpa(prevGpa, prevHours, graded, map);
+  const cumulative = prevMissing ? null : calcNewCumulativeGpa(prevGpa, prevHours, graded, map);
   const delta = cumulative !== null && prevHours > 0 ? cumulative - prevGpa : null;
 
   return (
@@ -123,7 +144,7 @@ export default function GpaScreen() {
             <AppText size={t(12, 15)} weight="semibold" color={delta !== null && delta < 0 ? colors.danger : '#15803D'}>
               {cumulative !== null && (prevHours > 0 || graded.length > 0)
                 ? `${delta !== null ? `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta).toFixed(2)} · ` : ''}${gpaLabel(cumulative, gpa.scale)}`
-                : tr('أدخل معدلك السابق', 'Enter your previous GPA')}
+                : (prevMissing ?? tr('أدخل معدلك السابق', 'Enter your previous GPA'))}
             </AppText>
           </View>
         </View>
@@ -135,6 +156,7 @@ export default function GpaScreen() {
             onChange={(v) => setGpa({ prevGpa: v })}
             placeholder={tr('مثال: 4.25', 'e.g. 4.25')}
             large={tablet}
+            error={gpaError}
           />
           <Field
             label={tr('عدد الساعات السابقة', 'Previous credit hours')}
@@ -142,6 +164,7 @@ export default function GpaScreen() {
             onChange={(v) => setGpa({ prevHours: v })}
             placeholder={tr('مثال: 64', 'e.g. 64')}
             large={tablet}
+            error={hoursError}
           />
         </Card>
 
@@ -250,6 +273,7 @@ function Field({
   onChange,
   placeholder,
   large,
+  error,
 }: {
   label: string;
   value: string;
@@ -257,6 +281,8 @@ function Field({
   placeholder: string;
   /** Tablet size */
   large?: boolean;
+  /** Shown under the field, with a red border, when the value cannot be used. */
+  error?: string | null;
 }) {
   return (
     <View style={{ flex: 1 }}>
@@ -270,8 +296,14 @@ function Field({
         placeholderTextColor={colors.placeholder}
         keyboardType="decimal-pad"
         accessibilityLabel={label}
-        style={[styles.input, inputDir(), large && styles.inputTablet]}
+        accessibilityHint={error ?? undefined}
+        style={[styles.input, inputDir(), large && styles.inputTablet, error ? styles.inputError : null]}
       />
+      {error ? (
+        <AppText size={large ? 13 : 11.5} color={colors.danger} style={{ marginTop: 4 }} accessibilityLiveRegion="polite">
+          {error}
+        </AppText>
+      ) : null}
     </View>
   );
 }
@@ -298,6 +330,7 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   inputTablet: { height: 54, borderRadius: 14, paddingHorizontal: 16, fontSize: 18 },
+  inputError: { borderColor: colors.danger },
   fromTag: { paddingHorizontal: 8, paddingVertical: 1, borderRadius: 999, backgroundColor: colors.accentSoft },
   courseRow: { alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.divider },
   courseRowTablet: { gap: 14, paddingVertical: 16 },

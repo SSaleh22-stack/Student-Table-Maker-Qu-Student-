@@ -43,7 +43,8 @@ import { getSelection } from '@/notebook/canvas/selection';
 import { nbTextFont } from '@/notebook/contracts/fonts';
 import type { Id, TextItem } from '@/notebook/core/model';
 import type { NotebookSession } from '@/notebook/core/session/types';
-import { paragraphDirection } from '@/notebook/core/text/bidi';
+import { anchoredBoxX, type TextAnchor } from '@/notebook/core/text/anchor';
+import { hasStrongDirection, paragraphDirection } from '@/notebook/core/text/bidi';
 import { getNotebookFonts, measureTextHeight, useNotebookFonts } from '@/notebook/ink';
 import { nbColors } from '@/notebook/theme';
 import { PHYSICAL_ORIGIN, PHYSICAL_SWAP } from '@/notebook/ui/physical';
@@ -138,6 +139,11 @@ export interface TextEditState {
   draft: TextItem;
   /** The box as it is on the page; null for a new box. */
   original: TextItem | null;
+  /**
+   * A new box: the tap it started from, so it can move to the side of the language typed first.
+   * Null for an existing box, and once the student moves the box.
+   */
+  anchor: TextAnchor | null;
 }
 
 let edit: TextEditState | null = null;
@@ -190,14 +196,24 @@ export function commitTextEdit(key?: number): void {
   else if (!sameItem(item, original)) session.updateItems(pageId, [item], TEXT_HISTORY_LABEL);
 }
 
-/** Opens a box for editing: an existing one (isNew false), or a new draft not on the page yet. */
-export function openTextEditor(session: NotebookSession, pageId: Id, item: TextItem, isNew: boolean): void {
+/**
+ * Opens a box for editing: an existing one (isNew false), or a new draft not on the page yet. A new
+ * box's `anchor` (the tap it started from) lets it follow the direction of the text typed first.
+ */
+export function openTextEditor(session: NotebookSession, pageId: Id, item: TextItem, isNew: boolean, anchor?: TextAnchor): void {
   commitTextEdit();
   if (session.readOnly) return;
   const sel = getSelection();
   if (sel.ids.includes(item.id)) sel.clear();
   if (!isNew) hideOnCanvas(item.id);
-  edit = { key: nextKey++, session, pageId, draft: { ...item, box: { ...item.box } }, original: isNew ? null : item };
+  edit = {
+    key: nextKey++,
+    session,
+    pageId,
+    draft: { ...item, box: { ...item.box } },
+    original: isNew ? null : item,
+    anchor: isNew && anchor ? { ...anchor } : null,
+  };
   emit();
 }
 
@@ -205,7 +221,18 @@ export function openTextEditor(session: NotebookSession, pageId: Id, item: TextI
 export function updateTextDraft(key: number, patch: Partial<Pick<TextItem, 'text' | 'size' | 'color' | 'bold'>>): void {
   if (!edit || edit.key !== key) return;
   const size = patch.size === undefined ? edit.draft.size : Math.min(TEXT_MAX_SIZE, Math.max(TEXT_MIN_SIZE, patch.size));
-  edit = { ...edit, draft: { ...edit.draft, ...patch, size } };
+  let draft: TextItem = { ...edit.draft, ...patch, size };
+  let anchor = edit.anchor;
+  // A new box moves to the side of the tap its text reads from (Arabic: right edge at the tap).
+  if (anchor && patch.text !== undefined && hasStrongDirection(patch.text)) {
+    const rtl = paragraphDirection(patch.text) === 'rtl';
+    if (rtl !== anchor.rtl) {
+      anchor = { ...anchor, rtl };
+      const page = edit.session.getPage(edit.pageId);
+      draft = { ...draft, box: { ...draft.box, x: anchoredBoxX(anchor.x, draft.box.w, rtl, page?.size.w) } };
+    }
+  }
+  edit = { ...edit, draft, anchor };
   emit();
 }
 
@@ -224,7 +251,8 @@ export function moveTextDraft(key: number, x: number, y: number): void {
     ny = Math.min(Math.max(0, ny), Math.max(0, page.size.h - b.h));
   }
   if (!Number.isFinite(nx) || !Number.isFinite(ny) || (nx === b.x && ny === b.y)) return;
-  edit = { ...edit, draft: { ...edit.draft, box: { ...b, x: nx, y: ny } } };
+  // Placed by hand: the box no longer moves with the direction of its text.
+  edit = { ...edit, draft: { ...edit.draft, box: { ...b, x: nx, y: ny } }, anchor: null };
   emit();
 }
 
@@ -254,9 +282,58 @@ export function TextEditorOverlay({ session }: TextEditorOverlayProps) {
 
 type Origin = [number, number, number];
 
+/** Room kept between the editing frame and the top of the keyboard (px). */
+const KEYBOARD_GAP = 16;
+
+/**
+ * The editing frame on screen (overlay px) for box b at font size `size`, with the page at `origin`:
+ * where it is drawn, and its bounds (rotation included).
+ */
+function frameLayout(origin: Origin, b: TextItem['box'], size: number, inputH: number) {
+  const [ox, oy, k] = origin;
+  const rot = b.rot || 0;
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  const width = Math.max(1, b.w * k);
+  const fontSize = size * k;
+  const textH = Math.max(inputH, fontSize * TEXT_LINE_FACTOR);
+  const inset = PAD + BORDER;
+  const frameW = width + inset * 2;
+  const frameH = textH + inset * 2;
+  // The frame turns about its own centre; translate it so the text's top-left lands on the box's.
+  const [tlx, tly] = topLeft(b);
+  const tlsx = ox + k * tlx;
+  const tlsy = oy + k * tly;
+  const hx = inset - frameW / 2;
+  const hy = inset - frameH / 2;
+  const frameX = tlsx - frameW / 2 - (hx * c - hy * s);
+  const frameY = tlsy - frameH / 2 - (hx * s + hy * c);
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [lx, ly] of [
+    [0, 0],
+    [frameW, 0],
+    [frameW, frameH],
+    [0, frameH],
+  ]) {
+    const dx = lx - frameW / 2;
+    const dy = ly - frameH / 2;
+    const x = frameX + frameW / 2 + dx * c - dy * s;
+    const y = frameY + frameH / 2 + dx * s + dy * c;
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  return { rot, width, fontSize, frameW, frameX, frameY, minX, minY, maxX, maxY };
+}
+
 function TextEditor({ state }: { state: TextEditState }) {
   const { key, pageId, draft } = state;
-  const { scale, tx, ty, pageOrigin, claimOverlay, releaseOverlay } = useOverlay();
+  const { scale, tx, ty, pageOrigin, claimOverlay, releaseOverlay, scrollBy } = useOverlay();
   // Starts loading the Skia fonts, so the height measured at commit uses the real metrics.
   useNotebookFonts();
   const [origin, setOrigin] = useState<Origin | null>(null);
@@ -345,6 +422,54 @@ function TextEditor({ state }: { state: TextEditState }) {
     return () => clearTimeout(t);
   }, []);
 
+  // Keeps the box above the keyboard: when the keyboard (or the box growing line by line) would
+  // cover it, the pages scroll up, past the end of the last page if need be. When the keyboard goes,
+  // the view settles back into its normal bounds.
+  const rootRef = useRef<ComponentRef<typeof View>>(null);
+  const keyboardRef = useRef<{ top: number; height: number } | null>(null);
+  const latestRef = useRef({ origin, draft, inputH });
+  useEffect(() => {
+    latestRef.current = { origin, draft, inputH };
+  });
+  const revealRef = useRef(() => {});
+  useEffect(() => {
+    revealRef.current = () => {
+      const kb = keyboardRef.current;
+      const { origin: o, draft: d, inputH: ih } = latestRef.current;
+      if (!kb || !o || !scrollBy) return;
+      const { maxY } = frameLayout(o, d.box, d.size, ih);
+      rootRef.current?.measureInWindow((_x, y) => {
+        const overlap = y + maxY + KEYBOARD_GAP - kb.top;
+        if (overlap > 1) scrollBy(-overlap, kb.height);
+      });
+    };
+  }, [scrollBy]);
+  useEffect(() => {
+    const now = Keyboard.metrics();
+    if (now) keyboardRef.current = { top: now.screenY, height: now.height };
+    const show = Keyboard.addListener('keyboardDidShow', (e) => {
+      keyboardRef.current = { top: e.endCoordinates.screenY, height: e.endCoordinates.height };
+      revealRef.current();
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => {
+      keyboardRef.current = null;
+      scrollBy?.(0, 0);
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+      // Another box may take the keyboard over right away; settle only once it is really gone.
+      setTimeout(() => {
+        if (!Keyboard.isVisible()) scrollBy?.(0, 0);
+      }, 400);
+    };
+  }, [scrollBy]);
+  // The page appearing under the editor, or a new line making the box taller.
+  const hasOrigin = origin !== null;
+  useEffect(() => {
+    if (hasOrigin) revealRef.current();
+  }, [hasOrigin, inputH, draft.size]);
+
   const finish = () => {
     Keyboard.dismiss();
     release();
@@ -362,52 +487,14 @@ function TextEditor({ state }: { state: TextEditState }) {
 
   if (!origin) {
     return (
-      <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={onRootLayout}>
+      <View ref={rootRef} style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={onRootLayout}>
         {backdrop}
       </View>
     );
   }
 
-  const [ox, oy, k] = origin;
-  const b = draft.box;
-  const rot = b.rot || 0;
-  const c = Math.cos(rot);
-  const s = Math.sin(rot);
-  const width = Math.max(1, b.w * k);
-  const fontSize = draft.size * k;
-  const textH = Math.max(inputH, fontSize * TEXT_LINE_FACTOR);
-  const inset = PAD + BORDER;
-  const frameW = width + inset * 2;
-  const frameH = textH + inset * 2;
-  // The frame turns about its own centre; translate it so the text's top-left lands on the box's.
-  const [tlx, tly] = topLeft(b);
-  const tlsx = ox + k * tlx;
-  const tlsy = oy + k * tly;
-  const hx = inset - frameW / 2;
-  const hy = inset - frameH / 2;
-  const frameX = tlsx - frameW / 2 - (hx * c - hy * s);
-  const frameY = tlsy - frameH / 2 - (hx * s + hy * c);
-
-  // The frame's bounds on screen, for the format bar.
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const [lx, ly] of [
-    [0, 0],
-    [frameW, 0],
-    [frameW, frameH],
-    [0, frameH],
-  ]) {
-    const dx = lx - frameW / 2;
-    const dy = ly - frameH / 2;
-    const x = frameX + frameW / 2 + dx * c - dy * s;
-    const y = frameY + frameH / 2 + dx * s + dy * c;
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  }
+  // The frame and its bounds on screen (the bounds place the format bar and the move handle).
+  const { rot, width, fontSize, frameW, frameX, frameY, minX, minY, maxX, maxY } = frameLayout(origin, draft.box, draft.size, inputH);
   let barY = minY - bar.h - BAR_GAP;
   const below = barY < BAR_MARGIN;
   if (below) barY = maxY + BAR_GAP;
@@ -433,7 +520,7 @@ function TextEditor({ state }: { state: TextEditState }) {
   };
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={onRootLayout}>
+    <View ref={rootRef} style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={onRootLayout}>
       {backdrop}
       <View
         style={[
