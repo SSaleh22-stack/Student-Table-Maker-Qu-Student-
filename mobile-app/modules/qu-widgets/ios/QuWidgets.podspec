@@ -14,7 +14,8 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'WidgetKit'
+  # CarPlay: CarPlaySceneDelegate.swift, used only when app.json turns CarPlay on (plugins/withCarApps.ts).
+  s.frameworks = 'WidgetKit', 'CarPlay'
 
   s.source_files = "**/*.{h,m,swift}"
   s.pod_target_xcconfig = {

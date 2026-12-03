@@ -1,6 +1,7 @@
 package net.qustudent.widgets
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
@@ -91,6 +92,13 @@ object WidgetStore {
   fun saveSnapshot(c: Context, json: String) {
     prefs(c).edit().putString(SNAPSHOT, json).apply()
   }
+
+  /** For screens open while the app saves a new snapshot (the Android Auto screen, car/). */
+  fun listen(c: Context, l: SharedPreferences.OnSharedPreferenceChangeListener) =
+    prefs(c).registerOnSharedPreferenceChangeListener(l)
+
+  fun unlisten(c: Context, l: SharedPreferences.OnSharedPreferenceChangeListener) =
+    prefs(c).unregisterOnSharedPreferenceChangeListener(l)
 
   @Synchronized
   fun takePending(c: Context): String {
