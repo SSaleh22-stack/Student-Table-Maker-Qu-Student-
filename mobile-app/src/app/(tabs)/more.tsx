@@ -124,6 +124,12 @@ export default function MoreScreen() {
             />
           )}
           <Item
+            icon="sliders"
+            title={tr('اقترح لي جدولاً', 'Suggest a timetable')}
+            subtitle={tr('أفضل الجداول بلا تعارض حسب تفضيلاتك', 'The best clash-free timetables for you')}
+            onPress={() => router.push('/builder')}
+          />
+          <Item
             icon="fileText"
             title={tr('ملخص الجدول', 'Timetable summary')}
             subtitle={tr('المقررات وفترات الاختبارات', 'Courses and exam periods')}

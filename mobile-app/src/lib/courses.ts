@@ -4,7 +4,10 @@
  */
 import { isEnglish, tr } from './i18n';
 import { ltr } from './rtl';
-import type { Course, Exam, TimeSlot } from './types';
+import { activityKey, activityRaw, creditHours, hasSchedule, slotsOf, toMinutes } from './sectionTimes';
+import type { Course, Exam } from './types';
+
+export { activityKey, creditHours, hasSchedule, slotsOf, toMinutes };
 
 /** Teaching days shown in the weekly grid, in order. */
 export const WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'] as const;
@@ -85,27 +88,6 @@ export const getCourseTheme = (code: string): CourseTheme => {
   return PALETTE[Math.abs(hash) % PALETTE.length];
 };
 
-export const toMinutes = (time: string): number => {
-  const [h, m] = time.split(':').map(Number);
-  return (h || 0) * 60 + (m || 0);
-};
-
-/**
- * True when a section has real lecture days and times. Sections without a time
- * (projects, online courses) stay out of the grid and appear in the summary only.
- */
-export const hasSchedule = (c: { days: string[]; startTime: string; endTime: string }): boolean =>
-  c.days.length > 0 && !!c.startTime && !!c.endTime;
-
-/** Every weekly time slot of a section (a section can meet at different times on different days). */
-export const slotsOf = (course: Course): TimeSlot[] => {
-  if (course.timeSlots && course.timeSlots.length > 0) {
-    return course.timeSlots.filter((s) => hasSchedule(s));
-  }
-  if (!hasSchedule(course)) return [];
-  return [{ days: course.days, startTime: course.startTime, endTime: course.endTime, location: course.location }];
-};
-
 /** 13 → 1, 0 → 12: hours on a 12-hour clock, the way students read class times. */
 export const hour12 = (hour: number): number => (hour % 12 === 0 ? 12 : hour % 12);
 
@@ -150,21 +132,10 @@ export const formatExam = (exam?: Exam): string | null => {
   return null;
 };
 
-export const creditHours = (course: Course): number => {
-  const n = parseInt(course.hours ?? '', 10);
-  return Number.isFinite(n) ? n : 0;
-};
-
 /** A course's credit hours, counted once even when several of its sections are chosen (نظري + عملي). */
 export const courseHours = (sections: Course[]): number => Math.max(0, ...sections.map(creditHours));
 
-const CLASS_TYPE_LABEL: Record<string, string> = { theoretical: 'نظري', practical: 'عملي', exercise: 'تدريب' };
-
 const ACTIVITY_EN: Record<string, string> = { نظري: 'Lecture', عملي: 'Lab', تدريب: 'Tutorial', تمارين: 'Exercises' };
-
-/** The activity in Arabic, as the portal names it (used to match sections, never translated). */
-const activityRaw = (course: Course): string | null =>
-  course.activity?.trim() || (course.classType ? CLASS_TYPE_LABEL[course.classType] : null);
 
 /** "نظري", "عملي", "تدريب"… as the portal names the section's activity (النشاط); English names in English. */
 export const activityLabel = (course: Course): string | null => {
@@ -172,9 +143,6 @@ export const activityLabel = (course: Course): string | null => {
   if (!raw || !isEnglish()) return raw;
   return ACTIVITY_EN[raw] ?? raw;
 };
-
-/** Sections of a course with the same activity are alternatives to each other. */
-export const activityKey = (course: Course): string => (activityRaw(course) ?? '').trim();
 
 /** An activity key (Arabic, from the portal) as shown in the app language. */
 export const activityName = (key: string): string => (isEnglish() ? (ACTIVITY_EN[key] ?? key) : key);

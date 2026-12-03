@@ -1,7 +1,7 @@
 /**
  * The bottom sheet frame shared by the task date, time and custom reminder pickers: dimmed
- * backdrop, white sheet with a grab bar, a title and a "Cancel" link. Plain React Native Modal,
- * so it works on web too.
+ * backdrop, white sheet with a grab bar, a title and a "Cancel" (or "Close") link. Plain React
+ * Native Modal, so it works on web too.
  */
 import type { ReactNode } from 'react';
 import {
@@ -26,11 +26,14 @@ export function PickerSheet({
   visible,
   title,
   onClose,
+  closeLabel,
   children,
 }: {
   visible: boolean;
   title: string;
   onClose: () => void;
+  /** The link beside the title; "Cancel" unless taps in the sheet apply at once (then "Close") */
+  closeLabel?: string;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
@@ -64,7 +67,7 @@ export function PickerSheet({
             </AppText>
             <Pressable onPress={onClose} accessibilityRole="button" hitSlop={10}>
               <AppText size={15} weight="medium" color={colors.accentDark}>
-                {tr('إلغاء', 'Cancel')}
+                {closeLabel ?? tr('إلغاء', 'Cancel')}
               </AppText>
             </Pressable>
           </View>

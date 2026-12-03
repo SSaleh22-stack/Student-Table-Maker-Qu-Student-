@@ -314,8 +314,8 @@ export default function TimetableScreen() {
   );
 }
 
-/** Header width (iPad) from which the five named buttons fit beside the title. */
-const BUTTONS_BESIDE_MIN_W = 720;
+/** Header width (iPad) from which the six named buttons fit beside the title. */
+const BUTTONS_BESIDE_MIN_W = 840;
 /** Width of one of those buttons, in a row of their own, from which its icon fits beside its name. */
 const BUTTON_WITH_ICON_MIN_W = 120;
 
@@ -356,6 +356,14 @@ function TimetableHeader({
       title: tr('استيراد من البوابة', 'Import from the portal'),
       subtitle: tr('المقررات المطروحة من MyQU', 'Offered courses from MyQU'),
       run: () => router.push('/import'),
+    },
+    {
+      key: 'suggest',
+      icon: 'sliders',
+      short: tr('اقتراح', 'Suggest'),
+      title: tr('اقترح لي جدولاً', 'Suggest a timetable'),
+      subtitle: tr('أفضل الجداول بلا تعارض حسب تفضيلاتك', 'The best clash-free timetables for you'),
+      run: () => router.push('/builder'),
     },
     {
       key: 'add',
@@ -475,7 +483,7 @@ function TimetableHeader({
 }
 
 interface TimetableAction {
-  key: 'import' | 'add' | 'summary' | 'export' | 'delete';
+  key: 'import' | 'suggest' | 'add' | 'summary' | 'export' | 'delete';
   icon: IconName;
   /** Button text on iPad */
   short: string;
