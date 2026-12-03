@@ -16,9 +16,10 @@ import { Button, Card, IconButton } from '@/components/ui';
 import { WeekGrid } from '@/components/WeekGrid';
 import { isEnglish, tr } from '@/lib/i18n';
 import { padSides } from '@/lib/insets';
-import { activityLabel, courseHours, coursesLabel, groupCourses, hoursLabel, slotsOf } from '@/lib/courses';
+import { activityLabel, courseHours, coursesLabel, groupCourses, hoursLabel, slotsOf, wrongPairText } from '@/lib/courses';
 import { pushToEnd, row } from '@/lib/rtl';
 import { clashPairs, conflictCodes, examClashes, findClash, gridHours } from '@/lib/schedule';
+import { newWrongPairs } from '@/lib/sectionLinks';
 import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 import { useAppData } from '@/store/AppData';
@@ -113,9 +114,22 @@ export default function TimetableScreen() {
     toastTimer.current = setTimeout(dismissToast, TOAST_MS);
   };
 
-  /** Adds a section; the course's other chosen sections stay. A clash is added too, with a warning. */
+  /**
+   * A lab next to another lecture of its course that adding or removing `section` makes (the
+   * timetable's ids become `after`), if any. Allowed, but the message warns about it.
+   */
+  const madeWrongPair = (section: Course, after: Set<string>) => {
+    const sections = groups.find((g) => g.code === section.code)?.sections ?? [];
+    return newWrongPairs(sections, chosenIds, after)[0] ?? null;
+  };
+
+  /**
+   * Adds a section; the course's other chosen sections stay. A clash, or a lab with another lecture
+   * than its own, is added too, with a warning.
+   */
   const choose = (section: Course) => {
     const clash = findClash(section, chosen);
+    const wrong = madeWrongPair(section, new Set([...chosenIds, section.id]));
     chooseSection(section);
     setLastAdded(section.id);
     setFlash(true);
@@ -124,15 +138,24 @@ export default function TimetableScreen() {
       text: tr(`أُضيفت ${sectionName(section)}`, `Added ${sectionName(section)}`),
       detail: clash
         ? tr(`تتعارض مع ${clash.code} · الشعبة ${clash.section}`, `Clashes with ${clash.code} · section ${clash.section}`)
-        : undefined,
-      tone: clash ? 'warn' : 'ok',
+        : wrong
+          ? wrongPairText(wrong)
+          : undefined,
+      tone: clash || wrong ? 'warn' : 'ok',
       undo: () => removeSection(section),
     });
   };
 
   const remove = (section: Course) => {
+    // Removing a lecture can leave its lab next to the course's other lecture.
+    const wrong = madeWrongPair(section, new Set([...chosenIds].filter((id) => id !== section.id)));
     removeSection(section);
-    showToast({ text: tr(`أُزيلت ${sectionName(section)}`, `Removed ${sectionName(section)}`), tone: 'ok', undo: () => chooseSection(section) });
+    showToast({
+      text: tr(`أُزيلت ${sectionName(section)}`, `Removed ${sectionName(section)}`),
+      detail: wrong ? wrongPairText(wrong) : undefined,
+      tone: wrong ? 'warn' : 'ok',
+      undo: () => chooseSection(section),
+    });
   };
 
   /** A course added by hand, deleted from its details card (it can be brought back from the toast). */

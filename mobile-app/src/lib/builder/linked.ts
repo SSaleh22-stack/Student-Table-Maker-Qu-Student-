@@ -40,25 +40,31 @@ const byActivity = (sections: Course[]): Course[][] => {
 };
 
 /**
+ * The lecture each section is listed under, by section id: a lecture is under itself, and null means
+ * the section goes with any lecture (listed before the first lecture, or the course has none).
+ * `sections` are one course's sections in the portal's order.
+ */
+export function lectureOf(sections: Course[]): Map<string, Course | null> {
+  const under = new Map<string, Course | null>();
+  let lecture: Course | null = null;
+  for (const s of sections) {
+    if (isLecture(s)) lecture = s;
+    under.set(s.id, lecture);
+  }
+  return under;
+}
+
+/**
  * Every way to take one course: the sections that go together, the lecture first.
  * `sections` are one course's sections in the portal's order.
  */
 export function courseOptions(sections: Course[]): Course[][] {
-  if (!sections.some(isLecture)) return product(byActivity(sections));
-  const under = new Map<Course, Course[]>();
-  const beforeFirst: Course[] = [];
-  let lecture: Course | null = null;
-  for (const s of sections) {
-    if (isLecture(s)) {
-      lecture = s;
-      under.set(s, []);
-    } else if (lecture) {
-      under.get(lecture)!.push(s);
-    } else {
-      beforeFirst.push(s);
-    }
-  }
-  return [...under].flatMap(([lec, linked]) =>
-    product(byActivity([...linked, ...beforeFirst])).map((rest) => [lec, ...rest]),
-  );
+  const lectures = sections.filter(isLecture);
+  if (lectures.length === 0) return product(byActivity(sections));
+  const under = lectureOf(sections);
+  const anyLecture = sections.filter((s) => under.get(s.id) === null);
+  return lectures.flatMap((lec) => {
+    const linked = sections.filter((s) => !isLecture(s) && under.get(s.id) === lec);
+    return product(byActivity([...linked, ...anyLecture])).map((rest) => [lec, ...rest]);
+  });
 }
