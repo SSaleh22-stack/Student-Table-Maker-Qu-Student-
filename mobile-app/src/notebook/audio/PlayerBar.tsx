@@ -24,6 +24,7 @@ import { tr } from '@/lib/i18n';
 import { isRTL, ltr, row } from '@/lib/rtl';
 import type { PlaybackRate } from '@/notebook/contracts/audio';
 import type { NotebookSession } from '@/notebook/core/session/types';
+import { isolate } from '@/notebook/core/text/bidi';
 import { fractionOf, msAtFraction } from '@/notebook/core/audio/timeline';
 import { durationLabel } from '@/notebook/core/text/labels';
 import { nbColors } from '@/notebook/theme';
@@ -164,7 +165,7 @@ export function PlayerBar({ onPointer, pointerActive, onClose, session, style }:
     <View style={styles.info}>
       <View style={[styles.infoRow, { flexDirection: row }]}>
         <AppText size={14} weight="bold" color={nbColors.text} numberOfLines={1} style={styles.title}>
-          {snap.title ?? ''}
+          {isolate(snap.title ?? '')}
         </AppText>
         <AppText size={13} color={nbColors.faint} style={styles.time}>
           {ltr(time)}
@@ -206,7 +207,9 @@ export function PlayerBar({ onPointer, pointerActive, onClose, session, style }:
   return (
     <View style={[styles.wrap, style]} pointerEvents="box-none">
       {showTip ? (
-        <View style={[styles.tip, { flexDirection: row }]} accessibilityLiveRegion="polite">
+        // Taps go through the tip to the writing under it (the editor also lets the page scroll up
+        // clear of the bar and the tip).
+        <View style={[styles.tip, { flexDirection: row }]} pointerEvents="none" accessibilityLiveRegion="polite">
           <Icon name="pointer" size={16} color={nbColors.white} />
           <AppText size={13} weight="medium" color={nbColors.white}>
             {tr('اضغط على أي كتابة لتسمع ما قيل لحظتها', 'Tap any writing to hear what was said at that moment')}

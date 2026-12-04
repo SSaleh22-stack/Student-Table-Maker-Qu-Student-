@@ -4,8 +4,8 @@ import { describe, test } from 'node:test';
 import { bytesLabel, clockLabel, countLabel, daysLeft, daysLeftCount, durationLabel, relativeTime, TRASH_DAYS } from '../../../src/notebook/core/text/labels.ts';
 import type { CountKind } from '../../../src/notebook/core/text/labels.ts';
 
-const MB = 1024 * 1024;
-const GB = 1024 * MB;
+const MB = 1000 * 1000;
+const GB = 1000 * MB;
 const DAY = 86_400_000;
 const QA = { tzOffsetMin: 180 };
 
@@ -131,6 +131,8 @@ describe('bytesLabel', () => {
     assert.equal(bytesLabel(-5, 'en'), '0 B');
     assert.equal(bytesLabel(512, 'en'), '512 B');
     assert.equal(bytesLabel(1536, 'en'), '1.5 KB');
+    assert.equal(bytesLabel(198_000, 'en'), '198 KB');
+    assert.equal(bytesLabel(999_960, 'en'), '1 MB');
     assert.equal(bytesLabel(2 * MB, 'en'), '2 MB');
     assert.equal(bytesLabel(1010 * MB, 'en'), '1 GB');
     assert.equal(bytesLabel(250 * GB, 'en'), '250 GB');

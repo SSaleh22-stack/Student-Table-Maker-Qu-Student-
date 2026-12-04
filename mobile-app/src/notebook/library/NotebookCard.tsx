@@ -19,6 +19,7 @@ import { tr, type Lang } from '@/lib/i18n';
 import { fromStart, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import type { IndexEntry } from '@/notebook/core/model';
+import { isolate } from '@/notebook/core/text/bidi';
 import { countLabel, relativeTime } from '@/notebook/core/text/labels';
 import type { AnchorRect } from '@/notebook/ui/Popover';
 import { widthClassOf } from '@/notebook/ui/layout';
@@ -79,9 +80,13 @@ export function cardSubtitle(e: IndexEntry, now: number, lang: Lang): string {
   return [relativeTime(e.updatedAt, now, lang), countLabel(e.pageCount, 'page', lang)].filter(Boolean).join(' · ');
 }
 
-/** The title shown for a notebook (an empty title reads 'مذكرة بدون عنوان'). */
+/**
+ * The title shown for a notebook (an empty title reads 'مذكرة بدون عنوان'), isolated so a title
+ * that mixes Arabic and English keeps its order (core/text/bidi.ts isolate). Display only.
+ */
 export function notebookTitle(e: Pick<IndexEntry, 'title'>): string {
-  return e.title.trim() || tr('مذكرة بدون عنوان', 'Untitled notebook');
+  const t = e.title.trim();
+  return t ? isolate(t) : tr('مذكرة بدون عنوان', 'Untitled notebook');
 }
 
 export interface NotebookCardProps {

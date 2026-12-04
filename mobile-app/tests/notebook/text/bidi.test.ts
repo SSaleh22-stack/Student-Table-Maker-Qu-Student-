@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { directedParagraphs, hasStrongDirection, paragraphDirection, splitParagraphs } from '../../../src/notebook/core/text/bidi.ts';
+import { directedParagraphs, hasStrongDirection, isolate, paragraphDirection, splitParagraphs } from '../../../src/notebook/core/text/bidi.ts';
 
 describe('paragraphDirection', () => {
   test('the first strong character decides', () => {
@@ -93,5 +93,12 @@ describe('directedParagraphs', () => {
       directedParagraphs('', 'ltr').map((p) => [p.text, p.dir, p.start]),
       [['', 'ltr', 0]],
     );
+  });
+});
+
+describe('isolate', () => {
+  test('wraps a name in a first-strong isolate, empty stays empty', () => {
+    assert.equal(isolate('Biology notes (نسخة) 2'), '\u2068Biology notes (نسخة) 2\u2069');
+    assert.equal(isolate(''), '');
   });
 });

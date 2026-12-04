@@ -12,6 +12,7 @@ import { Icon } from '@/components/Icon';
 import { tr } from '@/lib/i18n';
 import { ltr, row } from '@/lib/rtl';
 import type { Id } from '@/notebook/core/model';
+import { isolate } from '@/notebook/core/text/bidi';
 import { durationLabel } from '@/notebook/core/text/labels';
 import { nbColors } from '@/notebook/theme';
 import { PillButton } from '@/notebook/ui/CircleButton';
@@ -55,7 +56,7 @@ export function ContinueRecordingBanner({ onContinue, onFinish, notebookId, styl
     }
   };
 
-  const title = snap.title ?? tr('التسجيل', 'Recording');
+  const title = snap.title ? isolate(snap.title) : tr('التسجيل', 'Recording');
   const buttons = (
     <View style={[styles.buttons, { flexDirection: row }]}>
       <PillButton

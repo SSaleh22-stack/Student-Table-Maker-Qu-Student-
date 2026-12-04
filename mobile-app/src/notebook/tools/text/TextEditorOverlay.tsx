@@ -31,7 +31,7 @@
  * selection.hidden while it is edited.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
-import { AppState, Keyboard, Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { AppState, Dimensions, Keyboard, Platform, Pressable, StyleSheet, TextInput, View, type KeyboardMetrics, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { useAnimatedReaction } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -45,9 +45,10 @@ import type { Id, TextItem } from '@/notebook/core/model';
 import type { NotebookSession } from '@/notebook/core/session/types';
 import { anchoredBoxX, type TextAnchor } from '@/notebook/core/text/anchor';
 import { hasStrongDirection, paragraphDirection } from '@/notebook/core/text/bidi';
+import { dockedKeyboard, sameKeyboard, type DockedKeyboard } from '@/notebook/core/text/keyboard';
 import { getNotebookFonts, measureTextHeight, useNotebookFonts } from '@/notebook/ink';
 import { nbColors } from '@/notebook/theme';
-import { PHYSICAL_ORIGIN, PHYSICAL_SWAP } from '@/notebook/ui/physical';
+import { PHYSICAL_ORIGIN } from '@/notebook/ui/physical';
 
 import { TEXT_MAX_SIZE, TEXT_MIN_SIZE, TextFormatBar } from './TextFormatBar';
 
@@ -424,9 +425,10 @@ function TextEditor({ state }: { state: TextEditState }) {
 
   // Keeps the box above the keyboard: when the keyboard (or the box growing line by line) would
   // cover it, the pages scroll up, past the end of the last page if need be. When the keyboard goes,
-  // the view settles back into its normal bounds.
+  // the view settles back into its normal bounds. Only a docked keyboard counts: the iPad's floating,
+  // split or undocked keyboard is left to the student (core/text/keyboard.ts).
   const rootRef = useRef<ComponentRef<typeof View>>(null);
-  const keyboardRef = useRef<{ top: number; height: number } | null>(null);
+  const keyboardRef = useRef<DockedKeyboard | null>(null);
   const latestRef = useRef({ origin, draft, inputH });
   useEffect(() => {
     latestRef.current = { origin, draft, inputH };
@@ -445,18 +447,26 @@ function TextEditor({ state }: { state: TextEditState }) {
     };
   }, [scrollBy]);
   useEffect(() => {
-    const now = Keyboard.metrics();
-    if (now) keyboardRef.current = { top: now.screenY, height: now.height };
-    const show = Keyboard.addListener('keyboardDidShow', (e) => {
-      keyboardRef.current = { top: e.endCoordinates.screenY, height: e.endCoordinates.height };
-      revealRef.current();
-    });
-    const hide = Keyboard.addListener('keyboardDidHide', () => {
-      keyboardRef.current = null;
-      scrollBy?.(0, 0);
-    });
+    const docked = (f: KeyboardMetrics | null | undefined) =>
+      dockedKeyboard(
+        f,
+        Platform.OS === 'ios' ? { windowW: Dimensions.get('window').width, screenH: Dimensions.get('screen').height } : undefined,
+      );
+    // iOS reports a keyboard twice (did change frame and did show): act once per keyboard change.
+    const apply = (kb: DockedKeyboard | null) => {
+      if (sameKeyboard(kb, keyboardRef.current)) return;
+      keyboardRef.current = kb;
+      if (kb) revealRef.current();
+      else scrollBy?.(0, 0);
+    };
+    keyboardRef.current = docked(Keyboard.metrics());
+    const show = Keyboard.addListener('keyboardDidShow', (e) => apply(docked(e.endCoordinates)));
+    // Docking, undocking or floating the iPad keyboard while the box is open.
+    const change = Keyboard.addListener('keyboardDidChangeFrame', (e) => apply(docked(e.endCoordinates)));
+    const hide = Keyboard.addListener('keyboardDidHide', () => apply(null));
     return () => {
       show.remove();
+      change.remove();
       hide.remove();
       // Another box may take the keyboard over right away; settle only once it is really gone.
       setTimeout(() => {
@@ -505,9 +515,9 @@ function TextEditor({ state }: { state: TextEditState }) {
   const handleY = minX - MOVE_HANDLE - MOVE_GAP >= BAR_MARGIN ? minY : Math.max(BAR_MARGIN, minY - MOVE_HANDLE - MOVE_GAP);
 
   const dir = paragraphDirection(draft.text, 'rtl');
-  // React Native swaps left and right text alignment in a native RTL build: align to the PHYSICAL side.
-  const physicalRightAlign = PHYSICAL_SWAP ? 'left' : 'right';
-  const physicalLeftAlign = PHYSICAL_SWAP ? 'right' : 'left';
+  // A TextInput never swaps left and right, even in a native RTL build (src/lib/rtl.ts inputDir), so
+  // textAlign is the side on screen: right for Arabic, left for English.
+  const textAlign = dir === 'rtl' ? 'right' : 'left';
 
   const onFocus = () => {
     if (claimedRef.current) return;
@@ -552,7 +562,7 @@ function TextEditor({ state }: { state: TextEditState }) {
               fontSize,
               color: draft.color,
               writingDirection: dir,
-              textAlign: dir === 'rtl' ? physicalRightAlign : physicalLeftAlign,
+              textAlign,
             },
           ]}
         />

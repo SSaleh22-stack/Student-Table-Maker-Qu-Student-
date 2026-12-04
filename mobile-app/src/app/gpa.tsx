@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -21,7 +21,7 @@ import {
 import { padSides } from '@/lib/insets';
 import { useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
-import { inputDir, ltr, row } from '@/lib/rtl';
+import { ltr, numberInputDir, row } from '@/lib/rtl';
 import { colors, fonts } from '@/lib/theme';
 import { useAppData } from '@/store/AppData';
 
@@ -37,10 +37,17 @@ const gpaLabel = (gpa: number, scale: GPAScale): string => {
   return tr('أقل من مقبول', 'Below pass');
 };
 
-/** The number typed in a field (Arabic digits and the Arabic decimal comma too); null when empty or not a number. */
+/**
+ * A typed number (Arabic digits, '٫' or ',' as the decimal point): null when the field is empty, NaN
+ * when it is not one number ('4.2574.25' was read as 4.2574 and accepted).
+ */
 const toNumber = (s: string): number | null => {
-  const n = parseFloat(s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace('٫', '.'));
-  return Number.isFinite(n) ? n : null;
+  const t = s
+    .trim()
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[٫,]/g, '.');
+  if (t === '') return null;
+  return /^(\d*[.]?\d+|\d+[.])$/.test(t) ? Number(t) : NaN;
 };
 
 export default function GpaScreen() {
@@ -71,10 +78,10 @@ export default function GpaScreen() {
   const typedGpa = toNumber(gpa.prevGpa);
   const typedHours = toNumber(gpa.prevHours);
   const gpaError =
-    typedGpa !== null && (typedGpa < 0 || typedGpa > gpa.scale)
+    typedGpa !== null && !(typedGpa >= 0 && typedGpa <= gpa.scale)
       ? tr(`المعدل بين 0 و${gpa.scale}`, `Enter a GPA from 0 to ${gpa.scale}`)
       : null;
-  const hoursError = typedHours !== null && typedHours < 0 ? tr('أدخل عدداً موجباً', 'Enter a positive number') : null;
+  const hoursError = typedHours !== null && !(typedHours >= 0) ? tr('أدخل عدداً موجباً', 'Enter a positive number') : null;
   const gpaOk = typedGpa !== null && !gpaError;
   const hoursOk = typedHours !== null && !hoursError;
   // What is still missing from the previous record (one field filled, the other empty or wrong).
@@ -284,6 +291,19 @@ function Field({
   /** Shown under the field, with a red border, when the value cannot be used. */
   error?: string | null;
 }) {
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const selection = useRef({ start: 0, end: 0 });
+  // A tap on the empty part of the field, beside the right-aligned number, put the caret in front
+  // of it, so new digits landed before the old ones (iOS ignores selectTextOnFocus here). After a
+  // tap, a caret left before the first digit goes to the end; a tap inside the number keeps its
+  // place. The short wait lets iOS place its own caret for the tap first.
+  const caretToEnd = () => {
+    const end = value.length;
+    setTimeout(() => {
+      const s = selection.current;
+      if (end > 0 && s.start === 0 && s.end === 0) inputRef.current?.setSelection(end, end);
+    }, 80);
+  };
   return (
     <View style={{ flex: 1 }}>
       <AppText size={large ? 14 : 12} weight="semibold" color={colors.muted} style={{ marginBottom: large ? 6 : 4 }}>
@@ -294,10 +314,16 @@ function Field({
         onChangeText={onChange}
         placeholder={placeholder}
         placeholderTextColor={colors.placeholder}
+        ref={inputRef}
         keyboardType="decimal-pad"
+        onSelectionChange={(e) => {
+          selection.current = e.nativeEvent.selection;
+        }}
+        onFocus={caretToEnd}
+        onPressOut={caretToEnd}
         accessibilityLabel={label}
         accessibilityHint={error ?? undefined}
-        style={[styles.input, inputDir(), large && styles.inputTablet, error ? styles.inputError : null]}
+        style={[styles.input, numberInputDir(), large && styles.inputTablet, error ? styles.inputError : null]}
       />
       {error ? (
         <AppText size={large ? 13 : 11.5} color={colors.danger} style={{ marginTop: 4 }} accessibilityLiveRegion="polite">

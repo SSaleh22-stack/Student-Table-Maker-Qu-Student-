@@ -97,7 +97,10 @@ export function WebFrame({
       ref={web}
       source={source}
       style={styles.web}
-      originWhitelist={['https://*']}
+      // The library opens any address outside this list in the phone's browser before
+      // onShouldStartLoadWithRequest runs, so http must pass here: the handler below upgrades an
+      // allowed http hop (a redirect) to https and sends everything else out itself.
+      originWhitelist={['https://*', 'http://*']}
       injectedJavaScript={injectedJavaScript}
       onMessage={(e) => onMessage?.(e.nativeEvent.data)}
       onNavigationStateChange={onNav}

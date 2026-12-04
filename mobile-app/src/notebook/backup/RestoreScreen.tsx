@@ -23,6 +23,7 @@ import { useIsTablet } from '@/lib/layout';
 import { ltr, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import type { BackupError, RemoteNotebook } from '@/notebook/core/contracts/backup';
+import { isolate } from '@/notebook/core/text/bidi';
 import type { Id } from '@/notebook/core/model';
 import { bytesLabel, countLabel, relativeTime } from '@/notebook/core/text/labels';
 import { goBackOr, openLibrary } from '@/notebook/nav';
@@ -278,7 +279,7 @@ export default function RestoreScreen() {
                   <View style={[styles.check, on ? styles.checkOn : styles.checkOff]}>{on ? <Icon name="check" size={16} color={colors.surface} strokeWidth={3} /> : null}</View>
                   <View style={styles.flex}>
                     <AppText size={16} weight="semibold" numberOfLines={2}>
-                      {r.title || tr('مذكرة', 'Notebook')}
+                      {r.title ? isolate(r.title) : tr('مذكرة', 'Notebook')}
                     </AppText>
                     <AppText size={13} color={colors.faint}>
                       {meta}

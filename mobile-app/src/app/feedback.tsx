@@ -19,7 +19,7 @@ import {
   topicPrefix,
 } from '@/lib/feedback';
 import { tr } from '@/lib/i18n';
-import { useIsTablet } from '@/lib/layout';
+import { useColumnPadding, useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { alignStart, inputDir, ltr, padEnd, padStart, row } from '@/lib/rtl';
 import { colors, fonts } from '@/lib/theme';
@@ -65,6 +65,7 @@ const topicIcon = (topic: FeedbackTopic): IconName => (topic === 'notebook' ? 'n
 export default function FeedbackScreen() {
   // Tablets get bigger text and use the width
   const tablet = useIsTablet();
+  const column = useColumnPadding(1100, 32);
   const t = (phone: number, tab: number) => (tablet ? tab : phone);
   const params = useLocalSearchParams<{ type?: string; topic?: string }>();
   const [type, setType] = useState<FeedbackType>(isType(params.type) ? params.type : 'problem');
@@ -102,7 +103,7 @@ export default function FeedbackScreen() {
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
-          contentContainerStyle={[styles.content, tablet && styles.contentTablet]}
+          contentContainerStyle={[styles.content, tablet && styles.contentTablet, tablet && column]}
           keyboardShouldPersistTaps="handled">
           <ScreenHeader
             title={tr('أرسل ملاحظة', 'Send feedback')}
@@ -280,7 +281,7 @@ export default function FeedbackScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 12, paddingBottom: 32 },
-  contentTablet: { width: '100%', maxWidth: 1100, alignSelf: 'center', paddingHorizontal: 32, paddingTop: 24, gap: 20 },
+  contentTablet: { paddingTop: 24, gap: 20 },
   columns: { gap: 20, alignItems: 'flex-start' },
   cardTablet: { padding: 20, gap: 12 },
   types: { gap: 8 },

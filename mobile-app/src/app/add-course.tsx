@@ -38,7 +38,7 @@ import {
   toMinutes,
 } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
-import { useIsTablet } from '@/lib/layout';
+import { useColumnPadding, useIsTablet } from '@/lib/layout';
 import {
   courseFromDraft,
   draftFromCourse,
@@ -56,7 +56,7 @@ import {
   type SlotError,
 } from '@/lib/manualCourses';
 import { goBack } from '@/lib/nav';
-import { alignStart, inputDir, pushToEnd, row } from '@/lib/rtl';
+import { alignStart, inputDir, numberInputDir, pushToEnd, row } from '@/lib/rtl';
 import { findClash, findExamClash } from '@/lib/schedule';
 import { formatTime } from '@/lib/tasks';
 import { colors, fonts } from '@/lib/theme';
@@ -101,6 +101,8 @@ interface Notice {
 
 function ManualCourses({ openId }: { openId?: string }) {
   const tablet = useIsTablet();
+  // The form and its Save bar share one centred column on an iPad.
+  const column = useColumnPadding(680, 24);
   const { courses, chosen, chosenIds, addManualCourse, updateManualCourse, removeManualCourse } = useAppData();
   const manual = courses.filter(isManualCourse);
   const opened = openId ? manual.find((c) => c.id === openId) : undefined;
@@ -206,7 +208,7 @@ function ManualCourses({ openId }: { openId?: string }) {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           ref={scroll}
-          contentContainerStyle={[styles.content, tablet && styles.contentTablet]}
+          contentContainerStyle={[styles.content, tablet && column]}
           keyboardShouldPersistTaps="handled">
           <ScreenHeader
             title={editing ? tr('تعديل مقرر', 'Edit course') : tr('إضافة مقرر يدوياً', 'Add a course by hand')}
@@ -296,7 +298,7 @@ function ManualCourses({ openId }: { openId?: string }) {
                   onChangeText={(hours) => set({ hours })}
                   placeholder={tr('مثال: 3', 'e.g. 3')}
                   placeholderTextColor={colors.placeholder}
-                  style={[styles.input, shown.hours && styles.inputError, inputDir()]}
+                  style={[styles.input, shown.hours && styles.inputError, numberInputDir()]}
                   accessibilityLabel={tr('الساعات المعتمدة', 'Credit hours')}
                   keyboardType="number-pad"
                   maxLength={2}
@@ -386,7 +388,7 @@ function ManualCourses({ openId }: { openId?: string }) {
                 onChangeText={(examPeriod) => set({ examPeriod })}
                 placeholder={tr('مثال: 2', 'e.g. 2')}
                 placeholderTextColor={colors.placeholder}
-                style={[styles.input, shown.exam && styles.inputError, inputDir()]}
+                style={[styles.input, shown.exam && styles.inputError, numberInputDir()]}
                 accessibilityLabel={tr('فترة الاختبار النهائي', 'Final exam period')}
                 keyboardType="number-pad"
                 maxLength={2}
@@ -412,7 +414,7 @@ function ManualCourses({ openId }: { openId?: string }) {
           ) : null}
         </ScrollView>
 
-        <View style={[styles.footer, tablet && styles.footerTablet]}>
+        <View style={[styles.footer, tablet && column]}>
           {/* An error can be off screen (say, the exam period at the bottom): say so where the button is. */}
           {tried && hasErrors(errors) ? (
             <View style={[styles.warn, { flexDirection: row }]}>
@@ -668,7 +670,6 @@ function Hint({ text }: { text: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 12, paddingBottom: 24 },
-  contentTablet: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 24 },
   card: { gap: 12 },
   notice: {
     alignItems: 'center',
@@ -752,5 +753,4 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
-  footerTablet: { paddingHorizontal: 24 },
 });

@@ -16,6 +16,7 @@ import { StyleSheet, View } from 'react-native';
 import { getLang, tr } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
 import type { Folder } from '@/notebook/core/model';
+import { isolate } from '@/notebook/core/text/bidi';
 import { countLabel } from '@/notebook/core/text/labels';
 import { useNotebooks } from '@/notebook/store/hooks';
 import { PillButton } from '@/notebook/ui/CircleButton';
@@ -97,7 +98,7 @@ export function FolderActionsSheet({ target, onClose, onConverted, onDeleted }: 
     store.convertCourseFolder(code, name).then(
       (folder) => {
         finish();
-        showToast({ text: tr(`أصبح «${folder.name}» مجلداً من مجلداتك`, `“${folder.name}” is now one of your folders`), tone: 'ok' });
+        showToast({ text: tr(`أصبح «${isolate(folder.name)}» مجلداً من مجلداتك`, `“${isolate(folder.name)}” is now one of your folders`), tone: 'ok' });
         onConverted?.(folder);
       },
       (e) => {
@@ -134,13 +135,15 @@ export function FolderActionsSheet({ target, onClose, onConverted, onDeleted }: 
 
   const orphan = t?.kind === 'course';
   const name = t?.name ?? '';
+  /** The name as shown (the rename field gets it as typed). */
+  const shown = isolate(name);
   const count = t?.count ?? 0;
   const lang = getLang();
   const subtitle = t ? (orphan ? `${t.kind === 'course' ? t.code : ''} · ${orphanLabel()}` : countLabel(count, 'notebook', lang)) : undefined;
 
   return (
     <>
-      <NbSheet visible={steps.step === 'menu' && !!t} title={name} subtitle={subtitle} onClose={finish}>
+      <NbSheet visible={steps.step === 'menu' && !!t} title={shown} subtitle={subtitle} onClose={finish}>
         <Group style={styles.menu}>
           <ListRow
             title={tr('إعادة التسمية', 'Rename')}
@@ -179,7 +182,7 @@ export function FolderActionsSheet({ target, onClose, onConverted, onDeleted }: 
       {delCount === 0 ? (
         <ConfirmDialog
           visible={steps.step === 'delete' && !!t}
-          title={tr(`حذف «${name}»؟`, `Delete “${name}”?`)}
+          title={tr(`حذف «${shown}»؟`, `Delete “${shown}”?`)}
           message={tr('المجلد فارغ.', 'The folder is empty.')}
           confirmLabel={tr('حذف', 'Delete')}
           destructive
@@ -190,7 +193,7 @@ export function FolderActionsSheet({ target, onClose, onConverted, onDeleted }: 
       ) : (
         <DialogFrame
           visible={steps.step === 'delete' && !!t}
-          title={tr(`حذف «${name}»؟`, `Delete “${name}”?`)}
+          title={tr(`حذف «${shown}»؟`, `Delete “${shown}”?`)}
           message={tr(
             `في المجلد ${countLabel(delCount, 'notebook', 'ar')}. ماذا نفعل بها؟`,
             `The folder holds ${countLabel(delCount, 'notebook', 'en')}. What should happen to them?`,

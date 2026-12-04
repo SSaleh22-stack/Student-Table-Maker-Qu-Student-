@@ -145,18 +145,19 @@ function amount(v: number): string {
 }
 
 /**
- * A byte count with 1024-based units: '512 بايت', '48.6 ميجابايت', '1.4 جيجابايت' /
- * '48.6 MB'. A value that would read 1000 or more moves to the next unit ('1 جيجابايت', not
- * '1010 ميجابايت'). Negative and NaN count as 0.
+ * A byte count with 1000-based units, as iOS and Android show file sizes (the share sheet, Files,
+ * storage settings), so a size here matches the one the student sees there: '512 بايت',
+ * '48.6 ميجابايت', '1.4 جيجابايت' / '48.6 MB'. A value that would read 1000 or more moves to the
+ * next unit ('1 جيجابايت', not '1010 ميجابايت'). Negative and NaN count as 0.
  */
 export function bytesLabel(bytes: number, lang: LabelLang): string {
   let v = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
   let unit = 0;
   if (v >= 1000) {
-    v /= 1024;
+    v /= 1000;
     unit = 1;
     while (unit < AR_UNITS.length - 1 && Math.round(v * 10) / 10 >= 1000) {
-      v /= 1024;
+      v /= 1000;
       unit += 1;
     }
   }

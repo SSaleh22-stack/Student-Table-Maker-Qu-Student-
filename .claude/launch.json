@@ -16,6 +16,22 @@
       "port": 8081
     },
     {
+      "name": "expo-go-ipad",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mobile-app",
+        "run",
+        "start",
+        "--",
+        "--go",
+        "--lan",
+        "--port",
+        "8081"
+      ],
+      "port": 8081
+    },
+    {
       "name": "website",
       "runtimeExecutable": "npm",
       "runtimeArgs": [

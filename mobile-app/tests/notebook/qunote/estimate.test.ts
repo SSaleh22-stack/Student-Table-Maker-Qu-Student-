@@ -98,13 +98,31 @@ describe('estimateQunoteSize', () => {
     await fs.appendBytes(paths.asset(nb.assets.pdf1), pdf);
     await fs.appendBytes(paths.asset(nb.assets.a1), audio);
 
-    const est = estimateQunoteSize(nb, pageBytes);
     const now = () => Date.parse(T0);
+    const near = (estimate: number, real: number) => Math.abs(estimate - real) / real < 0.15;
+
+    // No cover on disk yet: none is counted.
+    const est = estimateQunoteSize(nb, pageBytes, 0);
     const withRec = await packNotebook(fs, paths.dir, '/cache/a.qunote', { includeRecordings: true, appVersion: 'x', now });
     const without = await packNotebook(fs, paths.dir, '/cache/b.qunote', { includeRecordings: false, appVersion: 'x', now });
-    const near = (estimate: number, real: number) => Math.abs(estimate - real) / real < 0.15;
-    // No cover on disk: the estimate counts one, so allow its size on top.
-    assert.ok(near(est.withRecordings - 48 * 1024, withRec.bytes), `${est.withRecordings} vs ${withRec.bytes}`);
-    assert.ok(near(est.withoutRecordings - 48 * 1024, without.bytes), `${est.withoutRecordings} vs ${without.bytes}`);
+    assert.ok(near(est.withRecordings, withRec.bytes), `${est.withRecordings} vs ${withRec.bytes}`);
+    assert.ok(near(est.withoutRecordings, without.bytes), `${est.withoutRecordings} vs ${without.bytes}`);
+
+    // With a cover, its real size is counted.
+    const cover = new Uint8Array(21_000).map((_, i) => (i * 13) & 0xff);
+    await fs.mkdirp(paths.thumbsDir);
+    await fs.appendBytes(paths.cover, cover);
+    const estCover = estimateQunoteSize(nb, pageBytes, cover.length);
+    const withCover = await packNotebook(fs, paths.dir, '/cache/c.qunote', { includeRecordings: false, appVersion: 'x', now });
+    assert.ok(near(estCover.withoutRecordings, withCover.bytes), `${estCover.withoutRecordings} vs ${withCover.bytes}`);
+    assert.ok(withCover.bytes - without.bytes >= cover.length);
+  });
+
+  test('a known cover replaces the typical one', () => {
+    const typical = estimateQunoteSize(notebook(), 30_000).withoutRecordings;
+    const none = estimateQunoteSize(notebook(), 30_000, 0).withoutRecordings;
+    const small = estimateQunoteSize(notebook(), 30_000, 20_000).withoutRecordings;
+    assert.ok(typical - none > 48 * 1024, `${typical} vs ${none}`);
+    assert.ok(small > none + 20_000 && small < typical, `${small}`);
   });
 });

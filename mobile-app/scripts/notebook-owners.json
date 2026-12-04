@@ -800,10 +800,13 @@
       "src/notebook/tools/text/TextEditorOverlay.tsx",
       "src/notebook/tools/text/TextFormatBar.tsx",
       "src/notebook/core/text/anchor.ts",
-      "tests/notebook/text/anchor.test.ts"
+      "tests/notebook/text/anchor.test.ts",
+      "src/notebook/core/text/keyboard.ts",
+      "tests/notebook/text/keyboard.test.ts"
     ],
     "tests": [
-      "tests/notebook/text/anchor.test.ts"
+      "tests/notebook/text/anchor.test.ts",
+      "tests/notebook/text/keyboard.test.ts"
     ]
   },
   "P29": {

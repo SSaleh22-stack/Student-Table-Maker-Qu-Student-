@@ -18,6 +18,7 @@ import { getLang, tr } from '@/lib/i18n';
 import { alignStart, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import type { CourseFolder, Id } from '@/notebook/core/model';
+import { isolate } from '@/notebook/core/text/bidi';
 import { countLabel } from '@/notebook/core/text/labels';
 import { nbRadius } from '@/notebook/theme';
 
@@ -82,7 +83,7 @@ export function FolderCard({ target, onOpen, onActions }: FolderCardProps) {
         <Icon name={course ? 'notebookPen' : 'folder'} size={22} color={course ? colors.accent : colors.faint} />
       </View>
       <AppText size={16} weight="bold" numberOfLines={2}>
-        {target.name}
+        {isolate(target.name)}
       </AppText>
       <AppText size={13} color={colors.faint} numberOfLines={1}>
         {count}

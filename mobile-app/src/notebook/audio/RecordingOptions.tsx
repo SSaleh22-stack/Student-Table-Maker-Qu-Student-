@@ -15,6 +15,7 @@ import { Icon } from '@/components/Icon';
 import { tr } from '@/lib/i18n';
 import { row } from '@/lib/rtl';
 import type { Id } from '@/notebook/core/model';
+import { isolate } from '@/notebook/core/text/bidi';
 import type { NotebookSession } from '@/notebook/core/session/types';
 import { useSessionSnapshot } from '@/notebook/store/hooks';
 import { nbColors } from '@/notebook/theme';
@@ -149,7 +150,7 @@ export function RecordingOptions({ session, target, onClose }: RecordingOptionsP
         title={tr('حذف التسجيل؟', 'Delete recording?')}
         message={
           deleteRec
-            ? tr(`يُحذف صوت «${deleteRec.title}»، وتبقى كتابتك كما هي.`, `The audio of “${deleteRec.title}” is deleted. Your writing stays as it is.`)
+            ? tr(`يُحذف صوت «${isolate(deleteRec.title)}»، وتبقى كتابتك كما هي.`, `The audio of “${isolate(deleteRec.title)}” is deleted. Your writing stays as it is.`)
             : undefined
         }
         confirmLabel={tr('حذف', 'Delete')}
