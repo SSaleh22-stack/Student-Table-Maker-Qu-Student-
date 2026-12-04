@@ -12,6 +12,7 @@ import { tr, useLang } from '@/lib/i18n';
 import { inputDir, row } from '@/lib/rtl';
 import { colors, fonts } from '@/lib/theme';
 import type { Id, IndexEntry } from '@/notebook/core/model';
+import { isolate } from '@/notebook/core/text/bidi';
 import { countLabel, relativeTime } from '@/notebook/core/text/labels';
 import { useNotebooks } from '@/notebook/store/hooks';
 import { ListRow } from '@/notebook/ui/ListRow';
@@ -65,7 +66,7 @@ function Body({ selectedId, onPick }: Pick<NotebookPickerSheetProps, 'selectedId
         }
         renderItem={({ item }) => (
           <ListRow
-            title={item.title}
+            title={isolate(item.title)}
             subtitle={`${countLabel(item.pageCount, 'page', lang)} · ${relativeTime(item.updatedAt, now, lang)}`}
             icon={item.hasPdf ? 'fileText' : 'notebookPen'}
             trailing={item.id === selectedId ? <Icon name="check" size={20} color={colors.accent} /> : undefined}

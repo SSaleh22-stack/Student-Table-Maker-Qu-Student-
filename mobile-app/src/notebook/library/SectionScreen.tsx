@@ -25,6 +25,7 @@ import { tr, useLang } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
 import { folderInfos } from '@/notebook/core/library/derive';
 import { decodeLoc, encodeLoc, type CourseFolder, type IndexEntry, type IndexFile, type LocationKey } from '@/notebook/core/model';
+import { isolate } from '@/notebook/core/text/bidi';
 import { countLabel } from '@/notebook/core/text/labels';
 import { goBackOr, openLibrary, openNotebook, openSection } from '@/notebook/nav';
 import { useNotebooks } from '@/notebook/store/hooks';
@@ -112,7 +113,7 @@ export default function SectionScreen() {
   } else if (place?.kind === 'folder') {
     const f = store.folders.find((x) => x.id === place.id);
     if (f) {
-      title = f.name;
+      title = isolate(f.name);
       subtitle = countLabel(entries.length, 'notebook', lang);
       target = { kind: 'folder', id: f.id, name: f.name, count: entries.length };
     } else {
@@ -134,7 +135,7 @@ export default function SectionScreen() {
     setNewFolderOpen(false);
     try {
       const f = store.createFolder(name);
-      showToast({ text: tr(`أُنشئ المجلد «${f.name}»`, `Folder “${f.name}” created`), tone: 'ok' });
+      showToast({ text: tr(`أُنشئ المجلد «${isolate(f.name)}»`, `Folder “${isolate(f.name)}” created`), tone: 'ok' });
     } catch (e) {
       showToast({ text: libraryErrorText(e), tone: 'warn' });
     }

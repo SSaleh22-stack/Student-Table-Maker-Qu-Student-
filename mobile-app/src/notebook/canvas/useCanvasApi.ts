@@ -165,6 +165,34 @@ export function applyLayout(c: CanvasCore, next: number[], ids: string[], viewW:
 
 // ===== overlay context
 
+/**
+ * Scrolls by dy (animated), inside the bounds widened by extraBottom px at the bottom (a keyboard
+ * over the canvas): the text editor reveals a box the keyboard would cover, also near the end of the
+ * last page. With dy 0 and extraBottom 0 it settles a view scrolled past the end back into bounds.
+ */
+function scrollByWorklet(c: CanvasCore, dy: number, extraBottom: number): void {
+  'worklet';
+  const ins = insetsOf(c);
+  const vp = viewportOf(c);
+  const t = clampViewport(
+    { scale: vp.scale, tx: vp.tx, ty: vp.ty + dy },
+    c.layout.get(),
+    viewOf(c),
+    { ...ins, bottom: ins.bottom + Math.max(0, extraBottom) },
+  );
+  if (Math.abs(t.ty - vp.ty) < 0.5 && Math.abs(t.tx - vp.tx) < 0.5 && t.scale === vp.scale) return;
+  stopMotion(c);
+  c.moving.set(true);
+  c.scale.set(t.scale);
+  c.tx.set(withTiming(t.tx, { duration: NAV_ANIM_MS }));
+  c.ty.set(
+    withTiming(t.ty, { duration: NAV_ANIM_MS }, (done) => {
+      'worklet';
+      if (done) c.moving.set(false);
+    }),
+  );
+}
+
 export function useOverlayValue(c: CanvasCore): OverlayContextValue {
   return useMemo(() => {
     const pageOrigin = (pageId: Id): PageOrigin | null => {
@@ -186,7 +214,10 @@ export function useOverlayValue(c: CanvasCore): OverlayContextValue {
       const id = c.pageIds.get()[hit.index];
       return id === undefined ? null : { pageId: id, x: hit.x, y: hit.y, pressure: 0.5, pointer: 'touch' };
     };
-    return { scale: c.scale, tx: c.tx, ty: c.ty, pageOrigin, toScreen, toPage, overlayBusy, claimOverlay, releaseOverlay };
+    const scrollBy = (dy: number, extraBottom: number): void => {
+      scheduleOnUI(scrollByWorklet, c, dy, extraBottom);
+    };
+    return { scale: c.scale, tx: c.tx, ty: c.ty, pageOrigin, toScreen, toPage, overlayBusy, claimOverlay, releaseOverlay, scrollBy };
   }, [c]);
 }
 

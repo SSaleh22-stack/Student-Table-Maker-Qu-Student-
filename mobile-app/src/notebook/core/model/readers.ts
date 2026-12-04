@@ -664,6 +664,7 @@ export function readSettings(raw: unknown, isTablet: boolean): NotebookSettings 
   if (isRecord(raw.defaultPaper)) p.defaultPaper = readPaper(raw.defaultPaper, defaults.defaultPaper);
   p.toolbarPos = oneOf(TOOLBAR_POSITIONS, raw.toolbarPos);
   p.shapeSnap = optBool(raw.shapeSnap);
+  if (raw.lassoMode === 'box' || raw.lassoMode === 'free') p.lassoMode = raw.lassoMode;
   p.snapHintsShown = nonNegInt(raw.snapHintsShown);
   p.rulerHintShown = optBool(raw.rulerHintShown);
   p.pagesPinned = optBool(raw.pagesPinned);

@@ -46,6 +46,11 @@ export interface Task {
   done: boolean;
   /** ISO */
   completedAt?: string;
+  /**
+   * A repeating task: the date ('YYYY-MM-DD') of the occurrence last ticked off. The task has moved
+   * on to its next date by then, so this is the only record of which day was finished.
+   */
+  completedFor?: string;
   /** ISO */
   createdAt: string;
   /** Added by the app from Blackboard (its calendar or its emails), not typed in by the student. */
@@ -417,11 +422,20 @@ const completedOn = (task: Task, key: string): boolean =>
   !!task.completedAt && dateKey(new Date(task.completedAt)) === key;
 
 /**
- * A repeating task ticked off today. It moved on to its next date and stays open, so only its
- * completedAt tells that today's occurrence was finished.
+ * A repeating task whose occurrence for today was ticked off today. It moved on to its next date and
+ * stays open, so only completedAt and completedFor tell that today's occurrence was finished. An
+ * occurrence ticked off early (next week's, today) is not one of today's tasks. Tasks saved before
+ * completedFor existed count as before: ticked off today.
  */
-export const repeatDoneToday = (task: Task, now: Date = new Date()): boolean =>
-  !task.done && task.repeat !== 'none' && completedOn(task, todayKey(now));
+export const repeatDoneToday = (task: Task, now: Date = new Date()): boolean => {
+  const today = todayKey(now);
+  return (
+    !task.done &&
+    task.repeat !== 'none' &&
+    completedOn(task, today) &&
+    (task.completedFor === undefined || task.completedFor === today)
+  );
+};
 
 /** Groups tasks into the sections shown for a filter; empty sections are left out. */
 export const groupTasks = (tasks: Task[], filter: TaskFilter, now: Date = new Date()): TaskSection[] => {

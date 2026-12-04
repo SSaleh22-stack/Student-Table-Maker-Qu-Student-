@@ -7,7 +7,8 @@
  *   editing; a tap on empty space starts a new box there: TEXT_DEFAULT_WIDTH (240 pt) wide, size 18,
  *   the pen color as it shows on this page, not bold, with the recording mark (ctx.recMark()). A new
  *   box grows from the tap toward the end of the reading direction: in Arabic its right edge is at the
- *   tap, in English its left edge. Its first line is centred on the tap.
+ *   tap, in English its left edge. Its first line is centred on the tap. Once the first letter is
+ *   typed, the box moves to that text's own side of the tap (core/text/anchor.ts), until it is moved.
  * - overlay: <TextEditorOverlay/> (TextInput over the page plus the TextFormatBar). Render it with the
  *   other canvas overlays.
  * - onActivate starts loading the Skia text fonts; onDeactivate writes the box being edited.
@@ -24,6 +25,7 @@ import { createElement, useEffect, useMemo } from 'react';
 import { getLang } from '@/lib/i18n';
 import type { PagePoint, ToolContext, ToolPlugin, UseTextTool } from '@/notebook/contracts/tools';
 import { pointInBox } from '@/notebook/core/ink/bounds';
+import { anchoredBoxX } from '@/notebook/core/text/anchor';
 import { newId, type Hex, type Page, type PaperColor, type RecMark, type TextItem } from '@/notebook/core/model';
 import type { NotebookSession } from '@/notebook/core/session/types';
 import { effectivePenColor } from '@/notebook/core/toolbar/colors';
@@ -79,12 +81,9 @@ function paperOf(page: Page | undefined): PaperColor {
 export function newTextItem(page: Page | undefined, x: number, y: number, color: Hex, rec: RecMark | undefined, rtl: boolean): TextItem {
   const w = TEXT_DEFAULT_WIDTH;
   const lineH = TEXT_DEFAULT_SIZE * TEXT_LINE_FACTOR;
-  let bx = rtl ? x - w : x;
+  const bx = anchoredBoxX(x, w, rtl, page?.size.w);
   let by = y - lineH / 2;
-  if (page) {
-    bx = Math.min(Math.max(0, bx), Math.max(0, page.size.w - w));
-    by = Math.min(Math.max(0, by), Math.max(0, page.size.h - lineH));
-  }
+  if (page) by = Math.min(Math.max(0, by), Math.max(0, page.size.h - lineH));
   const item: TextItem = {
     id: newId(),
     kind: 'text',
@@ -115,7 +114,9 @@ function makeHandler(session: NotebookSession, recMark: () => RecMark | undefine
         return;
       }
       const color = effectivePenColor(getToolState().state.pen.color, paperOf(page));
-      openTextEditor(session, p.pageId, newTextItem(page, p.x, p.y, color, recMark(), getLang() === 'ar'), true);
+      const rtl = getLang() === 'ar';
+      // The anchor lets the box move to the side of the language typed first (core/text/anchor.ts).
+      openTextEditor(session, p.pageId, newTextItem(page, p.x, p.y, color, recMark(), rtl), true, { x: p.x, rtl });
     },
   };
 }

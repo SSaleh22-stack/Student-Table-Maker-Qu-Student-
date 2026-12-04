@@ -27,6 +27,7 @@ import { tr, useLang } from '@/lib/i18n';
 import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import type { IncomingFile } from '@/notebook/core/contracts/importing';
+import { isolate } from '@/notebook/core/text/bidi';
 import { toPdfError } from '@/notebook/core/contracts/pdf';
 import { joinPath } from '@/notebook/core/fs/adapter';
 import { safeExt } from '@/notebook/core/fs/layout';
@@ -112,19 +113,19 @@ function FileCard({ subject, lang }: { subject: Subject | null; lang: 'ar' | 'en
   let name = '';
   const parts: string[] = [];
   if (subject?.kind === 'pdf') {
-    name = subject.file.name;
+    name = isolate(subject.file.name);
     if (subject.pages) parts.push(countLabel(subject.pages, 'page', lang));
     parts.push(bytesLabel(subject.file.size, lang));
   } else if (subject?.kind === 'qunote') {
     icon = 'notebookPen';
     tint = { fg: colors.accent, bg: colors.accentTint };
-    name = subject.title || subject.file.name;
+    name = isolate(subject.title || subject.file.name);
     parts.push(countLabel(subject.pages, 'page', lang));
     parts.push(bytesLabel(subject.bytes, lang));
   } else if (subject?.kind === 'images') {
     icon = 'image';
     tint = { fg: colors.accent, bg: colors.accentTint };
-    name = subject.files.length === 1 ? subject.files[0].name : tr('صور', 'Photos');
+    name = subject.files.length === 1 ? isolate(subject.files[0].name) : tr('صور', 'Photos');
     parts.push(countLabel(subject.files.length, 'page', lang));
     parts.push(bytesLabel(subject.files.reduce((n, f) => n + f.size, 0), lang));
   } else {
@@ -474,7 +475,7 @@ export function ReceiveScreen() {
           />
           <RadioRow
             label={tr('إضافة إلى مذكرة موجودة', 'Add to an existing notebook')}
-            subtitle={mode === 'existing' && target ? target.title : tr('تُضاف الصفحات في نهاية المذكرة', 'The pages are added at the end of the notebook')}
+            subtitle={mode === 'existing' && target ? isolate(target.title) : tr('تُضاف الصفحات في نهاية المذكرة', 'The pages are added at the end of the notebook')}
             selected={mode === 'existing'}
             disabled={busy || !canAddToExisting}
             onPress={() => {

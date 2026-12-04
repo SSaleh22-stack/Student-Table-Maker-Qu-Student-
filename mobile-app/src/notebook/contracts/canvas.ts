@@ -105,6 +105,13 @@ export interface OverlayContextValue {
   claimOverlay(): void;
   /** Worklet: overlayBusy - 1 (never below 0). Call in onFinalize, so a cancelled gesture releases too. */
   releaseOverlay(): void;
+  /**
+   * JS: scrolls the view by dy screen px (animated; negative moves the pages up), with extraBottom px
+   * of room past the end of the last page, for a keyboard over the canvas (the text editor keeps the
+   * box being typed in above it). scrollBy(0, 0) settles the view back into its normal bounds.
+   * Missing outside a canvas.
+   */
+  scrollBy?(dy: number, extraBottom: number): void;
 }
 
 // ===== selection (canvas/selection.ts)

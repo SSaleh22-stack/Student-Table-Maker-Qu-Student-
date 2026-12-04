@@ -300,6 +300,8 @@ export interface PenPreset {
 }
 
 export type PencilAction = 'eraser' | 'lastTool' | 'off';
+/** How the select tool picks items: drag a rectangle ('box', the default) or draw a loop ('free'). */
+export type LassoMode = 'box' | 'free';
 export type ToolbarPos = 'top' | 'bottom' | 'left' | 'right';
 
 export interface NotebookSettings {
@@ -313,6 +315,8 @@ export interface NotebookSettings {
   defaultPaper: PaperSpec;
   toolbarPos: ToolbarPos;
   shapeSnap: boolean;
+  /** The select tool's kind, kept between notebooks and launches. Saves from before it read as 'box'. */
+  lassoMode: LassoMode;
   snapHintsShown: number;
   rulerHintShown: boolean;
   /** The pages strip stays docked beside the page while writing (pinned from the pages sidebar). */

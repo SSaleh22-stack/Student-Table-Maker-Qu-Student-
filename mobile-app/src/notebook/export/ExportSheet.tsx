@@ -39,6 +39,7 @@ import {
   type RangeEnd,
 } from '@/notebook/core/export/pageRange';
 import type { NotebookSession } from '@/notebook/core/session/types';
+import { isolate } from '@/notebook/core/text/bidi';
 import { bytesLabel, countLabel } from '@/notebook/core/text/labels';
 import { estimateQunoteForSession, exportQunote, isQunoteError } from '@/notebook/qunote';
 import { useSessionSnapshot } from '@/notebook/store/hooks';
@@ -404,7 +405,7 @@ export function ExportSheet({ visible, session, currentIndex, onClose, initialKi
     <NbModal
       visible={visible}
       title={tr('مشاركة وتصدير', 'Share and export')}
-      subtitle={nb?.title || undefined}
+      subtitle={nb?.title ? isolate(nb.title) : undefined}
       onClose={onClose}
       dismissable={!busy}
       footer={footer}>

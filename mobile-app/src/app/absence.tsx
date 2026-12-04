@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
@@ -48,6 +48,20 @@ const byRisk = (a: { result: AbsenceResult | null }, b: { result: AbsenceResult 
     ORDER[a.result.warningLevel] - ORDER[b.result.warningLevel] || b.result.absencePercent - a.result.absencePercent
   );
 };
+
+/** Asks before deleting a course added by hand: its recorded absences go with it. */
+function confirmRemove(name: string, remove: () => void) {
+  const title = tr(`حذف «${name}»؟`, `Delete “${name}”?`);
+  const message = tr('سيُحذف المقرر وساعات الغياب المسجلة له.', 'The course and the absence hours recorded for it will be removed.');
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && window.confirm(`${title}\n${message}`)) remove();
+    return;
+  }
+  Alert.alert(title, message, [
+    { text: tr('إلغاء', 'Cancel'), style: 'cancel' },
+    { text: tr('حذف', 'Delete'), style: 'destructive', onPress: remove },
+  ]);
+}
 
 /** A course on this screen: from the timetable, or added here by hand. */
 interface Entry {
@@ -203,7 +217,7 @@ export default function AbsenceScreen() {
               studyWeeks={absence.studyWeeks}
               onAbsent={(n) => setAbsent(entry.key, n)}
               onPerWeek={(n) => setWeeklyOverride(entry.key, n)}
-              onRemove={entry.manual ? () => removeManualAbsence(entry.key) : undefined}
+              onRemove={entry.manual ? () => confirmRemove(entry.name, () => removeManualAbsence(entry.key)) : undefined}
             />
           ))}
       </ScrollView>

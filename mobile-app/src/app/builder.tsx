@@ -28,9 +28,11 @@ import {
   type CourseGroup,
 } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
+import { useColumnPadding } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { alignStart, inputDir, padStart, row } from '@/lib/rtl';
 import { formatTime } from '@/lib/tasks';
+import { searchMatcher } from '@/lib/search';
 import { colors, fonts, shadow } from '@/lib/theme';
 import { useAppData } from '@/store/AppData';
 
@@ -44,6 +46,7 @@ const MAX_W = 760;
 const clock = (hour: number) => time12(fromMinutes(hour * 60));
 
 export default function BuilderScreen() {
+  const column = useColumnPadding(MAX_W, 16);
   const { ready, groups, courses, chosen } = useAppData();
   const { settings, loaded, update, updatePrefs } = useBuilderSettings();
   const [filter, setFilter] = useState<'all' | 'picked'>('all');
@@ -77,12 +80,8 @@ export default function BuilderScreen() {
   const mustSet = new Set(settings.must);
   const { prefs } = settings;
 
-  const q = query.trim().toLowerCase();
-  const visible = groups.filter(
-    (g) =>
-      (filter === 'all' || pickedSet.has(g.code)) &&
-      (!q || g.code.toLowerCase().includes(q) || g.name.toLowerCase().includes(q)),
-  );
+  const matches = searchMatcher(query);
+  const visible = groups.filter((g) => (filter === 'all' || pickedSet.has(g.code)) && matches(g.code, g.name));
 
   const toggleCourse = (group: CourseGroup) => {
     const ids = new Set(group.sections.map((s) => s.id));
@@ -149,7 +148,7 @@ export default function BuilderScreen() {
   if (groups.length === 0) {
     return (
       <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-        <ScrollView contentContainerStyle={[styles.content, styles.column]}>
+        <ScrollView contentContainerStyle={[styles.content, column]}>
           {header}
           <Card style={{ gap: 10, alignItems: 'center', paddingVertical: 24 }}>
             <Icon name="download" size={28} color={colors.accent} />
@@ -171,7 +170,7 @@ export default function BuilderScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={[styles.content, styles.column]} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.content, column]} keyboardShouldPersistTaps="handled">
         {header}
 
         <Card style={{ gap: 10 }}>
@@ -211,7 +210,7 @@ export default function BuilderScreen() {
             ))}
             {visible.length === 0 ? (
               <AppText size={13} color={colors.muted} align="center" style={{ padding: 16 }}>
-                {filter === 'picked' && !q
+                {filter === 'picked' && !query.trim()
                   ? tr('لم تختر مقررات بعد.', 'You haven’t picked any course yet.')
                   : tr('لا توجد نتائج.', 'No results.')}
               </AppText>

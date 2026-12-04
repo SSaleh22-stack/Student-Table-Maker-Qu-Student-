@@ -27,8 +27,8 @@ export type UseThumbnailWorker = () => void;
 
 export type QunoteExportOptions = { includeRecordings: boolean; onProgress?: (done: number, total: number) => void };
 export type ExportQunote = (s: NotebookSession, o: QunoteExportOptions) => Promise<{ uri: string; bytes: number }>;
-/** pageBytes: total bytes of the page files. */
-export type EstimateQunoteSize = (nb: Notebook, pageBytes: number) => { withRecordings: number; withoutRecordings: number };
+/** pageBytes: total bytes of the page files; coverBytes: size of thumbs/cover.png (0: none, omitted: a typical cover). */
+export type EstimateQunoteSize = (nb: Notebook, pageBytes: number, coverBytes?: number) => { withRecordings: number; withoutRecordings: number };
 /** 'copy' gives the notebook a new id; 'restore' keeps the file's id (replacing a notebook with that id). */
 export type ImportQunote = (uri: string, o: { location: LocationKey; mode: 'copy' | 'restore' }) => Promise<Id>;
 

@@ -173,7 +173,7 @@ export const importQunote: ImportQunote = async (uri, o) => {
 /** NB-74: the share sheet's sizes with and without recordings. */
 export async function estimateQunoteForSession(s: NotebookSession): Promise<{ withRecordings: number; withoutRecordings: number }> {
   if (!notebookSupported) throw unsupported();
-  const pagesDir = nbLayout(nbRoot()).notebook(s.id).pagesDir;
+  const { pagesDir, cover } = nbLayout(nbRoot()).notebook(s.id);
   // Only the live page files count (not .bak/.tmp copies or tombstoned pages).
   const live = new Set(s.notebook.pageIds.map((pid) => `${pid}.json`));
   let pageBytes = 0;
@@ -182,7 +182,14 @@ export async function estimateQunoteForSession(s: NotebookSession): Promise<{ wi
   } catch {
     pageBytes = 0;
   }
-  return estimateQunoteSize(s.notebook, pageBytes);
+  // The cover goes in as it is on disk; a 48 KB guess made a small notebook look ~10% bigger.
+  let coverBytes: number | undefined;
+  try {
+    coverBytes = (await nbFs.exists(cover)) ? await nbFs.size(cover) : 0;
+  } catch {
+    coverBytes = undefined;
+  }
+  return estimateQunoteSize(s.notebook, pageBytes, coverBytes);
 }
 
 /** True when the error means the file itself is the problem (not storage or the platform). */

@@ -45,6 +45,7 @@ import { fromEnd, row } from '@/lib/rtl';
 import { colors, shadow } from '@/lib/theme';
 import { TOUR_TARGETS } from '@/notebook/contracts/tours';
 import { encodeLoc, type IndexEntry } from '@/notebook/core/model';
+import { isolate } from '@/notebook/core/text/bidi';
 import { countLabel, relativeTime } from '@/notebook/core/text/labels';
 import { goBackOr, openDeleted, openImport, openNotebook, openNotebookSettings, openSection } from '@/notebook/nav';
 import { useNotebooks } from '@/notebook/store/hooks';
@@ -212,7 +213,7 @@ export default function LibraryScreen() {
     setNewFolderOpen(false);
     try {
       const f = store.createFolder(name);
-      showToast({ text: tr(`أُنشئ المجلد «${f.name}»`, `Folder “${f.name}” created`), tone: 'ok' });
+      showToast({ text: tr(`أُنشئ المجلد «${isolate(f.name)}»`, `Folder “${isolate(f.name)}” created`), tone: 'ok' });
     } catch (e) {
       showToast({ text: libraryErrorText(e), tone: 'warn' });
     }

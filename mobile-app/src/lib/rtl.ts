@@ -99,3 +99,13 @@ export const inputDir = (): { textAlign: 'left' | 'right'; writingDirection: 'rt
   textAlign: isRTL ? 'right' : 'left',
   writingDirection: isRTL ? 'rtl' : 'ltr',
 });
+
+/**
+ * For a field that holds only a number (GPA, hours): on the same side as inputDir(), but always
+ * written left to right. In an rtl field a number is an ltr run whose logical start is at the
+ * right edge, so iOS put the caret in front of it on a tap and typing landed before the digits.
+ */
+export const numberInputDir = (): { textAlign: 'left' | 'right'; writingDirection: 'ltr' } => ({
+  textAlign: isRTL ? 'right' : 'left',
+  writingDirection: 'ltr',
+});

@@ -8,9 +8,9 @@
  * - Module singleton, initialized from the notebook settings the first time it is read.
  * - It persists ONLY its own fields, through the settings store's deep merge, debounced 500 ms:
  *   { pen: { color, widthIndex } }, { highlighter: { color, widthIndex, straight } },
- *   { eraser: { mode, highlighterOnly, size } } and { shapeSnap }. Several changes inside the window are
- *   merged into one write. flushToolState() writes a pending change right away (the editor calls it
- *   when it unmounts).
+ *   { eraser: { mode, highlighterOnly, size } }, { shapeSnap } and { lassoMode } (box or freeform
+ *   select, 'box' until the student changes it). Several changes inside the window are merged into one
+ *   write. flushToolState() writes a pending change right away (the editor calls it when it unmounts).
  * - The current tool, the last tool, the ruler and the shape kind are NOT persisted: every editor visit
  *   starts with the pen.
  * - `pressure` mirrors settings.pressure (the pen options switch writes the setting directly).
@@ -27,7 +27,7 @@ import { settingsStore } from '@/notebook/store/settingsStore';
 /** Debounce of the settings write. */
 export const TOOL_PERSIST_MS = 500;
 
-type Persisted = 'pen' | 'highlighter' | 'eraser' | 'shapeSnap';
+type Persisted = 'pen' | 'highlighter' | 'eraser' | 'shapeSnap' | 'lassoMode';
 
 function nearestIndex(widths: readonly number[], w: number): number {
   let best = 0;
@@ -57,6 +57,7 @@ function fromSettings(s: NotebookSettings, base?: ToolState): ToolState {
     eraser: { mode: s.eraser.mode, highlighterOnly: s.eraser.highlighterOnly, size: s.eraser.size },
     shapeKind: base?.shapeKind ?? 'rect',
     shapeSnap: s.shapeSnap,
+    lassoMode: s.lassoMode,
     pressure: s.pressure,
   };
 }
@@ -97,6 +98,7 @@ function onSettings(): void {
     highlighter: dirty.has('highlighter') || hlSame ? state.highlighter : fresh.highlighter,
     eraser: dirty.has('eraser') ? state.eraser : fresh.eraser,
     shapeSnap: dirty.has('shapeSnap') ? state.shapeSnap : fresh.shapeSnap,
+    lassoMode: dirty.has('lassoMode') ? state.lassoMode : fresh.lassoMode,
     pressure: fresh.pressure,
   };
   if (
@@ -106,6 +108,7 @@ function onSettings(): void {
     next.highlighter === state.highlighter &&
     next.eraser === state.eraser &&
     next.shapeSnap === state.shapeSnap &&
+    next.lassoMode === state.lassoMode &&
     next.pressure === state.pressure
   ) {
     return;
@@ -149,6 +152,7 @@ function patchFor(s: ToolState, fields: Iterable<Persisted>): DeepPartial<Notebo
         straight: s.highlighter.straight,
       };
     else if (f === 'eraser') p.eraser = { mode: s.eraser.mode, highlighterOnly: s.eraser.highlighterOnly, size: s.eraser.size };
+    else if (f === 'lassoMode') p.lassoMode = s.lassoMode;
     else p.shapeSnap = s.shapeSnap;
   }
   return p;
@@ -234,6 +238,11 @@ const actions: ToolActions = {
     const s = current();
     if (s.shapeSnap === on) return;
     commit({ ...s, shapeSnap: on }, 'shapeSnap');
+  },
+  setLassoMode(m) {
+    const s = current();
+    if (s.lassoMode === m || (m !== 'box' && m !== 'free')) return;
+    commit({ ...s, lassoMode: m }, 'lassoMode');
   },
 };
 

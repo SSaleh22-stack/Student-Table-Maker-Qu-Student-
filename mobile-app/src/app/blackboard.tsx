@@ -30,7 +30,7 @@ import {
   type SyncError,
 } from '@/lib/blackboard/state';
 import { tr } from '@/lib/i18n';
-import { useIsTablet } from '@/lib/layout';
+import { useColumnPadding, useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { ensureReminderPermission } from '@/lib/reminders';
 import { inputDir, row } from '@/lib/rtl';
@@ -94,6 +94,7 @@ const statusLine = (s?: SourceStatus): string | null => {
 
 export default function BlackboardScreen() {
   const tablet = useIsTablet();
+  const column = useColumnPadding(720, 32);
   const { status, running } = useBlackboardLive();
   const [link, setLink] = useState<string | null>(null);
   const [account, setAccount] = useState<string | null>(null);
@@ -210,7 +211,7 @@ export default function BlackboardScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet]} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet, tablet && column]} keyboardShouldPersistTaps="handled">
           <ScreenHeader title="Blackboard" leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />} />
 
           <AppText size={14} color={colors.muted}>
@@ -447,7 +448,7 @@ function Note({ icon, children }: { icon: IconName; children: ReactNode }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 12, paddingBottom: 32 },
-  contentTablet: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 32, paddingTop: 24, gap: 16 },
+  contentTablet: { paddingTop: 24, gap: 16 },
   sourceIcon: {
     width: 40,
     height: 40,

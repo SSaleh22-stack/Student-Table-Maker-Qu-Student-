@@ -24,6 +24,7 @@ import {
 import { builderRequest } from '@/lib/builder/settings';
 import { activityLabel, dayName, formatSchedule, fromMinutes, getCourseTheme, hoursLabel, listSep, time12 } from '@/lib/courses';
 import { isEnglish, tr } from '@/lib/i18n';
+import { useColumnPadding } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { row } from '@/lib/rtl';
 import { colors, shadow } from '@/lib/theme';
@@ -62,6 +63,7 @@ const timetablesLabel = (n: number) => {
 };
 
 export default function BuilderResultsScreen() {
+  const column = useColumnPadding(MAX_W, 16);
   const { chosen, groups, replaceTimetable } = useAppData();
   const [request] = useState(builderRequest);
   const [result, setResult] = useState<BuildResult | null>(null);
@@ -122,7 +124,7 @@ export default function BuilderResultsScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={[styles.content, styles.column]}>
+      <ScrollView contentContainerStyle={[styles.content, column]}>
         <ScreenHeader
           title={tr('الجداول المقترحة', 'Suggested timetables')}
           subtitle={

@@ -218,17 +218,39 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
     [frameScreen, frameInsets, readOnly, settings.toolbarPos, compact, dockSpec, headerRoom],
   );
 
+  /** Distance from the box bottom to the bottom of the footer band (the pills sit in it). */
+  const footerBase = phoneDock ? panelH : insets.bottom;
+  const footerBottom = footerBase + (FRAME.footer - FOOTER_PILL_H) / 2;
+  /** Banners and the player bar sit above the footer band, or above a bottom toolbar. */
+  const overBottom =
+    (frames.pos === 'bottom' && !readOnly ? H - frames.toolbar.y : footerBase + FRAME.footer) + OVER_GAP;
+
   // Read-only banner (measured, so the page starts under it).
   const [bannerH, setBannerH] = useState(0);
+  const playback = usePlaybackFlow(session);
+  /** The player bar's height: a 'continue recording' banner sits above an open bar, not under it. */
+  const [playerH, setPlayerH] = useState(0);
+  // Room the open player bar takes over the page, with its tip: the tallest it has been, so the page
+  // does not jump back down when the tip goes after the first play-from.
+  const [playerRoom, setPlayerRoom] = useState(0);
+  const onPlayerLayout = useCallback((e: LayoutChangeEvent) => {
+    const h = Math.round(e.nativeEvent.layout.height);
+    setPlayerH(h);
+    setPlayerRoom((r) => Math.max(r, h));
+  }, []);
   const contentInsets = useMemo(() => {
     const c = frames.canvasInsets;
+    const base = c.bottom + panelH;
+    // While the player is open, the end of the last page can scroll up above the bar and its tip,
+    // so the writing there can still be tapped to play from it.
+    const player = playback.barOpen && playerRoom > 0 ? overBottom + playerRoom + OVER_GAP : 0;
     return {
       top: c.top + (readOnly && bannerH > 0 ? bannerH + OVER_GAP : 0),
-      bottom: c.bottom + panelH,
+      bottom: Math.max(base, player),
       left: c.left,
       right: c.right + railW,
     };
-  }, [frames.canvasInsets, readOnly, bannerH, panelH, railW]);
+  }, [frames.canvasInsets, readOnly, bannerH, panelH, railW, overBottom, playback.barOpen, playerRoom]);
 
   const dockLeft = !!frames.dock && frames.dock.x === 0;
   const dockRight = !!frames.dock && frames.dock.x > 0;
@@ -245,14 +267,6 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
     ? { bottom: insets.bottom, left: insets.left, right: insets.right }
     : { top: insets.top, bottom: insets.bottom, left: dockLeft ? insets.left : 0, right: dockRight ? insets.right : 0 };
 
-  /** Distance from the box bottom to the bottom of the footer band (the pills sit in it). */
-  const footerBase = phoneDock ? panelH : insets.bottom;
-  const footerBottom = footerBase + (FRAME.footer - FOOTER_PILL_H) / 2;
-  /** Banners and the player bar sit above the footer band, or above a bottom toolbar. */
-  const overBottom =
-    (frames.pos === 'bottom' && !readOnly ? H - frames.toolbar.y : footerBase + FRAME.footer) + OVER_GAP;
-  /** The player bar's height: a 'continue recording' banner sits above an open bar, not under it. */
-  const [playerH, setPlayerH] = useState(0);
   const overSides = physicalSides(frames.canvasInsets.left + (compact ? 12 : 32), frames.canvasInsets.right + railW + (compact ? 12 : 32));
 
   // ----- page and zoom
@@ -282,7 +296,6 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
 
   // ----- tools
   const editorTools = useToolPlugins(session, getCanvas, settings.hand, { rulerHintTop: contentInsets.top + 12 });
-  const playback = usePlaybackFlow(session);
   const canvasInput: CanvasInput = useMemo(
     () => ({
       input: settings.input,
@@ -434,7 +447,7 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
         <View
           style={[styles.abs, styles.playerRow, { bottom: overBottom }, overSides]}
           pointerEvents="box-none"
-          onLayout={(e) => setPlayerH(Math.round(e.nativeEvent.layout.height))}>
+          onLayout={onPlayerLayout}>
           <PlayerBar
             onPointer={playback.onPointer}
             pointerActive={playback.pointerActive}

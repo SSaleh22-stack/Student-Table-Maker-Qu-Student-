@@ -18,6 +18,7 @@ import {
 } from '@/lib/courses';
 import { inputDir, padEnd, padStart, pushToEnd, row, scrollStartsAtReadingSide } from '@/lib/rtl';
 import { findClash, findExamClash } from '@/lib/schedule';
+import { searchMatcher } from '@/lib/search';
 import { sectionLinks, wrongPairCodes, type SectionLink } from '@/lib/sectionLinks';
 import { colors, fonts } from '@/lib/theme';
 import type { Course } from '@/lib/types';
@@ -70,14 +71,9 @@ export function CourseDock({
   const wrongCodes = useMemo(() => wrongPairCodes(groups, chosenIds), [groups, chosenIds]);
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return groups;
-    return groups.filter(
-      (g) =>
-        g.code.toLowerCase().includes(q) ||
-        g.name.toLowerCase().includes(q) ||
-        g.sections.some((s) => (s.instructor ?? '').toLowerCase().includes(q)),
-    );
+    if (!query.trim()) return groups;
+    const matches = searchMatcher(query);
+    return groups.filter((g) => matches(g.code, g.name) || g.sections.some((s) => matches(s.instructor)));
   }, [groups, query]);
 
   const active = groups.find((g) => g.code === activeCode) ?? null;

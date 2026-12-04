@@ -27,6 +27,7 @@ import { Icon, type IconName } from '@/components/Icon';
 import { getLang, tr, useLang } from '@/lib/i18n';
 import { row } from '@/lib/rtl';
 import type { Id, PageBackground, PaperSpec } from '@/notebook/core/model';
+import { isolate } from '@/notebook/core/text/bidi';
 import {
   actionStates,
   actionTargets,
@@ -562,7 +563,7 @@ export function PagesPanel({ session, currentId, onClose, docked = false }: Page
 
   // ----- text
 
-  const subtitle = [notebook.title, countLabel(pageIds.length, 'page', lang)].filter(Boolean).join(' · ');
+  const subtitle = [isolate(notebook.title), countLabel(pageIds.length, 'page', lang)].filter(Boolean).join(' · ');
   const importing = job && job.state === 'running' ? importingPagesText(job.done, job.total) : null;
 
   return (

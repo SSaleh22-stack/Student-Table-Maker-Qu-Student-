@@ -14,7 +14,7 @@ import {
   formatDaysCompact,
   formatExam,
   formatTimeRange,
-  formatSchedule,
+  formatScheduleLines,
   getCourseTheme,
   hoursLabel,
   lectureLinkText,
@@ -25,6 +25,7 @@ import {
 } from '@/lib/courses';
 import { inputDir, padStart, pushToEnd, row } from '@/lib/rtl';
 import { findClash, findExamClash } from '@/lib/schedule';
+import { searchMatcher } from '@/lib/search';
 import { sectionLinks, wrongPairCodes, type SectionLink } from '@/lib/sectionLinks';
 import { colors, fonts } from '@/lib/theme';
 import type { Course } from '@/lib/types';
@@ -66,7 +67,7 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
   const openCount = groups.reduce((n, g) => n + g.sections.filter((s) => s.status !== 'closed').length, 0);
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const matches = searchMatcher(query);
     return groups
       .map((g) => ({
         ...g,
@@ -74,13 +75,7 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
       }))
       .filter((g) => g.sections.length > 0)
       .filter((g) => (filter === 'added' ? chosenCodes.has(g.code) : true))
-      .filter(
-        (g) =>
-          !q ||
-          g.code.toLowerCase().includes(q) ||
-          g.name.toLowerCase().includes(q) ||
-          g.sections.some((s) => (s.instructor ?? '').toLowerCase().includes(q) || s.section.includes(q))
-      );
+      .filter((g) => matches(g.code, g.name) || g.sections.some((s) => matches(s.instructor, s.section)));
   }, [groups, filter, query, chosenCodes]);
 
   const toggleGroup = (code: string) => setOpen((cur) => (cur === code ? null : code));
@@ -217,6 +212,7 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
                       {g.sections.map((s) => (
                         <SectionRow
                           key={s.id}
+                          numberWidth={sectionNumberWidth(g.sections)}
                           section={s}
                           chosen={chosenIds.has(s.id)}
                           clash={findClash(s, chosen)}
@@ -365,7 +361,15 @@ function SectionTile({
   );
 }
 
+/**
+ * Width of the section-number column in the list: room for the course's longest number (QU uses up
+ * to five digits, e.g. 14582), the same on every row of the course so the times line up.
+ */
+const sectionNumberWidth = (sections: Course[]): number =>
+  Math.max(26, 9 * Math.max(0, ...sections.map((s) => s.section.length)) + 4);
+
 function SectionRow({
+  numberWidth,
   section,
   chosen,
   clash,
@@ -373,6 +377,7 @@ function SectionRow({
   link,
   onPress,
 }: {
+  numberWidth: number;
   section: Course;
   chosen: boolean;
   clash: Course | null;
@@ -398,11 +403,16 @@ function SectionRow({
           conflict && styles.tileClash,
           chosen && (conflict ? styles.tileOnClash : styles.tileOn),
         ]}>
-        <AppText size={14} weight="bold" style={{ width: 26 }}>
+        <AppText size={14} weight="bold" numberOfLines={1} style={{ width: numberWidth }}>
           {section.section}
         </AppText>
         <View style={{ flex: 1 }}>
-          <AppText size={12.5}>{formatSchedule(section)}</AppText>
+          {/* One line per meeting time, so two meetings never run into each other mid-range. */}
+          {formatScheduleLines(section).map((line, i) => (
+            <AppText key={i} size={12.5}>
+              {line}
+            </AppText>
+          ))}
           <AppText size={11.5} color={colors.muted} numberOfLines={1}>
             {[activityLabel(section), section.instructor, section.location, exam ? `${tr('فترة الاختبار:', 'Exam period:')} ${section.finalExam?.date}` : null]
               .filter(Boolean)

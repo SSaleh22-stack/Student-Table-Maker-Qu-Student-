@@ -47,10 +47,22 @@ export async function sharePdf(html: string, name: string): Promise<void> {
   await shareBase64(base64, name, 'application/pdf', 'com.adobe.pdf');
 }
 
-/** The system print window (it also offers "Save as PDF"). */
+/**
+ * The system print window (it also offers "Save as PDF"). Closing the window without printing is
+ * not a failure: iOS rejects with ERR_PRINT_INCOMPLETE then, and that is let through quietly.
+ */
 export async function printHtml(html: string): Promise<void> {
-  await Print.printAsync({ html, width: PAGE.width, height: PAGE.height });
+  try {
+    await Print.printAsync({ html, width: PAGE.width, height: PAGE.height });
+  } catch (e) {
+    if (isPrintCancelled(e)) return;
+    throw e;
+  }
 }
+
+/** expo-print's "Printing did not complete" (the student closed the print window). */
+const isPrintCancelled = (e: unknown): boolean =>
+  !!e && typeof e === 'object' && 'code' in e && (e as { code?: unknown }).code === 'ERR_PRINT_INCOMPLETE';
 
 /** `data` is the PNG as base64 (captureRef with result "base64"). */
 export async function shareImage(data: string, name: string): Promise<void> {

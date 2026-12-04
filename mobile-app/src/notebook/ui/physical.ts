@@ -4,9 +4,10 @@
  * WHY THIS EXISTS. React Native swaps `left` and `right` in a native right-to-left build
  * (I18nManager.isRTL with doLeftAndRightSwapInRTL, the default), the same swap src/lib/rtl.ts notes
  * for text alignment ("React Native swaps left/right in native RTL") and src/lib/insets.ts undoes for
- * the safe-area insets. Release builds force native RTL (expo-localization forcesRTL) while Expo Go and
- * the web preview stay LTR, so a plain `{ left: 12 }` lands on the physical left in Expo Go and on the
- * physical RIGHT in a release build. `fromStart`/`fromEnd` in src/lib/rtl.ts follow the READING side;
+ * the safe-area insets. Release builds force native RTL (expo-localization forcesRTL), and so does Expo Go
+ * (app.json extra.forcesRTL), while the web preview stays LTR, so a plain `{ left: 12 }` lands on the
+ * physical left on the web and on the physical RIGHT on a phone. A TextInput's textAlign is the one
+ * exception: it is never swapped, so it is always the side on screen. `fromStart`/`fromEnd` in src/lib/rtl.ts follow the READING side;
  * the notebook also needs PHYSICAL sides, because the canvas never mirrors:
  * - overlays drawn over the page (lasso handles, text boxes, ruler, snap ring): page coordinates map to
  *   physical screen x through OverlayContext.toScreen

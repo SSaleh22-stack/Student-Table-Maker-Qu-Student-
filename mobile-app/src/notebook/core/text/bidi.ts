@@ -96,6 +96,16 @@ function firstStrong(text: string): number {
 }
 
 /**
+ * A name the student typed (a notebook or folder), for display: wrapped in a first-strong isolate
+ * (U+2068 … U+2069) so it reads in its own direction inside Arabic or English UI text. Without it a
+ * name that starts in English came out backwards in Arabic: 'Biology notes (نسخة) 2' showed as
+ * '2 (نسخة) Biology notes'. Display only: never store the result.
+ */
+export function isolate(text: string): string {
+  return text ? `\u2068${text}\u2069` : text;
+}
+
+/**
  * The direction of a paragraph from its first strong character; `fallback` when it has none (an empty
  * line, digits only). For a multi-paragraph string it gives the direction of the first paragraph that
  * has a strong character, which is what a single-direction TextInput needs.

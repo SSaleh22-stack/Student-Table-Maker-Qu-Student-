@@ -7,7 +7,7 @@ import { SafeAreaView } from '@/components/SafeAreaView';
 import { Button, Card, IconButton, ScreenHeader } from '@/components/ui';
 import { WebFrame, type WebFrameHandle } from '@/components/WebFrame';
 import { tr } from '@/lib/i18n';
-import { useIsTablet } from '@/lib/layout';
+import { useColumnPadding, useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { allowImportFrame } from '@/lib/portal/portal';
 import { REVIEW_AUTOFILL_BUNDLE } from '@/lib/portal/reviewAutofill.generated';
@@ -51,9 +51,10 @@ export default function ReviewsScreen() {
 
 function InfoView({ onOpen }: { onOpen: () => void }) {
   const tablet = useIsTablet();
+  const column = useColumnPadding(720, 24);
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet]}>
+      <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet, tablet && column]}>
         <ScreenHeader title={tr('تقييم المقررات', 'Course evaluations')} leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />} />
 
         <AppText size={14} color={colors.muted}>
@@ -173,7 +174,7 @@ function PortalView({ onClose }: { onClose: () => void }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 12, paddingBottom: 32 },
-  contentTablet: { width: '100%', maxWidth: 720, alignSelf: 'center', padding: 24 },
+  contentTablet: { padding: 24 },
   step: { alignItems: 'flex-start', gap: 10 },
   stepNum: {
     width: 24,

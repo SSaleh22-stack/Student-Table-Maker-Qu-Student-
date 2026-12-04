@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { boxInLasso, fractionInside, itemInLasso, selectByLasso } from '../../../src/notebook/core/ink/lasso.ts';
+import { boxInLasso, boxPolygon, fractionInside, itemInLasso, selectByBox, selectByLasso } from '../../../src/notebook/core/ink/lasso.ts';
 import type { ImageItem, PageItem, ShapeItem, StrokeItem, TextItem } from '../../../src/notebook/core/model/types.ts';
 
 const stroke = (id: string, pts: number[]): StrokeItem => ({ id, kind: 'stroke', tool: 'pen', color: '#000000', width: 2, pressure: false, pts });
@@ -48,5 +48,47 @@ describe('lasso rules', () => {
     const items: PageItem[] = [row('out', 300, 300), row('in1', 5, 10), row('in2', 5, 90)];
     assert.deepEqual(selectByLasso(items, LASSO), ['in1', 'in2']);
     assert.deepEqual(selectByLasso(items, [0, 0, 100, 100]), []);
+  });
+});
+
+describe('box select', () => {
+  const img = (id: string, x: number, y: number, w: number, h: number): ImageItem => ({ id, kind: 'image', fileId: 'f', box: { x, y, w, h, rot: 0 }, crop: null });
+
+  test('boxPolygon gives the same rectangle whichever way the box is dragged', () => {
+    const want = [10, 20, 110, 20, 110, 220, 10, 220];
+    assert.deepEqual(boxPolygon(10, 20, 110, 220), want);
+    assert.deepEqual(boxPolygon(110, 220, 10, 20), want);
+    assert.deepEqual(boxPolygon(110, 20, 10, 220), want);
+    assert.deepEqual(boxPolygon(10, 220, 110, 20), want);
+  });
+
+  test('takes what is inside the box and leaves what it only crosses', () => {
+    const items: PageItem[] = [
+      row('inside', 5, 50), // all 10 points inside
+      row('pokesOut', 45, 60), // 45..95 inside, 105..135 outside: 6 of 10 inside
+      row('crosses', 65, 70), // 65..95 inside: 4 of 10
+      row('above', 5, -20), // the line above: outside
+      img('imgIn', 20, 20, 30, 30),
+      img('imgCorner', 90, 90, 40, 40), // only one corner inside
+      img('imgMostly', 60, 60, 50, 50), // center (85, 85) inside
+    ];
+    assert.deepEqual(selectByBox(items, 0, 0, 100, 100), ['inside', 'pokesOut', 'imgIn', 'imgMostly']);
+  });
+
+  test('shapes and text follow the lasso rules inside the box', () => {
+    const lineIn: ShapeItem = { id: 'lineIn', kind: 'shape', shape: 'line', color: '#000000', width: 2, fill: null, pts: [10, 10, 90, 90] };
+    const lineAcross: ShapeItem = { id: 'lineAcross', kind: 'shape', shape: 'line', color: '#000000', width: 2, fill: null, pts: [-100, 50, 150, 50] };
+    const rect: ShapeItem = { id: 'rect', kind: 'shape', shape: 'rect', color: '#000000', width: 2, fill: null, box: { x: 30, y: 30, w: 30, h: 20, rot: 0.6 } };
+    const text: TextItem = { id: 'text', kind: 'text', box: { x: 10, y: 70, w: 60, h: 20, rot: 0 }, text: 'x', size: 16, color: '#000000', bold: false };
+    const items: PageItem[] = [lineIn, lineAcross, rect, text];
+    assert.deepEqual(selectByBox(items, 100, 100, 0, 0), ['lineIn', 'rect', 'text']);
+  });
+
+  test('a box with no width or height selects nothing', () => {
+    const items: PageItem[] = [row('a', 5, 50)];
+    assert.deepEqual(selectByBox(items, 0, 50, 100, 50), []);
+    assert.deepEqual(selectByBox(items, 40, 0, 40, 100), []);
+    assert.deepEqual(selectByBox(items, 5, 50, 5, 50), []);
+    assert.deepEqual(selectByBox(items, 0, 0, Number.NaN, 100), []);
   });
 });

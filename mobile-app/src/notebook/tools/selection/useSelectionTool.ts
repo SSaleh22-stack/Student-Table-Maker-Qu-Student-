@@ -1,10 +1,15 @@
 /**
- * The lasso tool (P27, NB-43): draw a loop around ink, shapes, text and images to select them.
+ * The lasso tool (P27, NB-43): select ink, shapes, text and images, in one of two kinds the student
+ * picks in the tool's options (toolState lassoMode, saved in the settings):
+ * - 'box' (the default): drag a rectangle; core/ink/lasso.ts selectByBox takes what is inside it.
+ * - 'free': draw a loop around the items; selectByLasso takes what is inside the loop.
+ * Both use the same rules for "inside" (at least half of a stroke, the center of a box item).
  *
  * useSelectionTool(ctx) returns the 'lasso' ToolPlugin:
  * - handler (JS, called by the canvas through scheduleOnRN):
- *   - onBegin / onUpdate / onEnd draw the lasso polygon (dashed accent, drawn by SelectionOverlay),
- *     then core/ink/lasso.ts selectByLasso picks the items and the selection store selects them.
+ *   - onBegin / onUpdate / onEnd draw the rectangle or the loop (dashed accent, drawn by
+ *     SelectionOverlay as a closed polygon), then selectByBox or selectByLasso picks the items and the
+ *     selection store selects them. The kind is read when the drag begins.
  *   - onTap on an item selects it; on empty space it clears the selection, or (nothing selected and the
  *     clipboard filled) shows the 'لصق' menu at that point. onLongPress on empty space shows 'لصق'.
  * - overlay: <SelectionOverlay/> (lasso path, dashed frame with 8 handles, rotate handle, size chip and
@@ -26,7 +31,7 @@ import { createElement, useEffect, useMemo } from 'react';
 
 import type { PagePoint, ToolContext, ToolPlugin, UseSelectionTool } from '@/notebook/contracts/tools';
 import { getSelection, pruneSelection } from '@/notebook/canvas/selection';
-import { selectByLasso } from '@/notebook/core/ink/lasso';
+import { boxPolygon, selectByBox, selectByLasso } from '@/notebook/core/ink/lasso';
 import type { Id } from '@/notebook/core/model';
 import type { NotebookSession } from '@/notebook/core/session/types';
 import { itemAt } from '@/notebook/core/tools/selection';
@@ -62,15 +67,27 @@ function makeHandler(session: NotebookSession) {
     pasteMenuStore.set({ pageId: p.pageId, x: p.x, y: p.y });
     return true;
   };
+  /** Where a box select began (null while drawing a freeform loop or nothing). */
+  let boxStart: { x: number; y: number } | null = null;
   return {
     onBegin(p: PagePoint) {
       closePasteMenu();
       getSelection().clear();
-      lassoStore.set({ pageId: p.pageId, pts: [p.x, p.y] });
+      if (getToolState().state.lassoMode === 'box') {
+        boxStart = { x: p.x, y: p.y };
+        lassoStore.set({ pageId: p.pageId, pts: boxPolygon(p.x, p.y, p.x, p.y) });
+      } else {
+        boxStart = null;
+        lassoStore.set({ pageId: p.pageId, pts: [p.x, p.y] });
+      }
     },
     onUpdate(p: PagePoint) {
       const cur = lassoStore.get();
       if (!cur || cur.pageId !== p.pageId) return;
+      if (boxStart) {
+        lassoStore.set({ pageId: cur.pageId, pts: boxPolygon(boxStart.x, boxStart.y, p.x, p.y) });
+        return;
+      }
       const n = cur.pts.length;
       const dx = p.x - cur.pts[n - 2];
       const dy = p.y - cur.pts[n - 1];
@@ -79,12 +96,22 @@ function makeHandler(session: NotebookSession) {
     },
     onEnd(p: PagePoint, cancelled: boolean) {
       const cur = lassoStore.get();
+      const start = boxStart;
+      boxStart = null;
       lassoStore.set(null);
       if (!cur || cancelled) return;
-      const pts = p.pageId === cur.pageId ? [...cur.pts, p.x, p.y] : cur.pts;
       const page = pageOf(session, cur.pageId);
       if (!page) return;
-      const ids = selectByLasso(page.items, pts);
+      const samePage = p.pageId === cur.pageId;
+      let ids: Id[];
+      if (start) {
+        // The release point is the far corner; off the page, the last rectangle drawn (top-left, bottom-right).
+        ids = samePage
+          ? selectByBox(page.items, start.x, start.y, p.x, p.y)
+          : selectByBox(page.items, cur.pts[0], cur.pts[1], cur.pts[4], cur.pts[5]);
+      } else {
+        ids = selectByLasso(page.items, samePage ? [...cur.pts, p.x, p.y] : cur.pts);
+      }
       if (ids.length) getSelection().select(cur.pageId, ids);
       else getSelection().clear();
     },

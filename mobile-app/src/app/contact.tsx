@@ -6,7 +6,7 @@ import { Icon, type IconName } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { Card, IconButton, ScreenHeader } from '@/components/ui';
 import { tr } from '@/lib/i18n';
-import { useIsTablet } from '@/lib/layout';
+import { useColumnPadding, useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { ltr, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
@@ -63,6 +63,7 @@ const universities = () => [tr('جامعة القصيم', 'Qassim University')];
 export default function ContactScreen() {
   // Tablets get bigger text and use the width: the channels and universities sit side by side.
   const tablet = useIsTablet();
+  const column = useColumnPadding(1100, 32);
   const t = (phone: number, tab: number) => (tablet ? tab : phone);
   const iconBox = { width: t(44, 56), height: t(44, 56), borderRadius: t(14, 18) };
 
@@ -127,7 +128,7 @@ export default function ContactScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet]}>
+      <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet, tablet && column]}>
         <ScreenHeader title={tr('تواصل معنا', 'Contact us')} leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />} />
 
         <Pressable
@@ -188,7 +189,7 @@ export default function ContactScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 12, paddingBottom: 32 },
-  contentTablet: { width: '100%', maxWidth: 1100, alignSelf: 'center', paddingHorizontal: 32, paddingTop: 24, gap: 20 },
+  contentTablet: { paddingTop: 24, gap: 20 },
   columns: { gap: 20, alignItems: 'flex-start' },
   column: { flex: 1, gap: 12 },
   channel: { alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },

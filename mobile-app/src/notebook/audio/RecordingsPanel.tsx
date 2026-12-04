@@ -15,6 +15,7 @@ import { Icon } from '@/components/Icon';
 import { getLang, tr } from '@/lib/i18n';
 import { ltr, row } from '@/lib/rtl';
 import type { Id, Recording } from '@/notebook/core/model';
+import { isolate } from '@/notebook/core/text/bidi';
 import type { NotebookSession } from '@/notebook/core/session/types';
 import { durationLabel, relativeTime } from '@/notebook/core/text/labels';
 import { useSessionSnapshot } from '@/notebook/store/hooks';
@@ -72,7 +73,7 @@ function RecordingRow({ rec, loaded, live, liveMs, now, onPress, onMenu }: RowPr
         {live ? <View style={styles.liveDot} /> : null}
         <View style={styles.rowText}>
           <AppText size={15} weight={loaded ? 'bold' : 'medium'} color={loaded ? nbColors.accent : nbColors.text} numberOfLines={1}>
-            {rec.title}
+            {isolate(rec.title)}
           </AppText>
           <AppText size={12} color={live ? nbColors.danger : nbColors.faint} numberOfLines={1}>
             {subtitle}
