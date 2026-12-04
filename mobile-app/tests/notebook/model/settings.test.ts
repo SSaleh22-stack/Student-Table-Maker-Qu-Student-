@@ -137,6 +137,21 @@ describe('readSettings', () => {
     assert.deepEqual(s.calc, { open: true, docked: true, float: { x: 24, y: 120 } });
   });
 
+  test('the select tool kind: box by default and for saves from before it; freeform is kept', () => {
+    assert.equal(defaultsFor(true).lassoMode, 'box');
+    assert.equal(defaultsFor(false).lassoMode, 'box');
+    // A save written before the field existed.
+    assert.equal(readSettings({ version: 1, input: 'pen', shapeSnap: false, eraser: { mode: 'pixel' } }, true).lassoMode, 'box');
+    assert.equal(readSettings({ lassoMode: 'free' }, true).lassoMode, 'free');
+    assert.equal(readSettings({ lassoMode: 'box' }, false).lassoMode, 'box');
+    assert.equal(readSettings({ lassoMode: 'lasso' }, true).lassoMode, 'box');
+    assert.equal(readSettings({ lassoMode: 1 }, true).lassoMode, 'box');
+    // The toolbar writes only its own field; the merge keeps the rest.
+    const s = deepMerge(defaultsFor(true), { lassoMode: 'free' });
+    assert.equal(s.lassoMode, 'free');
+    assert.deepEqual(readSettings(JSON.parse(JSON.stringify(s)), true), s);
+  });
+
   test('a preset name up to 40 characters is accepted as is', () => {
     const name = 'قلم المراجعة الأحمر'.padEnd(40, '.');
     const s = readSettings({ pen: { presets: [{ color: '#000000', width: 2, name }, { color: '#000000', width: 2 }, { color: '#000000', width: 2 }] } }, true);

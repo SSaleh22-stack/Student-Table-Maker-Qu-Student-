@@ -9,8 +9,11 @@
  *   the pen dot and the black swatch show the light ink the pen draws there (NB-21).
  * - Undo comes before redo in reading order: in Arabic undo is the RIGHT button (its arrow points
  *   right, Icon 'undoAction'); in a vertical bar undo is on top (NB-48).
- * - A tap on a tool selects it; a second tap on the selected pen, highlighter, eraser or shapes opens
- *   its options card, placed away from the writing hand (core/toolbar/hand.ts).
+ * - A tap on a tool selects it; a second tap on the selected pen, highlighter, eraser, lasso or shapes
+ *   opens its options card, placed away from the writing hand (core/toolbar/hand.ts).
+ * - The lasso (تحديد) button shows the select tool's kind: a dashed box for box select (the default),
+ *   the lasso for freeform. Its options card (LassoOptions, below) switches between the two; the
+ *   choice is saved (toolState lassoMode).
  *
  * Compact bar (compact = phone width, or the full bar does not fit its slot: dock.ts fitsInline):
  * grip, pen, highlighter, eraser, lasso, more, separator, undo, redo, separator, recordSlot. The colors
@@ -29,8 +32,9 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from 'react-native';
 
+import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
-import { getLang } from '@/lib/i18n';
+import { getLang, tr } from '@/lib/i18n';
 import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import { TOUR_TARGETS } from '@/notebook/contracts/tours';
@@ -39,16 +43,16 @@ import { PEN_PALETTE, colorName, effectivePenColor, penPalette, sameColor } from
 import { BAR, isVertical, TOOLBAR_POSITIONS, type ToolbarPos } from '@/notebook/core/toolbar/dock';
 import type { Hand } from '@/notebook/core/toolbar/hand';
 import { nbRadius } from '@/notebook/theme';
-import { ColorDot, useTourTarget, type AnchorRect } from '@/notebook/ui';
+import { ChipGroup, ColorDot, useTourTarget, type AnchorRect } from '@/notebook/ui';
 
 import { EraserOptions } from './EraserOptions';
 import { HighlighterOptions } from './HighlighterOptions';
 import { MoreToolsMenu } from './MoreToolsMenu';
-import { PenOptions } from './PenOptions';
+import { FieldLabel, PanelHeader, PenOptions } from './PenOptions';
 import { ShapeOptions } from './ShapeOptions';
-import { moveActionLabel, toolMeta, type ToolbarItemId } from './toolMeta';
+import { LASSO_MODES, lassoModeMeta, moveActionLabel, panelTitle, toolMeta, type ToolbarItemId } from './toolMeta';
 import { useToolState } from './toolState';
-import { BarSeparator, measureAnchor, ToolButton, type ViewNode } from './ToolButton';
+import { BarSeparator, measureAnchor, OptionsPopover, ToolButton, type ViewNode } from './ToolButton';
 
 export interface ToolbarProps {
   /** The position the bar is shown at (already the effective one: editorFrames().pos). */
@@ -80,7 +84,7 @@ export interface ToolbarProps {
   style?: StyleProp<ViewStyle>;
 }
 
-type Panel = 'pen' | 'highlighter' | 'eraser' | 'shapes' | 'more';
+type Panel = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'shapes' | 'more';
 
 const BAR_SHADOW = Platform.select({
   ios: { shadowColor: '#1B2533', shadowOpacity: 0.1, shadowRadius: 24, shadowOffset: { width: 0, height: 8 } },
@@ -118,6 +122,7 @@ export function Toolbar({
     pen: useRef<ViewNode>(null),
     highlighter: useRef<ViewNode>(null),
     eraser: useRef<ViewNode>(null),
+    lasso: useRef<ViewNode>(null),
     shapes: useRef<ViewNode>(null),
     more: useRef<ViewNode>(null),
   };
@@ -137,12 +142,10 @@ export function Toolbar({
       case 'pen':
       case 'highlighter':
       case 'eraser':
+      case 'lasso':
       case 'shapes':
         if (state.tool === id) open(id, refs[id].current);
         else actions.setTool(id);
-        return;
-      case 'lasso':
-        actions.setTool('lasso');
         return;
       case 'text':
         actions.setTool('text');
@@ -166,7 +169,7 @@ export function Toolbar({
 
   const toolButton = (id: ToolbarItemId) => {
     const m = toolMeta(id);
-    const isOptionTool = id === 'pen' || id === 'highlighter' || id === 'eraser' || id === 'shapes';
+    const isOptionTool = id === 'pen' || id === 'highlighter' || id === 'eraser' || id === 'lasso' || id === 'shapes';
     const active =
       id === 'more'
         ? state.tool === 'shapes' || state.tool === 'text'
@@ -182,7 +185,7 @@ export function Toolbar({
       <ToolButton
         key={id}
         ref={isOptionTool || id === 'more' ? refs[id as Panel] : undefined}
-        icon={m.icon}
+        icon={id === 'lasso' ? lassoModeMeta(state.lassoMode).icon : m.icon}
         label={m.label}
         hint={m.hint}
         active={active}
@@ -299,6 +302,13 @@ export function Toolbar({
         hand={hand}
         onClose={close}
       />
+      <LassoOptions
+        visible={panel?.id === 'lasso'}
+        anchor={panel?.id === 'lasso' ? panel.anchor : null}
+        barPos={pos}
+        hand={hand}
+        onClose={close}
+      />
       <ShapeOptions
         visible={panel?.id === 'shapes'}
         anchor={panel?.id === 'shapes' ? panel.anchor : null}
@@ -320,7 +330,65 @@ export function Toolbar({
   );
 }
 
+interface LassoOptionsProps {
+  visible: boolean;
+  anchor: AnchorRect | null;
+  barPos: ToolbarPos;
+  hand: Hand;
+  onClose: () => void;
+}
+
+/**
+ * The lasso's options card: box select (the default) or freeform select, as two chips in reading order,
+ * with a line saying how the chosen kind selects. Picking one keeps the lasso and closes the card.
+ */
+function LassoOptions({ visible, anchor, barPos, hand, onClose }: LassoOptionsProps) {
+  return (
+    <OptionsPopover
+      visible={visible}
+      anchor={anchor}
+      barPos={barPos}
+      hand={hand}
+      onClose={onClose}
+      width={320}
+      accessibilityLabel={panelTitle.lasso()}>
+      {visible ? <LassoBody onClose={onClose} /> : null}
+    </OptionsPopover>
+  );
+}
+
+function LassoBody({ onClose }: { onClose: () => void }) {
+  const { state, actions } = useToolState();
+  const fieldLabel = tr('طريقة التحديد', 'Select by');
+  return (
+    <View style={styles.body}>
+      <PanelHeader title={panelTitle.lasso()} />
+      <View style={styles.block}>
+        <FieldLabel>{fieldLabel}</FieldLabel>
+        <ChipGroup
+          label={fieldLabel}
+          value={state.lassoMode}
+          onChange={(m) => {
+            actions.setLassoMode(m);
+            actions.setTool('lasso');
+            onClose();
+          }}
+          options={LASSO_MODES.map((m) => {
+            const meta = lassoModeMeta(m);
+            return { value: m, label: meta.label, icon: meta.icon };
+          })}
+        />
+      </View>
+      <AppText size={13} color={colors.faint}>
+        {lassoModeMeta(state.lassoMode).hint}
+      </AppText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  body: { gap: 16 },
+  block: { gap: 8 },
   bar: {
     backgroundColor: colors.surface,
     borderRadius: nbRadius.card,

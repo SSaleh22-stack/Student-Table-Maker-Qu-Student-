@@ -54,6 +54,8 @@ function buildDefaults(isTablet: boolean): NotebookSettings {
     toolbarPos: 'top',
     // Hold-to-snap was removed from the app; the setting is kept only so old files still read.
     shapeSnap: false,
+    // The select tool starts as a box select; the student can switch it to freeform.
+    lassoMode: 'box',
     snapHintsShown: 0,
     rulerHintShown: false,
     pagesPinned: false,

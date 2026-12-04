@@ -5,6 +5,11 @@
  *   their outline resampled every LASSO_SAMPLE_SPACING pt, so long sides count by length.
  * - Boxed items (rect, ellipse, triangle from a box, text, image): selected when the box center is
  *   inside, or at least 3 of its 4 corners are.
+ *
+ * Box select (the select tool's default kind, settings.lassoMode 'box') drags a rectangle instead of
+ * drawing a loop. It takes what is INSIDE the rectangle, by the same rules as above: a stroke the box
+ * only crosses (a descender from the line above) is left out, and a word whose tail pokes out of the
+ * box is still taken. selectByBox is selectByLasso over the rectangle's 4 corners.
  */
 import type { Id, PageItem } from '../model/index.ts';
 import { boundsIntersect, boundsOfPoints, boxCenter, boxCorners, itemQuickBounds, shapeOutline } from './bounds.ts';
@@ -66,4 +71,24 @@ export function selectByLasso(items: readonly PageItem[], lasso: ArrayLike<numbe
     if (itemInLasso(lasso, it)) out.push(it.id);
   }
   return out;
+}
+
+/** The rectangle spanned by two opposite corners, as a lasso polygon: top-left, top-right, bottom-right, bottom-left. */
+export function boxPolygon(x0: number, y0: number, x1: number, y1: number): number[] {
+  'worklet';
+  const l = Math.min(x0, x1);
+  const r = Math.max(x0, x1);
+  const t = Math.min(y0, y1);
+  const b = Math.max(y0, y1);
+  return [l, t, r, t, r, b, l, b];
+}
+
+/**
+ * Ids of the items inside the rectangle from (x0, y0) to (x1, y1), in item order, by the lasso rules.
+ * The corners may come in any order (a drag in any direction). A box with no width or height selects nothing.
+ */
+export function selectByBox(items: readonly PageItem[], x0: number, y0: number, x1: number, y1: number): Id[] {
+  'worklet';
+  if (!(Math.abs(x1 - x0) > 0 && Math.abs(y1 - y0) > 0)) return [];
+  return selectByLasso(items, boxPolygon(x0, y0, x1, y1));
 }

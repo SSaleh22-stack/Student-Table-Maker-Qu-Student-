@@ -3,7 +3,7 @@
  * pointer handlers by P27 and P28; the canvas (P22) produces PagePoints and ShapeSnapEvents.
  * React-facing tool types (ToolContext, ToolPlugin) are in src/notebook/contracts/tools.ts.
  */
-import type { Hex, Id, ShapeItem, ShapeKind } from '../model/index.ts';
+import type { Hex, Id, LassoMode, ShapeItem, ShapeKind } from '../model/index.ts';
 
 /** 'image' is NOT a tool: it is an action (Toolbar.onImage -> useImageTool().openSource()). */
 export type ToolId = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'shapes' | 'text' | 'play';
@@ -72,6 +72,8 @@ export interface ToolState {
   eraser: { mode: 'stroke' | 'pixel'; highlighterOnly: boolean; size: number };
   shapeKind: Exclude<ShapeKind, 'polygon'>;
   shapeSnap: boolean;
+  /** The select tool's kind: 'box' (drag a rectangle, the default) or 'free' (draw a loop). */
+  lassoMode: LassoMode;
   pressure: boolean;
 }
 
@@ -85,4 +87,5 @@ export interface ToolActions {
   setShapeKind(k: ToolState['shapeKind']): void;
   toggleRuler(): void;
   setShapeSnap(on: boolean): void;
+  setLassoMode(m: LassoMode): void;
 }

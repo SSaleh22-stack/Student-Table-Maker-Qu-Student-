@@ -8,7 +8,7 @@
  */
 import type { IconName } from '@/components/Icon';
 import { tr } from '@/lib/i18n';
-import type { ShapeKind } from '@/notebook/core/model';
+import type { LassoMode, ShapeKind } from '@/notebook/core/model';
 
 /** Every button the toolbar can show, in the full (tablet) order. */
 export type ToolbarItemId =
@@ -64,8 +64,8 @@ export function toolMeta(id: ToolbarItemId): ToolMeta {
     case 'lasso':
       return {
         icon: 'lasso',
-        label: tr('تحديد', 'Lasso'),
-        hint: tr('ارسم حول الكتابة لتحديدها ثم نقلها أو تعديلها', 'Draw around ink to select, move or edit it'),
+        label: tr('تحديد', 'Select'),
+        hint: tr('اضغط مرة أخرى للاختيار بين التحديد بمستطيل والتحديد الحر', 'Tap again to choose box or freeform select'),
       };
     case 'shapes':
       return {
@@ -159,11 +159,33 @@ export function shapeKindMeta(k: DrawShapeKind): { icon: IconName; label: string
   }
 }
 
+/** The select tool's kinds, in picker order (box is the default). */
+export const LASSO_MODES: readonly LassoMode[] = ['box', 'free'];
+
+/** Icon, chip label and one-line description of a select tool kind. The toolbar button shows the icon. */
+export function lassoModeMeta(m: LassoMode): { icon: IconName; label: string; hint: string } {
+  switch (m) {
+    case 'box':
+      return {
+        icon: 'selectBox',
+        label: tr('مستطيل', 'Box'),
+        hint: tr('اسحب مستطيلاً حول ما تريد تحديده', 'Drag a box around what you want to select'),
+      };
+    case 'free':
+      return {
+        icon: 'lasso',
+        label: tr('حر', 'Freeform'),
+        hint: tr('ارسم خطاً حول ما تريد تحديده', 'Draw a loop around what you want to select'),
+      };
+  }
+}
+
 /** Popover titles. */
 export const panelTitle = {
   pen: () => tr('القلم', 'Pen'),
   highlighter: () => tr('التظليل', 'Highlighter'),
   eraser: () => tr('الممحاة', 'Eraser'),
+  lasso: () => tr('التحديد', 'Select'),
   shapes: () => tr('الأشكال', 'Shapes'),
   more: () => tr('أدوات أخرى', 'More tools'),
 } as const;

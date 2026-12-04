@@ -181,6 +181,8 @@ const ICONS = {
   circle: [{ cx: 12, cy: 12, r: 8 }],
   /** Triangle (shape tool). */
   triangle: [{ d: 'M12 4l9 16H3z' }],
+  /** Dashed rectangle: the select tool's box kind (the freeform kind is 'lasso'). */
+  selectBox: [{ d: 'M4 7V4h3M10.5 4h3M17 4h3v3M20 10.5v3M20 17v3h-3M13.5 20h-3M7 20H4v-3M4 13.5v-3' }],
   crop: [{ d: 'M6 2v14a2 2 0 0 0 2 2h14' }, { d: 'M18 22V8a2 2 0 0 0-2-2H2' }],
 } satisfies Record<string, Shape[]>;
 
