@@ -38,7 +38,7 @@ import {
   toMinutes,
 } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
-import { useColumnPadding, useIsTablet } from '@/lib/layout';
+import { useIsTablet, KEYBOARD_BEHAVIOR } from '@/lib/layout';
 import {
   courseFromDraft,
   draftFromCourse,
@@ -47,7 +47,6 @@ import {
   FORM_ACTIVITIES,
   FORM_DAYS,
   hasErrors,
-  isBlankSlot,
   isManualCourse,
   newManualId,
   validateDraft,
@@ -62,6 +61,7 @@ import { formatTime } from '@/lib/tasks';
 import { colors, fonts } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 import { useAppData } from '@/store/AppData';
+import { codeAndSection, displayCode } from '@/lib/courseCode';
 
 /** At most this many weekly times per course (the portal never shows more than a few). */
 const MAX_SLOTS = 6;
@@ -74,7 +74,7 @@ const SLOT_ERROR: Record<SlotError, () => string> = {
 };
 
 function confirmDelete(c: Course, run: () => void) {
-  const title = tr(`حذف ${c.code}؟`, `Delete ${c.code}?`);
+  const title = tr(`حذف ${displayCode(c.code)}؟`, `Delete ${displayCode(c.code)}?`);
   const message = tr('سيُحذف المقرر من جدولك ومن قائمة المقررات.', 'The course will be removed from your timetable and your course list.');
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined' && window.confirm(`${title}\n${message}`)) run();
@@ -100,9 +100,8 @@ interface Notice {
 }
 
 function ManualCourses({ openId }: { openId?: string }) {
+  // On an iPad the form uses the whole width, with a little more room at the sides.
   const tablet = useIsTablet();
-  // The form and its Save bar share one centred column on an iPad.
-  const column = useColumnPadding(680, 24);
   const { courses, chosen, chosenIds, addManualCourse, updateManualCourse, removeManualCourse } = useAppData();
   const manual = courses.filter(isManualCourse);
   const opened = openId ? manual.find((c) => c.id === openId) : undefined;
@@ -155,12 +154,12 @@ function ManualCourses({ openId }: { openId?: string }) {
         goBack();
         return;
       }
-      setNotice({ text: tr(`حُفظت التعديلات على ${course.code}`, `Saved the changes to ${course.code}`) });
+      setNotice({ text: tr(`حُفظت التعديلات على ${displayCode(course.code)}`, `Saved the changes to ${displayCode(course.code)}`) });
     } else {
       const course = courseFromDraft(draft, newManualId());
       addManualCourse(course);
       setNotice({
-        text: tr(`أُضيف ${course.code} إلى جدولك. أدخل المقرر التالي أو ارجع للجدول.`, `Added ${course.code} to your timetable. Enter the next course, or go back to the timetable.`),
+        text: tr(`أُضيف ${displayCode(course.code)} إلى جدولك. أدخل المقرر التالي أو ارجع للجدول.`, `Added ${displayCode(course.code)} to your timetable. Enter the next course, or go back to the timetable.`),
         undo: () => {
           removeManualCourse(course.id);
           setNotice(null);
@@ -194,27 +193,26 @@ function ManualCourses({ openId }: { openId?: string }) {
     confirmDelete(c, () => {
       if (c.id === editingId) reset();
       removeManualCourse(c.id);
-      setNotice({ text: tr(`حُذف ${c.code}`, `Deleted ${c.code}`) });
+      setNotice({ text: tr(`حُذف ${displayCode(c.code)}`, `Deleted ${displayCode(c.code)}`) });
     });
 
   const slot = draft.slots[picker.slot] as SlotDraft | undefined;
   const pickerStart = slot?.startTime;
   // The end wheel starts an hour after the start time.
   const endGuess = pickerStart ? fromMinutes(Math.min(23 * 60 + 55, toMinutes(pickerStart) + 60)) : '09:00';
-  const allBlank = draft.slots.every(isBlankSlot);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={KEYBOARD_BEHAVIOR}>
         <ScrollView
           ref={scroll}
-          contentContainerStyle={[styles.content, tablet && column]}
+          contentContainerStyle={[styles.content, tablet && styles.contentTablet]}
           keyboardShouldPersistTaps="handled">
           <ScreenHeader
             title={editing ? tr('تعديل مقرر', 'Edit course') : tr('إضافة مقرر يدوياً', 'Add a course by hand')}
             subtitle={
               editing
-                ? `${editing.code} · ${editing.name}`
+                ? `${displayCode(editing.code)} · ${editing.name}`
                 : tr('بدون استيراد من البوابة. الرمز والاسم فقط مطلوبان.', 'No portal import needed. Only the code and name are required.')
             }
             leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />}
@@ -357,9 +355,9 @@ function ManualCourses({ openId }: { openId?: string }) {
                 style={{ alignSelf: alignStart }}
               />
             ) : null}
-            {allBlank ? (
-              <Hint text={tr('بدون موعد يظهر المقرر في الملخص فقط، لا في الجدول الأسبوعي.', 'With no time, the course shows in the summary only, not on the weekly timetable.')} />
-            ) : null}
+            {/* Always shown (a rule, true either way): hiding it once a day was picked shortened the
+                form, and at the bottom of the page everything moved down under the next tap. */}
+            <Hint text={tr('بدون موعد يظهر المقرر في الملخص فقط، لا في الجدول الأسبوعي.', 'With no time, the course shows in the summary only, not on the weekly timetable.')} />
           </Card>
 
           <Card style={styles.card}>
@@ -396,6 +394,39 @@ function ManualCourses({ openId }: { openId?: string }) {
             </Field>
           </Card>
 
+          <View style={styles.actions}>
+            {/* The buttons end the form, so the keyboard never pushes them up over a field. An error can be
+              off screen (say, the course code at the top): say so where the button is. */}
+            {tried && hasErrors(errors) ? (
+              <View style={[styles.warn, { flexDirection: row }]}>
+                <Icon name="alert" size={15} color={colors.danger} />
+                <AppText size={12.5} color={colors.danger} style={{ flex: 1 }}>
+                  {tr('صحّح الحقول المعلّمة بالأحمر ثم حاول مرة أخرى.', 'Fix the fields marked in red, then try again.')}
+                </AppText>
+              </View>
+            ) : clash || examClash ? (
+              <View style={[styles.warn, { flexDirection: row }]}>
+                <Icon name="alert" size={15} color={colors.clash} />
+                <AppText size={12.5} color={colors.clash} style={{ flex: 1 }}>
+                  {clash
+                    ? tr(`يتعارض مع ${codeAndSection(clash, 'الشعبة')} في جدولك`, `Clashes with ${codeAndSection(clash, 'section')} in your timetable`)
+                    : tr(`فترة الاختبار نفسها مثل ${displayCode(examClash?.code ?? '')}`, `Same exam period as ${displayCode(examClash?.code ?? '')}`)}
+                </AppText>
+              </View>
+            ) : null}
+            <View style={{ flexDirection: row, gap: 10 }}>
+              {editing ? (
+                <Button label={tr('إلغاء', 'Cancel')} variant="outline" onPress={cancelEdit} style={{ flex: 1 }} />
+              ) : null}
+              <Button
+                label={editing ? tr('حفظ التعديلات', 'Save changes') : tr('إضافة المقرر', 'Add course')}
+                icon={editing ? 'check' : 'plus'}
+                onPress={save}
+                style={{ flex: 2 }}
+              />
+            </View>
+          </View>
+
           {manual.length > 0 ? (
             <Card style={[styles.card, { gap: 0 }]}>
               <SectionTitle text={tr(`مقررات أضفتها يدوياً (${manual.length})`, `Courses you added by hand (${manual.length})`)} />
@@ -414,37 +445,6 @@ function ManualCourses({ openId }: { openId?: string }) {
           ) : null}
         </ScrollView>
 
-        <View style={[styles.footer, tablet && column]}>
-          {/* An error can be off screen (say, the exam period at the bottom): say so where the button is. */}
-          {tried && hasErrors(errors) ? (
-            <View style={[styles.warn, { flexDirection: row }]}>
-              <Icon name="alert" size={15} color={colors.danger} />
-              <AppText size={12.5} color={colors.danger} style={{ flex: 1 }}>
-                {tr('صحّح الحقول المعلّمة بالأحمر ثم حاول مرة أخرى.', 'Fix the fields marked in red, then try again.')}
-              </AppText>
-            </View>
-          ) : clash || examClash ? (
-            <View style={[styles.warn, { flexDirection: row }]}>
-              <Icon name="alert" size={15} color={colors.clash} />
-              <AppText size={12.5} color={colors.clash} style={{ flex: 1 }}>
-                {clash
-                  ? tr(`يتعارض مع ${clash.code} · الشعبة ${clash.section} في جدولك`, `Clashes with ${clash.code} · section ${clash.section} in your timetable`)
-                  : tr(`فترة الاختبار نفسها مثل ${examClash?.code}`, `Same exam period as ${examClash?.code}`)}
-              </AppText>
-            </View>
-          ) : null}
-          <View style={{ flexDirection: row, gap: 10 }}>
-            {editing ? (
-              <Button label={tr('إلغاء', 'Cancel')} variant="outline" onPress={cancelEdit} style={{ flex: 1 }} />
-            ) : null}
-            <Button
-              label={editing ? tr('حفظ التعديلات', 'Save changes') : tr('إضافة المقرر', 'Add course')}
-              icon={editing ? 'check' : 'plus'}
-              onPress={save}
-              style={{ flex: 2 }}
-            />
-          </View>
-        </View>
       </KeyboardAvoidingView>
 
       <ClassTimeSheet
@@ -481,23 +481,23 @@ function SlotEditor({
     onChange({ days: slot.days.includes(day) ? slot.days.filter((d) => d !== day) : [...slot.days, day] });
   return (
     <View style={[styles.slot, error && styles.slotError]}>
-      {numbered || !isBlankSlot(slot) ? (
-        <View style={{ flexDirection: row, alignItems: 'center' }}>
-          <AppText size={12.5} weight="semibold" color={colors.muted} style={{ flex: 1 }}>
-            {numbered ? tr(`الموعد ${index + 1}`, `Time ${index + 1}`) : tr('الموعد', 'Time')}
-          </AppText>
-          <Pressable
-            onPress={onRemove}
-            accessibilityRole="button"
-            accessibilityLabel={
-              numbered ? tr(`حذف الموعد ${index + 1}`, `Remove time ${index + 1}`) : tr('مسح الموعد', 'Clear this time')
-            }
-            hitSlop={8}
-            style={styles.slotRemove}>
-            <Icon name="x" size={13} color={colors.muted} strokeWidth={2.6} />
-          </Pressable>
-        </View>
-      ) : null}
+      {/* Always shown (not only once something is filled in), so picking the first day doesn't push
+          the days and times down under the student's finger. */}
+      <View style={{ flexDirection: row, alignItems: 'center' }}>
+        <AppText size={12.5} weight="semibold" color={colors.muted} style={{ flex: 1 }}>
+          {numbered ? tr(`الموعد ${index + 1}`, `Time ${index + 1}`) : tr('الموعد', 'Time')}
+        </AppText>
+        <Pressable
+          onPress={onRemove}
+          accessibilityRole="button"
+          accessibilityLabel={
+            numbered ? tr(`حذف الموعد ${index + 1}`, `Remove time ${index + 1}`) : tr('مسح الموعد', 'Clear this time')
+          }
+          hitSlop={8}
+          style={styles.slotRemove}>
+          <Icon name="x" size={13} color={colors.muted} strokeWidth={2.6} />
+        </Pressable>
+      </View>
       <View style={{ flexDirection: row, gap: 6 }} accessibilityLabel={tr('الأيام', 'Days')}>
         {FORM_DAYS.map((d) => {
           const on = slot.days.includes(d);
@@ -670,6 +670,7 @@ function Hint({ text }: { text: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 12, paddingBottom: 24 },
+  contentTablet: { paddingHorizontal: 24 },
   card: { gap: 12 },
   notice: {
     alignItems: 'center',
@@ -745,12 +746,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   warn: { alignItems: 'center', gap: 6, paddingBottom: 8 },
-  footer: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 10,
-    backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
+  actions: { paddingTop: 4 },
 });

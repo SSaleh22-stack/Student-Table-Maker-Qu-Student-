@@ -14,7 +14,7 @@
  */
 import { Image } from 'expo-image';
 import { memo, useMemo, useState } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Line, Rect } from 'react-native-svg';
 
 import { AppText } from '@/components/AppText';
@@ -36,11 +36,17 @@ export const THUMB_ASPECT = 168 / 214;
 const VW = 420;
 const VH = Math.round(VW / THUMB_ASPECT);
 
-/** The cover file of a notebook, or null when it cannot be resolved (web). */
-function coverUri(id: string): string | null {
+/**
+ * The cover file of a notebook at a given revision, or null when it cannot be resolved (web).
+ * On Android expo-image ignores cacheKey for a local file and caches it by its URL, so the card kept
+ * the first cover it showed (often the empty page) until the app restarted. The revision in the query
+ * makes each new cover a new URL there; the file is still read from the same path.
+ */
+function coverUri(id: string, rev: number): string | null {
   if (!notebookSupported) return null;
   try {
-    return nbLayout(nbRoot()).notebook(id).cover;
+    const file = nbLayout(nbRoot()).notebook(id).cover;
+    return Platform.OS === 'android' ? `${file}?rev=${rev}` : file;
   } catch {
     return null;
   }
@@ -100,7 +106,7 @@ export interface ThumbProps {
 export function Thumb({ entry, plain, style }: ThumbProps) {
   /** The thumbRev whose cover failed to load (a new rev tries again). */
   const [failedRev, setFailedRev] = useState<number | null>(null);
-  const uri = entry.thumbRev > 0 && failedRev !== entry.thumbRev ? coverUri(entry.id) : null;
+  const uri = entry.thumbRev > 0 && failedRev !== entry.thumbRev ? coverUri(entry.id, entry.thumbRev) : null;
   const cover = entry.cover;
 
   let art;

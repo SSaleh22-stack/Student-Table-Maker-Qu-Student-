@@ -16,6 +16,7 @@ import { setBackgroundCheck, setLiveApply } from '@/lib/blackboard/background';
 import { collectFound } from '@/lib/blackboard/collect';
 import type { FoundItem } from '@/lib/blackboard/merge';
 import { live, onSyncRequest, readAnnounced, readStatus, writeAnnounced } from '@/lib/blackboard/state';
+import { blackboardEnabled } from '@/lib/features';
 import { cancelTaskReminder } from '@/lib/reminders';
 import { useAppData } from '@/store/AppData';
 import { useTasks } from '@/store/Tasks';
@@ -25,7 +26,20 @@ const MIN_GAP_MS = 5 * 60 * 1000;
 
 export function BlackboardSync() {
   if (Platform.OS === 'web') return null;
+  if (!blackboardEnabled()) return <TurnOff />;
   return <Sync />;
+}
+
+/**
+ * Blackboard is not released in this build (lib/features.ts): nothing is checked, and a background
+ * check that an earlier test build turned on is turned off. The saved link and sign-in are kept for
+ * when it is released.
+ */
+function TurnOff() {
+  useEffect(() => {
+    void setBackgroundCheck(false);
+  }, []);
+  return null;
 }
 
 function Sync() {

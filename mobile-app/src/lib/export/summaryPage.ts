@@ -21,6 +21,7 @@ import {
 } from '@/lib/courses';
 import { clashPairs, examClashes } from '@/lib/schedule';
 import type { Course } from '@/lib/types';
+import { codeAndSection, displayCode } from '@/lib/courseCode';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const range = (a: string, b: string) => `<span dir="ltr" class="ltr">${time12(a)}–${time12(b)}</span>`;
@@ -93,7 +94,7 @@ const courseRows = (g: CourseGroup) => {
   const theme = getCourseTheme(g.code);
   return (
     `<tr class="course"><td colspan="7" style="border-inline-start:4px solid ${theme.bar}">` +
-    `<span class="code" style="background:${theme.bg};color:${theme.text}">${esc(g.code)}</span> ` +
+    `<span class="code" style="background:${theme.bg};color:${theme.text}">${esc(displayCode(g.code))}</span> ` +
     `<span class="name">${esc(g.name)}</span>` +
     `<span class="pill">${hoursLabel(courseHours(g.sections))}</span>` +
     '</td></tr>' +
@@ -173,11 +174,11 @@ export const buildSummaryPages = (chosen: Course[], { logo, date, subtitle }: Su
   const lines = [
     ...pairs.map(
       (p) =>
-        `${tr('تعارض محاضرات:', 'Class clash:')} ${esc(p.a.code)} (${esc(p.a.section)}) ${tr('مع', 'with')} ${esc(p.b.code)} (${esc(p.b.section)})`,
+        `${tr('تعارض محاضرات:', 'Class clash:')} ${esc(codeAndSection(p.a))} ${tr('مع', 'with')} ${esc(codeAndSection(p.b))}`,
     ),
     ...exams.map(
       (e) =>
-        `${tr('تعارض اختبارات في الفترة', 'Exam clash in period')} ${esc(e.period)}: ${e.courses.map((c) => esc(c.code)).join(tr('، ', ', '))}`,
+        `${tr('تعارض اختبارات في الفترة', 'Exam clash in period')} ${esc(e.period)}: ${e.courses.map((c) => esc(displayCode(c.code))).join(tr('، ', ', '))}`,
     ),
   ];
   const shown = lines.slice(0, MAX_NOTES);

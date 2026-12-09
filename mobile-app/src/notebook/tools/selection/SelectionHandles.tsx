@@ -51,6 +51,12 @@ const STEM_TOP = 34;
 const STEM_LEN = 26;
 /** Edge handles hide when that side is shorter than this on screen. */
 const EDGE_MIN = 48;
+/**
+ * Edge handles also hide when the box is thinner than this across them: on a short box the top and
+ * bottom handles' touch areas covered most of it, so dragging it stretched it instead of moving it.
+ * The corners still resize it.
+ */
+const MOVE_ROOM = TOUCH * 2;
 /** The size chip's slot (the chip is centered in it) and its gap below the box. */
 const CHIP_W = 240;
 const CHIP_GAP = 18;
@@ -225,7 +231,7 @@ function HandleView({ handle, frame, pageId, origin, hiddenIds, enabled, onStart
       };
     }
     const l = handleLocalXY(handle);
-    const tooShort = (l[0] === 0 && W < EDGE_MIN) || (l[1] === 0 && H < EDGE_MIN);
+    const tooShort = (l[0] === 0 && (W < EDGE_MIN || H < MOVE_ROOM)) || (l[1] === 0 && (H < EDGE_MIN || W < MOVE_ROOM));
     if (kind === 'edge' && tooShort) return { opacity: 0, width: TOUCH, height: TOUCH, transform: [{ translateX: OFF }, { translateY: 0 }] };
     return {
       opacity: 1,

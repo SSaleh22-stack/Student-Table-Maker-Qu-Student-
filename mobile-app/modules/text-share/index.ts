@@ -1,9 +1,12 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform, Share } from 'react-native';
 
+/** A control's frame in window coordinates (measureInWindow): where the iPad share popover points. */
+export type ShareAnchor = { x: number; y: number; width: number; height: number };
+
 type TextShareModule = {
-  /** iOS only. */
-  shareAsync?(message: string): Promise<boolean>;
+  /** iOS only. The anchor is optional (builds made before it was added take only the message). */
+  shareAsync?(message: string, anchor?: ShareAnchor): Promise<boolean>;
   /** iOS: (paths). Android: (paths, mimeType, title). Missing in builds made before it was added. */
   shareFilesAsync?(paths: string[], mimeType?: string | null, title?: string | null): Promise<boolean>;
 };
@@ -16,9 +19,10 @@ const native = Platform.OS === 'web' ? null : requireOptionalNativeModule<TextSh
  * is anchored on regular-width iPhones (iPhone Duo's inner display), where React Native's
  * `Share.share` crashes. Elsewhere it is React Native's `Share.share`.
  */
-export async function shareText(message: string): Promise<void> {
+export async function shareText(message: string, anchor?: ShareAnchor): Promise<void> {
   if (Platform.OS === 'ios' && native?.shareAsync) {
-    await native.shareAsync(message);
+    // On iPad the sheet points at the tapped row, like the file shares do.
+    await (anchor ? native.shareAsync(message, anchor) : native.shareAsync(message));
     return;
   }
   await Share.share({ message });

@@ -4,7 +4,7 @@
  *   [tablet]    طريقة الكتابة                         بالقلم ›        (InputSheet below)
  *   [pencilTip] النقر المزدوج على Apple Pencil         التبديل إلى الممحاة ›   (iPad only)
  *   [pencilTip] الضغط على Apple Pencil Pro             التبديل إلى الممحاة ›   (iPad only)
- *   [hand]      الرسم بالإصبع / عند توصيل قلم، الإصبع للتمرير فقط       [switch]
+ *   [hand]      الرسم بالإصبع / what the finger does now              [switch]   (only 'بالقلم')
  *   [hand]      اليد التي تكتب بها                     اليمنى ›
  *
  * and a second group 'الورق وشريط الأدوات': the default paper (style, color and size, for new
@@ -14,6 +14,9 @@
  * (setSettings({ hand })). The one exception is 'طريقة الكتابة', which writes input together with
  * fingerDraws (true for 'بالإصبع', false for 'بالقلم'), exactly as the first-time setup does, so the
  * two never disagree ('بالإصبع' with finger drawing off would leave no way to draw).
+ *
+ * The finger switch shows only with 'بالقلم' (with 'بالإصبع' the finger writes anyway, so a second
+ * control for the same thing only confused), and its subtitle says what the finger does right now.
  */
 import { useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
@@ -33,6 +36,12 @@ import { ToggleRow } from '@/notebook/ui/ToggleRow';
 
 import { HandSheet, handLabel } from './HandSheet';
 import { PencilActionSheet, pencilActionLabel, pencilGestureTitle, type PencilGesture } from './PencilActionSheet';
+
+/** What 'بالقلم' means on this device: only its own kind of pen (no Samsung pen on an iPad). */
+export const penModeSubtitle = (): string =>
+  Platform.OS === 'ios'
+    ? tr('تكتب بقلم آبل، والإصبع للتمرير والتكبير فقط.', 'You write with an Apple Pencil; your finger only scrolls and zooms.')
+    : tr('تكتب بقلم الجهاز (مثل قلم سامسونج)، والإصبع للتمرير والتكبير فقط.', 'You write with a stylus (such as an S Pen); your finger only scrolls and zooms.');
 
 type Input = NotebookSettings['input'];
 type ToolbarPos = NotebookSettings['toolbarPos'];
@@ -75,10 +84,7 @@ function InputSheet({ visible, value, onChange, onClose }: { visible: boolean; v
             {
               value: 'pen',
               label: tr('بالقلم', 'With a pen'),
-              subtitle: tr(
-                'تكتب بقلم آبل أو قلم سامسونج، والإصبع للتمرير والتكبير فقط.',
-                'You write with an Apple Pencil or an S Pen; your finger only scrolls and zooms.',
-              ),
+              subtitle: penModeSubtitle(),
               icon: 'pencilTip',
             },
             {
@@ -138,14 +144,20 @@ export function WritingSection() {
             onPress={() => setSheet('squeeze')}
           />
         ) : null}
-        <ToggleRow
-          key="finger"
-          icon="hand"
-          title={tr('الرسم بالإصبع', 'Draw with finger')}
-          subtitle={tr('عند توصيل قلم، الإصبع للتمرير فقط', 'With a pen connected, your finger only scrolls')}
-          value={settings.fingerDraws}
-          onChange={(v) => setSettings({ fingerDraws: v })}
-        />
+        {settings.input === 'pen' ? (
+          <ToggleRow
+            key="finger"
+            icon="hand"
+            title={tr('الرسم بالإصبع', 'Draw with finger')}
+            subtitle={
+              settings.fingerDraws
+                ? tr('إصبعك يكتب أيضاً، وتحرّك الصفحة بإصبعين', 'Your finger writes too; move the page with two fingers')
+                : tr('إصبعك يحرّك الصفحة فقط، والكتابة بالقلم', 'Your finger only moves the page; you write with the pen')
+            }
+            value={settings.fingerDraws}
+            onChange={(v) => setSettings({ fingerDraws: v })}
+          />
+        ) : null}
         <ListRow
           key="hand"
           icon="hand"

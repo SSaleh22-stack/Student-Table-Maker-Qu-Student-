@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { bytesLabel, clockLabel, countLabel, daysLeft, daysLeftCount, durationLabel, relativeTime, TRASH_DAYS } from '../../../src/notebook/core/text/labels.ts';
+import { bytesLabel, clockLabel, copyTitle, countLabel, daysLeft, daysLeftCount, durationLabel, relativeTime, TRASH_DAYS } from '../../../src/notebook/core/text/labels.ts';
 import type { CountKind } from '../../../src/notebook/core/text/labels.ts';
 
 const MB = 1000 * 1000;
@@ -185,5 +185,19 @@ describe('daysLeft', () => {
     assert.equal(daysLeftCount(deletedAt, deletedAt - 5 * DAY), 30);
     assert.equal(daysLeftCount(new Date(deletedAt).toISOString(), deletedAt + 29.5 * DAY), 1);
     assert.equal(daysLeftCount('bad', deletedAt), 0);
+  });
+});
+
+describe('copyTitle', () => {
+  test('Arabic puts "نسخة من" first and counts copies of copies', () => {
+    assert.equal(copyTitle('Biology notes', 'ar'), 'نسخة من Biology notes');
+    assert.equal(copyTitle('نسخة من Biology notes', 'ar'), 'نسخة 2 من Biology notes');
+    assert.equal(copyTitle('نسخة 2 من Biology notes', 'ar'), 'نسخة 3 من Biology notes');
+    assert.equal(copyTitle('  محاضرة 6  ', 'ar'), 'نسخة من محاضرة 6');
+  });
+  test('English adds "(copy)", then counts', () => {
+    assert.equal(copyTitle('Biology notes', 'en'), 'Biology notes (copy)');
+    assert.equal(copyTitle('Biology notes (copy)', 'en'), 'Biology notes (copy 2)');
+    assert.equal(copyTitle('Biology notes (copy 2)', 'en'), 'Biology notes (copy 3)');
   });
 });

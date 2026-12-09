@@ -38,13 +38,14 @@ import { showToast } from '@/notebook/ui/toast';
 
 import { courseTarget, FolderCard, hasFolderActions, orphanLabel, type FolderTarget } from './FolderCard';
 import { FolderActionsSheet } from './FolderActionsSheet';
-import { NbScreenHeader, NewNotebookFab } from './LibraryScreen';
+import { NbScreenHeader, NewNotebookButton } from './LibraryScreen';
 import { libraryErrorText } from './MoveSheet';
 import { NewNotebookModal } from './NewNotebookModal';
 import { afterModal, NotebookActionsSheet, type NotebookActionsTarget } from './NotebookActionsSheet';
 import { CardGrid, gridColumns, NotebookCard, useNow } from './NotebookCard';
 import { SelectionActions, SelectionHeader, useNotebookSelection } from './NotebookSelection';
 import { SortChips } from './SortControl';
+import { displayCode } from '@/lib/courseCode';
 
 type Parsed = { kind: 'courses' } | { kind: 'mine' } | { kind: 'place'; loc: LocationKey } | { kind: 'bad' };
 
@@ -108,7 +109,7 @@ export default function SectionScreen() {
     const c = store.courseFolders.find((x) => x.code === place.code);
     title = c?.name ?? place.code;
     const where = c && !c.inTimetable ? orphanLabel() : c ? tr('مجلد من جدولك', 'Folder from your timetable') : '';
-    subtitle = [place.code, countLabel(entries.length, 'notebook', lang), where].filter(Boolean).join(' · ');
+    subtitle = [displayCode(place.code), countLabel(entries.length, 'notebook', lang), where].filter(Boolean).join(' · ');
     if (c) target = courseTarget(c);
   } else if (place?.kind === 'folder') {
     const f = store.folders.find((x) => x.id === place.id);
@@ -229,13 +230,18 @@ export default function SectionScreen() {
           subtitle={store.loaded ? subtitle : undefined}
           onBack={back}
           actions={
-            showMore && target ? (
-              <CircleButton icon="more" label={tr('خيارات المجلد', 'Folder options')} onPress={() => setFolderActs({ ...target })} />
+            (showMore && target) || (store.loaded && fab) ? (
+              <>
+                {showMore && target ? (
+                  <CircleButton icon="more" label={tr('خيارات المجلد', 'Folder options')} onPress={() => setFolderActs({ ...target })} />
+                ) : null}
+                {store.loaded && fab ? <NewNotebookButton label={fab.label} onPress={fab.onPress} icon={fab.icon} /> : null}
+              </>
             ) : undefined
           }
         />
       )}
-      <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: pad, paddingBottom: insets.bottom + (fab ? 120 : 32) }]}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: pad, paddingBottom: insets.bottom + 32 }]}>
         <View style={styles.inner}>
           {store.loaded && !missing && parsed.kind !== 'courses' ? (
             <SortChips value={sort} onChange={(k) => store.setSettings({ sort: k })} />
@@ -252,11 +258,7 @@ export default function SectionScreen() {
         </View>
       </ScrollView>
 
-      {sel.selecting ? (
-        <SelectionActions selection={sel} />
-      ) : store.loaded && fab ? (
-        <NewNotebookFab label={fab.label} onPress={fab.onPress} icon={fab.icon} />
-      ) : null}
+      {sel.selecting ? <SelectionActions selection={sel} /> : null}
 
       <NewNotebookModal visible={newOpen} onClose={() => setNewOpen(false)} initialLocation={place && place.kind !== 'unfiled' ? place : undefined} />
       <NotebookActionsSheet target={actions} onClose={() => setActions(null)} />

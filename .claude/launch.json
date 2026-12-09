@@ -32,6 +32,30 @@
       "port": 8081
     },
     {
+      "name": "expo-go-store",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mobile-app",
+        "run",
+        "start",
+        "--",
+        "--go",
+        "--lan",
+        "--port",
+        "8081",
+        "--no-dev",
+        "--minify"
+      ],
+      "port": 8081
+    },
+    {
+      "name": "ipad-mirror",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "D:/Websites/Mirror", "run", "start", "--", "--no-open"],
+      "port": 7100
+    },
+    {
       "name": "website",
       "runtimeExecutable": "npm",
       "runtimeArgs": [

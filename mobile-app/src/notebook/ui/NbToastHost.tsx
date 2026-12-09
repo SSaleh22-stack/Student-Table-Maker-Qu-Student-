@@ -4,6 +4,7 @@
  * sits above every notebook screen. It covers the screen with pointerEvents 'box-none', so only the
  * toast itself takes touches.
  */
+import { usePathname } from 'expo-router';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,11 +15,25 @@ import { hideToastKey, useToast } from './toast';
 
 /** Widest a toast gets on a tablet, so the message stays readable. */
 const MAX_TOAST_WIDTH = 560;
+/**
+ * Header room the library screens keep for the back button and title (start side)... A folder's
+ * title and subtitle ("PHYS101 · لا توجد مذكرات · مجلد من جدولك") need about 330.
+ */
+const HEADER_TITLE_ROOM = 400;
+/** ...and for the round buttons and 'مذكرة جديدة' (end side). */
+const HEADER_ACTIONS_ROOM = 300;
+/** Narrowest a toast may get in that header gap before it goes back to the bottom. */
+const HEADER_TOAST_MIN = 360;
+
+/** The library, a folder and recently deleted: card grids, where a bottom toast covers card names. */
+const isCardScreen = (path: string) =>
+  path === '/notebook' || path.startsWith('/notebook/section') || path.startsWith('/notebook/deleted');
 
 export function NbToastHost() {
   const entry = useToast();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const path = usePathname();
 
   // The auto-hide timer lives in toast.ts (it runs even while no host is mounted).
 
@@ -34,6 +49,27 @@ export function NbToastHost() {
     actionLabel: entry.actionLabel,
   };
   const atTop = entry.position === 'top';
+
+  // On a tablet's card screens the toast sits in the empty middle of the header, between the title
+  // and the buttons, so it never hides a card's name. Phones (no room there) keep it at the bottom.
+  const inHeader =
+    !atTop &&
+    widthClassOf(width) !== 'compact' &&
+    isCardScreen(path) &&
+    width - HEADER_TITLE_ROOM - HEADER_ACTIONS_ROOM >= HEADER_TOAST_MIN;
+  if (inHeader) {
+    return (
+      <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+        <Toast
+          toast={data}
+          inset={HEADER_ACTIONS_ROOM}
+          startInset={HEADER_TITLE_ROOM}
+          position="top"
+          onDismiss={() => hideToastKey(entry.key)}
+        />
+      </View>
+    );
+  }
 
   return (
     <View

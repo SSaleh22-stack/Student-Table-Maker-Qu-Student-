@@ -5,7 +5,8 @@
  * planReconcile (pure) decides, per notebook:
  * - on disk and readable, missing from the index: add an entry (needsThumb when there is no cover).
  * - on disk and readable, in the index: refresh the entry from notebook.json (the store-owned fields
- *   thumbRev, needsThumb, bytes and importing are kept). A notebook saved by a NEWER app (readOnly)
+ *   thumbRev, needsThumb, bytes and importing are kept). The page count leaves out an empty paper
+ *   page at the end (countedPages): from the last page when it was read, else as the index had it. A notebook saved by a NEWER app (readOnly)
  *   keeps the index's title, location and deletedAt, since ops change only the index for those.
  * - folder without any notebook.json (main, .tmp and .bak all missing) and no index entry: an
  *   interrupted create, so the folder is deleted. With an index entry it is left alone.
@@ -20,11 +21,21 @@ import { readJsonRecovering } from '../fs/journal.ts';
 import { isNotebookDirName, nbLayout } from '../fs/layout.ts';
 import { copyPaper, DEFAULT_PAPER, notebookOf, readNotebookFile } from '../model/index.ts';
 import type { Id, IndexCover, IndexEntry, IndexFile, Notebook } from '../model/index.ts';
+import { countedPagesBlankEnd, isBlankPaperPage } from '../pages/autoPage.ts';
 import { readPageQuiet } from '../session/recover.ts';
 import { coverOfPage, entryFromNotebook, removeEntry, upsertEntry } from './derive.ts';
 
 export type DiskNotebook =
-  | { id: Id; state: 'ok'; notebook: Notebook; readOnly: boolean; cover: IndexCover | null; hasCover: boolean }
+  | {
+      id: Id;
+      state: 'ok';
+      notebook: Notebook;
+      readOnly: boolean;
+      cover: IndexCover | null;
+      hasCover: boolean;
+      /** The last page is an empty paper page (the editor's next page); undefined when not read. */
+      lastBlank?: boolean;
+    }
   | { id: Id; state: 'missing' }
   | { id: Id; state: 'unreadable' };
 
@@ -38,9 +49,14 @@ const EPOCH = '1970-01-01T00:00:00.000Z';
 
 /**
  * Reads every notebook folder under root WITHOUT repairing anything. needCover(id, nb) says whether
- * the first page must be read for the index cover (default: always).
+ * the first page must be read for the index cover, needLast(id, nb) whether the last one must be read
+ * for the page count (default: always, for both).
  */
-export async function scanNotebooks(fs: FsAdapter, root: string, o?: { needCover?(id: Id, nb: Notebook): boolean; skip?: ReadonlySet<Id> }): Promise<DiskNotebook[]> {
+export async function scanNotebooks(
+  fs: FsAdapter,
+  root: string,
+  o?: { needCover?(id: Id, nb: Notebook): boolean; needLast?(id: Id, nb: Notebook): boolean; skip?: ReadonlySet<Id> },
+): Promise<DiskNotebook[]> {
   const layout = nbLayout(root);
   const out: DiskNotebook[] = [];
   for (const e of await fs.list(root)) {
@@ -59,8 +75,14 @@ export async function scanNotebooks(fs: FsAdapter, root: string, o?: { needCover
       const page = first ? await readPageQuiet(fs, paths, first) : null;
       cover = page && page !== 'unreadable' ? coverOfPage(page) : { kind: 'paper', paper: copyPaper(nb.defaults) };
     }
+    let lastBlank: boolean | undefined;
+    const last = nb.pageIds.length > 1 ? nb.pageIds[nb.pageIds.length - 1] : undefined;
+    if (last && (!o?.needLast || o.needLast(id, nb))) {
+      const page = await readPageQuiet(fs, paths, last);
+      if (page && page !== 'unreadable') lastBlank = isBlankPaperPage(page);
+    }
     const hasCover = await fs.exists(paths.cover);
-    out.push({ id, state: 'ok', notebook: nb, readOnly: r.readOnly, cover, hasCover });
+    out.push({ id, state: 'ok', notebook: nb, readOnly: r.readOnly, cover, hasCover, ...(lastBlank === undefined ? {} : { lastBlank }) });
   }
   return out;
 }
@@ -104,6 +126,10 @@ export function planReconcile(f: IndexFile, disk: readonly DiskNotebook[], o?: {
       continue;
     }
     const e = entryFromNotebook(d.notebook, d.cover ?? prev?.cover ?? { kind: 'paper', paper: copyPaper(d.notebook.defaults) });
+    const pages = d.notebook.pageIds.length;
+    // Last page not read: the count the editor saved (without its empty next page) still holds.
+    e.pageCount =
+      d.lastBlank !== undefined ? countedPagesBlankEnd(pages, d.lastBlank) : prev && prev.pageCount === pages - 1 ? prev.pageCount : pages;
     if (d.readOnly) {
       e.readOnly = true;
       if (prev) {

@@ -9,7 +9,7 @@ import { tr } from '@/lib/i18n';
 import { calculateAbsence, type AbsenceResult } from '@/lib/absence';
 import { courseWeeklyHours, getCourseTheme, groupCourses } from '@/lib/courses';
 import { goBack } from '@/lib/nav';
-import { fromStart, inputDir, ltr, row } from '@/lib/rtl';
+import { fromStart, inputDir, leftToRightRow, ltr, row } from '@/lib/rtl';
 import { colors, fonts } from '@/lib/theme';
 import { useAppData } from '@/store/AppData';
 
@@ -410,23 +410,26 @@ function Stepper({
           {label}
         </AppText>
       ) : null}
-      <Pressable
-        onPress={() => onChange(value + 1)}
-        accessibilityRole="button"
-        accessibilityLabel={tr('زيادة', 'Increase')}
-        style={styles.stepBtn}>
-        <Icon name="plus" size={14} />
-      </Pressable>
-      <AppText size={14} weight="bold" align="center" style={wide ? { flex: 1 } : { minWidth: 30 }}>
-        {fmt(value)}
-      </AppText>
-      <Pressable
-        onPress={() => onChange(Math.max(0, value - 1))}
-        accessibilityRole="button"
-        accessibilityLabel={tr('إنقاص', 'Decrease')}
-        style={styles.stepBtn}>
-        <Icon name="minus" size={14} />
-      </Pressable>
+      {/* − value + in this order in both languages (minus on the left, like iOS) */}
+      <View style={[{ flexDirection: leftToRightRow(), alignItems: 'center' }, wide && { flex: 1 }]}>
+        <Pressable
+          onPress={() => onChange(Math.max(0, value - 1))}
+          accessibilityRole="button"
+          accessibilityLabel={tr('إنقاص', 'Decrease')}
+          style={styles.stepBtn}>
+          <Icon name="minus" size={14} />
+        </Pressable>
+        <AppText size={14} weight="bold" align="center" style={wide ? { flex: 1 } : { minWidth: 30 }}>
+          {fmt(value)}
+        </AppText>
+        <Pressable
+          onPress={() => onChange(value + 1)}
+          accessibilityRole="button"
+          accessibilityLabel={tr('زيادة', 'Increase')}
+          style={styles.stepBtn}>
+          <Icon name="plus" size={14} />
+        </Pressable>
+      </View>
     </View>
   );
 }

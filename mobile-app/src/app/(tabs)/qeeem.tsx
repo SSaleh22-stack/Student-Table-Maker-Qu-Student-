@@ -9,6 +9,7 @@ import { tr } from '@/lib/i18n';
 import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import { useAppData } from '@/store/AppData';
+import { displayCode } from '@/lib/courseCode';
 
 const QEEEM_URL = 'https://qeeem.com/qu';
 
@@ -123,7 +124,7 @@ export default function QeeemScreen() {
                       {p.name}
                     </AppText>
                     <AppText size={11} weight="semibold" color={on ? '#CFF1F7' : colors.muted}>
-                      {p.code}
+                      {displayCode(p.code)}
                     </AppText>
                   </Pressable>
                 );

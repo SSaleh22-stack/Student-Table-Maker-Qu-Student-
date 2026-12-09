@@ -38,11 +38,12 @@ import {
   type PageSpan,
   type RangeEnd,
 } from '@/notebook/core/export/pageRange';
+import { isBlankPaperPage } from '@/notebook/core/pages/autoPage';
 import type { NotebookSession } from '@/notebook/core/session/types';
 import { isolate } from '@/notebook/core/text/bidi';
 import { bytesLabel, countLabel } from '@/notebook/core/text/labels';
 import { estimateQunoteForSession, exportQunote, isQunoteError } from '@/notebook/qunote';
-import { useSessionSnapshot } from '@/notebook/store/hooks';
+import { usePage, useSessionSnapshot } from '@/notebook/store/hooks';
 import { CircleButton, InfoBanner, NbChip, NbModal, PillButton, ProgressBar, Toggle, shareFile, useWidthClass, type AnchorRect } from '@/notebook/ui';
 
 import { ExportError, discardExportFile, exportPdf, isExportError } from './pdfExport';
@@ -190,7 +191,11 @@ export function ExportSheet({ visible, session, currentIndex, onClose, initialKi
   const [held, setHeld] = useState<{ session: NotebookSession; nb: NonNullable<typeof snap>['notebook'] } | null>(null);
   if (snap && session && (held?.nb !== snap.notebook || held.session !== session)) setHeld({ session, nb: snap.notebook });
   const nb = snap?.notebook ?? (held && held.session === session ? held.nb : null);
-  const pageCount = nb?.pageIds.length ?? 0;
+  // The empty next page at the end is left out of the export (and of "كل الصفحات").
+  const lastPage = usePage(session ?? null, nb?.pageIds[nb.pageIds.length - 1] ?? null);
+  const lastBlank = lastPage ? isBlankPaperPage(lastPage) : false;
+  const total = nb?.pageIds.length ?? 0;
+  const pageCount = total > 1 && lastBlank ? total - 1 : total;
   const current = Math.min(Math.max(0, pageCount - 1), Math.max(0, Math.round(currentIndex) || 0));
   const hasRecordings = (nb?.recordings.length ?? 0) > 0;
 
@@ -272,7 +277,13 @@ export function ExportSheet({ visible, session, currentIndex, onClose, initialKi
     [pageCount],
   );
 
-  const range: PageRange = rangeChoice === 'span' ? { from: span.from, to: span.to } : rangeChoice;
+  // "All pages" stops before the empty page at the end (pageCount leaves it out).
+  const range: PageRange =
+    rangeChoice === 'span'
+      ? { from: span.from, to: span.to }
+      : rangeChoice === 'all' && pageCount > 0 && pageCount < (nb?.pageIds.length ?? 0)
+        ? { from: 1, to: pageCount }
+        : rangeChoice;
   const pdfPages = rangeCount(range, pageCount, current);
 
   const measureAnchor = (): Promise<AnchorRect | undefined> =>

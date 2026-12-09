@@ -112,10 +112,15 @@ function loadLanguage() {
   }
 }
 
+// Calculator stroke icon, drawn like the extract button's icon (contentScript.ts)
+const GPA_BUTTON_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;display:block"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M8.5 6.5h7M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01"/></svg>';
+const gpaButtonLabel = (): string => `${GPA_BUTTON_ICON}<span>${t('buttonText')}</span>`;
+
 // Translations
 const translations = {
   en: {
-    buttonText: '📊 Calculate New GPA',
+    buttonText: 'Calculate New GPA',
     modalTitle: 'GPA Calculator',
     prevGpa: 'Previous GPA',
     prevHours: 'Earned Hours',
@@ -137,7 +142,7 @@ const translations = {
     notSpecified: 'Not Specified',
   },
   ar: {
-    buttonText: '📊 حساب المعدل التراكمي',
+    buttonText: 'حساب المعدل التراكمي',
     modalTitle: 'حاسبة المعدل التراكمي',
     prevGpa: 'المعدل التراكمي السابق',
     prevHours: 'الساعات المكتسبة',
@@ -187,7 +192,7 @@ class GPACalculatorModal {
       left: 0;
       width: 100%;
       height: 100%;
-      background: rgba(0, 0, 0, 0.6);
+      background: rgba(27, 37, 51, 0.45);
       z-index: 999999;
       display: flex;
       align-items: center;
@@ -199,9 +204,9 @@ class GPACalculatorModal {
     const modal = document.createElement('div');
     modal.id = 'qu-gpa-calculator-modal';
     modal.style.cssText = `
-      background: white;
-      border-radius: 12px;
-      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+      background: #FFFFFF;
+      border-radius: 24px;
+      box-shadow: 0 16px 48px rgba(27, 37, 51, 0.20);
       max-width: 900px;
       width: 90%;
       max-height: 90vh;
@@ -209,7 +214,8 @@ class GPACalculatorModal {
       position: relative;
       animation: slideUp 0.3s ease-out;
       direction: ${currentLanguage === 'ar' ? 'rtl' : 'ltr'};
-      font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+      font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, system-ui, sans-serif;
+      color: #1B2533;
     `;
 
     // Add styles
@@ -247,103 +253,155 @@ class GPACalculatorModal {
         from { transform: translateY(30px); opacity: 0; }
         to { transform: translateY(0); opacity: 1; }
       }
+      /* Same look as the extension's dashboard and extract button (src/components/theme.css) */
       #qu-gpa-calculator-modal {
         padding: 24px;
       }
+      #qu-gpa-calculator-modal *,
+      #qu-gpa-calculator-modal input,
+      #qu-gpa-calculator-modal select,
+      #qu-gpa-calculator-modal button {
+        font-family: inherit;
+        box-sizing: border-box;
+      }
       #qu-gpa-calculator-modal h2 {
         margin: 0 0 20px 0;
-        color: #333;
-        font-size: 24px;
+        color: #1B2533;
+        font-size: 22px;
+        font-weight: 600;
       }
       #qu-gpa-calculator-modal .gpa-info {
-        background: #f5f5f5;
+        background: #F7F9FC;
+        border: 1px solid #E3E9F0;
         padding: 16px;
-        border-radius: 8px;
+        border-radius: 14px;
         margin-bottom: 20px;
       }
       #qu-gpa-calculator-modal .gpa-info-item {
         display: flex;
         justify-content: space-between;
+        align-items: center;
         margin-bottom: 8px;
       }
+      #qu-gpa-calculator-modal .gpa-info-item:last-child {
+        margin-bottom: 0;
+      }
       #qu-gpa-calculator-modal .gpa-info-label {
-        font-weight: 600;
-        color: #555;
+        font-weight: 500;
+        color: #4A5668;
       }
       #qu-gpa-calculator-modal .gpa-info-value {
-        color: #333;
+        color: #1B2533;
         font-size: 18px;
+        font-weight: 600;
       }
       #qu-gpa-calculator-modal table {
         width: 100%;
-        border-collapse: collapse;
+        border-collapse: separate;
+        border-spacing: 0;
         margin: 20px 0;
+        border: 1px solid #E3E9F0;
+        border-radius: 14px;
+        overflow: hidden;
       }
       #qu-gpa-calculator-modal th {
-        background: #667eea;
-        color: white;
+        background: #F1F4F8;
+        color: #3C4A5C;
         padding: 12px;
         text-align: ${currentLanguage === 'ar' ? 'right' : 'left'};
         font-weight: 600;
+        font-size: 14px;
       }
       #qu-gpa-calculator-modal td {
-        padding: 10px;
-        border-bottom: 1px solid #e0e0e0;
+        padding: 10px 12px;
+        border-top: 1px solid #E3E9F0;
+        color: #1B2533;
       }
       #qu-gpa-calculator-modal input,
       #qu-gpa-calculator-modal select {
         width: 100%;
-        padding: 8px;
-        border: 1px solid #ddd;
-        border-radius: 4px;
+        min-height: 40px;
+        padding: 0 10px;
+        border: 1px solid #CBD5E1;
+        border-radius: 10px;
+        background: #FFFFFF;
+        color: #1B2533;
         font-size: 14px;
       }
+      #qu-gpa-calculator-modal input:focus,
+      #qu-gpa-calculator-modal select:focus {
+        outline: 3px solid rgba(14, 116, 144, 0.25);
+        outline-offset: 0;
+        border-color: #0E7490;
+      }
       #qu-gpa-calculator-modal .gpa-btn {
-        padding: 10px 20px;
-        border: none;
-        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 40px;
+        padding: 0 18px;
+        border: 0;
+        border-radius: 999px;
         cursor: pointer;
         font-size: 14px;
         font-weight: 600;
-        transition: all 0.2s;
+        line-height: 1.2;
+        white-space: nowrap;
+        transition: background-color 0.15s ease, color 0.15s ease;
+      }
+      #qu-gpa-calculator-modal .gpa-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
       }
       #qu-gpa-calculator-modal .gpa-btn-primary {
-        background: #667eea;
-        color: white;
+        background: #0E7490;
+        color: #FFFFFF;
       }
-      #qu-gpa-calculator-modal .gpa-btn-primary:hover {
-        background: #5568d3;
+      #qu-gpa-calculator-modal .gpa-btn-primary:hover:not(:disabled) {
+        background: #155E75;
       }
       #qu-gpa-calculator-modal .gpa-btn-secondary {
-        background: #48bb78;
-        color: white;
+        background: rgba(14, 116, 144, 0.10);
+        color: #0E7490;
       }
-      #qu-gpa-calculator-modal .gpa-btn-secondary:hover {
-        background: #38a169;
+      #qu-gpa-calculator-modal .gpa-btn-secondary:hover:not(:disabled) {
+        background: rgba(14, 116, 144, 0.18);
       }
       #qu-gpa-calculator-modal .gpa-btn-danger {
-        background: #e53e3e;
-        color: white;
+        background: #FDECEA;
+        color: #B42318;
       }
-      #qu-gpa-calculator-modal .gpa-btn-danger:hover {
-        background: #c53030;
+      #qu-gpa-calculator-modal .gpa-btn-danger:hover:not(:disabled) {
+        background: #FBD9D5;
+      }
+      #qu-gpa-calculator-modal td .gpa-btn {
+        width: 36px;
+        min-height: 36px;
+        padding: 0;
+        font-size: 18px;
+        margin-inline-end: 4px;
       }
       #qu-gpa-calculator-modal .gpa-results {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        color: white;
+        background: #0E7490;
+        color: #FFFFFF;
         padding: 20px;
-        border-radius: 8px;
+        border-radius: 18px;
         margin-top: 20px;
       }
       #qu-gpa-calculator-modal .gpa-results h3 {
-        margin: 0 0 15px 0;
-        color: white;
+        margin: 0 0 12px 0;
+        color: #FFFFFF;
+        font-size: 16px;
+        font-weight: 600;
+        opacity: 0.9;
       }
       #qu-gpa-calculator-modal .gpa-result-item {
         display: flex;
         justify-content: space-between;
+        align-items: center;
         margin-bottom: 10px;
-        font-size: 16px;
+        font-size: 15px;
       }
       #qu-gpa-calculator-modal .gpa-result-big {
         font-size: 28px;
@@ -351,29 +409,31 @@ class GPACalculatorModal {
       }
       #qu-gpa-calculator-modal .gpa-actions {
         display: flex;
+        flex-wrap: wrap;
         gap: 10px;
         margin-top: 20px;
       }
       #qu-gpa-calculator-modal .gpa-close-btn {
         position: absolute;
-        top: 15px;
-        ${currentLanguage === 'ar' ? 'left' : 'right'}: 15px;
-        background: none;
+        top: 16px;
+        ${currentLanguage === 'ar' ? 'left' : 'right'}: 16px;
+        background: #F1F4F8;
         border: none;
-        font-size: 28px;
+        font-size: 24px;
+        line-height: 1;
         cursor: pointer;
-        color: #666;
-        width: 32px;
-        height: 32px;
+        color: #3C4A5C;
+        width: 36px;
+        height: 36px;
         display: flex;
         align-items: center;
         justify-content: center;
         border-radius: 50%;
-        transition: all 0.2s;
+        transition: background-color 0.15s ease;
       }
       #qu-gpa-calculator-modal .gpa-close-btn:hover {
-        background: #f0f0f0;
-        color: #333;
+        background: #E4E9F0;
+        color: #1B2533;
       }
     `;
     document.head.appendChild(style);
@@ -470,7 +530,7 @@ class GPACalculatorModal {
           <td>
             <button class="gpa-btn gpa-btn-secondary" 
                     data-action="duplicate" 
-                    title="${t('duplicate')}">📋</button>
+                    title="${t('duplicate')}" aria-label="${t('duplicate')}"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></button>
             <button class="gpa-btn gpa-btn-danger" 
                     data-action="remove" 
                     ${this.courses.length === 1 ? 'disabled' : ''}
@@ -754,8 +814,18 @@ function checkForAcademicRecordTitle(): boolean {
   return false;
 }
 
-// Function to check if we're on the academic record page (by checking for title)
+// The new portal (2026) has a side menu that lists "السجل الأكاديمي" on every page
+// (#menu-form, and its search index #qMenuData), so the title text can't identify the page there.
+function isNewPortalLayout(): boolean {
+  return !!document.querySelector('#qMenuData, #menu-form .qMenuFly');
+}
+
+// Function to check if we're on the academic record page
 function isAcademicRecordPage(): boolean {
+  // New portal: the record has a summary table (table.trSum) for each term
+  if (document.querySelector('.trSem table.trSum')) return true;
+  if (isNewPortalLayout()) return false;
+  // Old portal: the page shows the "السجل الأكاديمي" title
   return checkForAcademicRecordTitle();
 }
 
@@ -775,39 +845,46 @@ function injectGPACalculatorButton() {
   const button = document.createElement('button');
   button.id = 'qu-gpa-calculator-btn';
   button.type = 'button'; // Prevent form submission
-  button.innerHTML = t('buttonText');
+  button.innerHTML = gpaButtonLabel();
+  // Same look as the extract courses button (contentScript.ts): a teal pill with a stroke icon
   button.style.cssText = `
-    margin: 0 0 0 8px;
-    padding: 12px 32px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    border: none;
-    border-radius: 6px;
-    font-size: 16px;
-    font-weight: 600;
-    cursor: pointer;
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
-    transition: all 0.3s;
-    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
-    direction: ${currentLanguage === 'ar' ? 'rtl' : 'ltr'};
-    white-space: nowrap;
-    min-height: 44px;
-    min-width: 200px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    vertical-align: middle;
+    position: relative !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 8px !important;
+    margin: 0 0 0 8px !important;
+    width: auto !important;
+    min-height: 44px !important;
+    background: #0E7490 !important;
+    color: #FFFFFF !important;
+    border: 0 !important;
+    padding: 0 20px !important;
+    border-radius: 999px !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    line-height: 1.2 !important;
+    cursor: pointer !important;
+    box-shadow: 0 2px 8px rgba(14, 116, 144, 0.25) !important;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease !important;
+    font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif !important;
+    white-space: nowrap !important;
+    user-select: none !important;
+    vertical-align: middle !important;
+    direction: ${currentLanguage === 'ar' ? 'rtl' : 'ltr'} !important;
   `;
 
+  // Calm hover, like the extract button: slightly darker and lifted
   button.addEventListener('mouseenter', () => {
-    button.style.transform = 'translateY(-2px)';
-    button.style.boxShadow = '0 6px 20px rgba(102, 126, 234, 0.6)';
+    button.style.setProperty('transform', 'translateY(-1px)', 'important');
+    button.style.setProperty('box-shadow', '0 6px 16px rgba(14, 116, 144, 0.30)', 'important');
+    button.style.setProperty('filter', 'brightness(0.92)', 'important');
   });
 
   button.addEventListener('mouseleave', () => {
-    button.style.transform = 'translateY(0)';
-    button.style.boxShadow = '0 4px 12px rgba(102, 126, 234, 0.4)';
+    button.style.setProperty('transform', 'translateY(0)', 'important');
+    button.style.setProperty('box-shadow', '0 2px 8px rgba(14, 116, 144, 0.25)', 'important');
+    button.style.setProperty('filter', 'none', 'important');
   });
 
   button.addEventListener('click', (e) => {
@@ -823,6 +900,15 @@ function injectGPACalculatorButton() {
 
   // Function to find and insert button next to "* هذا السجل لا يستخدم للأغراض الرسمية"
   function insertButtonAtTarget() {
+    // New portal layout (2026): the notice is a chip (.trWarnChip) in the row at the top of the record
+    const warnChip = document.querySelector('.trWarnChip');
+    if (warnChip) {
+      button.style.setProperty('margin', '0', 'important');
+      warnChip.insertAdjacentElement('afterend', button);
+      return true;
+    }
+
+    // Old portal layout
     // Strategy 1: Find the td with class "fontTextRed" containing "هذا السجل لا يستخدم للأغراض الرسمية"
     const fontTextRedTds = document.querySelectorAll('td.fontTextRed');
     let targetTd: HTMLTableCellElement | null = null;
@@ -919,7 +1005,7 @@ loadLanguage();
 // Inject button when page loads - similar to course extractor button
 function injectGPACalculatorButtonOnLoad() {
   // Check if title exists (page might have loaded dynamically)
-  const hasTitle = checkForAcademicRecordTitle();
+  const hasTitle = isAcademicRecordPage();
   
   if (hasTitle) {
     // Title found - inject button
@@ -927,7 +1013,7 @@ function injectGPACalculatorButtonOnLoad() {
     
     // Also listen for DOM changes to detect when title appears/disappears
     const domObserver = new MutationObserver(() => {
-      const titleExists = checkForAcademicRecordTitle();
+      const titleExists = isAcademicRecordPage();
       const button = document.getElementById('qu-gpa-calculator-btn');
       
       if (titleExists && !button) {
@@ -992,8 +1078,8 @@ function injectGPACalculatorButtonOnLoad() {
           currentLanguage = newLang;
           const button = document.getElementById('qu-gpa-calculator-btn');
           if (button) {
-            button.innerHTML = t('buttonText');
-            button.style.direction = currentLanguage === 'ar' ? 'rtl' : 'ltr';
+            button.innerHTML = gpaButtonLabel();
+            button.style.setProperty('direction', currentLanguage === 'ar' ? 'rtl' : 'ltr', 'important');
           }
         }
       }

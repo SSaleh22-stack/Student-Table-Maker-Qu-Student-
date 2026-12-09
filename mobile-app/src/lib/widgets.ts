@@ -14,6 +14,7 @@ import type { Lang } from '@/lib/i18n';
 import { blocksOf } from '@/lib/schedule';
 import { dateKey, type Task } from '@/lib/tasks';
 import type { Course } from '@/lib/types';
+import { displayCode } from '@/lib/courseCode';
 
 export interface WidgetLecture {
   code: string;
@@ -69,7 +70,7 @@ const toWidgetTask = (t: Task): WidgetTask => ({
   title: t.title,
   date: t.date,
   time: t.time,
-  code: t.courseCode,
+  code: t.courseCode ? displayCode(t.courseCode) : t.courseCode,
   bar: t.courseCode ? getCourseTheme(t.courseCode).bar : undefined,
   done: t.done,
   completedAt: t.completedAt,
@@ -107,7 +108,7 @@ export function buildWidgetSnapshot(p: {
       .filter((b) => b.end > b.start)
       .map(
         (b): WidgetLecture => ({
-          code: course.code,
+          code: displayCode(course.code),
           name: course.name || course.code,
           section: course.section ?? '',
           kind: activityLabel(course) ?? '',

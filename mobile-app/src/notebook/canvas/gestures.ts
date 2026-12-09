@@ -504,9 +504,8 @@ function handleHold(x: Ctx, s: DrawState, js: Js, u: HoldUpdate): void {
         x.ringOn.set(true);
         scheduleOnRN(setCandidate, { variant: c.variant, sides: c.sides });
       }
-    } else if (straightLongEnough(x, s)) {
-      x.ringOn.set(true);
     }
+    // The highlighter's straighten hold shows no ring: the line just becomes straight when it fires.
   }
   if (x.ringOn.get()) holdProgress.set(u.progress);
   if (!u.justFired) return;

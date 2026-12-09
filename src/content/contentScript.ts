@@ -420,7 +420,7 @@ function injectExtractButton() {
 
       const courses = extractCoursesFromDom(document);
       
-      console.log(`Extracted ${courses.length} courses from ${document.querySelectorAll('tbody tr[class^="ROW"]').length} rows`);
+      console.log(`Extracted ${courses.length} courses`);
       
       // Verify __originalIndex is present on all courses
       const coursesWithoutIndex = courses.filter((c: any) => c.__originalIndex === undefined);
@@ -604,6 +604,23 @@ function injectExtractButton() {
 
   // Function to find and insert button at the target location
   function insertButtonAtTarget() {
+    // New portal layout (2026): the filter card ends with a row of counts (عدد المقررات, الشعبة,
+    // مفتوحة, مغلقة). The button goes at the end of that row; without the row, under the filters.
+    const chipsRow = document.getElementById('ocChips');
+    const filters = document.querySelector('.ocFilt');
+    if (chipsRow || filters) {
+      button.style.setProperty('margin', '0', 'important');
+      if (chipsRow) {
+        button.style.setProperty('margin-inline-start', 'auto', 'important');
+        chipsRow.appendChild(button);
+      } else {
+        button.style.setProperty('margin-top', '12px', 'important');
+        filters!.insertAdjacentElement('afterend', button);
+      }
+      return true;
+    }
+
+    // Old portal layout
     // Strategy 1: Find the semester select table (the specific location user marked)
     // Look for the select element with id "myForm:semesterSelect"
     const semesterSelect = document.querySelector('#myForm\\:semesterSelect, select[name="myForm:semesterSelect"]');

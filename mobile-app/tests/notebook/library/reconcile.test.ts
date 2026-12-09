@@ -98,6 +98,24 @@ describe('planReconcile', () => {
     assert.equal(plan.upserts[0].readOnly, true);
     assert.deepEqual(plan.removeIds, []);
   });
+
+  test("the page count leaves out the editor's empty next page", () => {
+    const three = { pageIds: ['p1', 'p2', 'p3'] };
+    const count = (d: DiskNotebook, prev?: IndexEntry) =>
+      planReconcile({ ...emptyIndex(), entries: prev ? [prev] : [] }, [d]).upserts[0]?.pageCount ?? prev?.pageCount;
+    // Last page read: empty paper is left out, a page with content counts.
+    assert.equal(count(ok(nb('a', three), { lastBlank: true })), 2);
+    assert.equal(count(ok(nb('a', three), { lastBlank: false })), 3);
+    // An old entry that still counted the empty page is corrected.
+    assert.equal(count(ok(nb('a', three), { lastBlank: true }), entry('a', { pageCount: 3 })), 2);
+    // Last page not read: the count the editor saved holds while it fits the pages on disk.
+    assert.equal(count(ok(nb('a', three)), entry('a', { pageCount: 2 })), 2);
+    assert.equal(count(ok(nb('a', three)), entry('a', { pageCount: 3 })), 3);
+    assert.equal(count(ok(nb('a', three)), entry('a', { pageCount: 1 })), 3);
+    assert.equal(count(ok(nb('a', three))), 3);
+    // A one-page notebook always counts its page.
+    assert.equal(count(ok(nb('a'), { lastBlank: true })), 1);
+  });
 });
 
 describe('scanNotebooks', () => {
@@ -126,5 +144,33 @@ describe('scanNotebooks', () => {
     const lazy = await scanNotebooks(fs, ROOT, { needCover: () => false });
     const la = lazy.find((d) => d.id === 'a');
     assert.ok(la && la.state === 'ok' && la.cover === null);
+  });
+
+  test('reads the last page for the page count only when asked', async () => {
+    const ROOT = '/root/nbs';
+    const L = nbLayout(ROOT);
+    const fs = createMemFs({ dirs: [L.staging, L.inbox] });
+    const paper = { kind: 'paper' as const, paper: { style: 'lined' as const, color: 'white' as const, size: 'a4' as const } };
+    // A PDF page with nothing written on it still counts: only an empty paper page is the next page.
+    const pdf = { kind: 'pdf' as const, fileId: 'f', pageIndex: 0, rotation: 0 as const };
+    const write = async (id: string, lastIsPdf: boolean) => {
+      const n = L.notebook(id);
+      await fs.mkdirp(n.pagesDir);
+      await writeJsonAtomic(fs, n.page('p1'), makePageFile({ id: 'p1', size: { w: 10, h: 10 }, background: pdf, items: [] }, { rev: 1, savedAt: T0 }));
+      await writeJsonAtomic(fs, n.page('p2'), makePageFile({ id: 'p2', size: { w: 10, h: 10 }, background: lastIsPdf ? pdf : paper, items: [] }, { rev: 1, savedAt: T0 }));
+      await writeJsonAtomic(fs, n.json, makeNotebookFile(nb(id, { pageIds: ['p1', 'p2'] }), { rev: 1, savedAt: T0, app: 't' }));
+    };
+    await write('blank', false);
+    await write('full', true);
+    const lastBlank = (disk: DiskNotebook[], id: string) => {
+      const d = disk.find((x) => x.id === id);
+      return d && d.state === 'ok' ? d.lastBlank : 'missing';
+    };
+    const all = await scanNotebooks(fs, ROOT);
+    assert.equal(lastBlank(all, 'blank'), true);
+    assert.equal(lastBlank(all, 'full'), false);
+    const lazy = await scanNotebooks(fs, ROOT, { needLast: (id) => id === 'full' });
+    assert.equal(lastBlank(lazy, 'blank'), undefined);
+    assert.equal(lastBlank(lazy, 'full'), false);
   });
 });

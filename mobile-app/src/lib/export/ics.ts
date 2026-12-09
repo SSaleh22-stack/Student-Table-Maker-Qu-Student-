@@ -7,6 +7,7 @@ import { activityLabel, slotsOf } from '@/lib/courses';
 import type { Course } from '@/lib/types';
 
 import { addDays, ymd } from './dates';
+import { displayCode } from '@/lib/courseCode';
 
 const TZID = 'Asia/Riyadh';
 const BYDAY: Record<string, string> = { Sun: 'SU', Mon: 'MO', Tue: 'TU', Wed: 'WE', Thu: 'TH', Fri: 'FR', Sat: 'SA' };
@@ -107,7 +108,7 @@ export const buildIcs = (chosen: Course[], { start, weeks, reminderMinutes }: Ic
         `DTSTART;TZID=${TZID}:${localStamp(first, slot.startTime)}`,
         `DTEND;TZID=${TZID}:${localStamp(first, slot.endTime)}`,
         `RRULE:FREQ=WEEKLY;BYDAY=${days.map((d) => BYDAY[d]).join(',')};UNTIL=${until}`,
-        `SUMMARY:${text(`${section.code} ${section.name}${activity && activity !== 'نظري' && activity !== 'Lecture' ? ` (${activity})` : ''}`)}`,
+        `SUMMARY:${text(`${displayCode(section.code)} ${section.name}${activity && activity !== 'نظري' && activity !== 'Lecture' ? ` (${activity})` : ''}`)}`,
         ...(room ? [`LOCATION:${text(room)}`] : []),
         `DESCRIPTION:${text(details.join('\n'))}`
       );
@@ -115,7 +116,7 @@ export const buildIcs = (chosen: Course[], { start, weeks, reminderMinutes }: Ic
         lines.push(
           'BEGIN:VALARM',
           'ACTION:DISPLAY',
-          `DESCRIPTION:${text(section.code)}`,
+          `DESCRIPTION:${text(displayCode(section.code))}`,
           `TRIGGER:-PT${reminderMinutes}M`,
           'END:VALARM'
         );

@@ -24,7 +24,7 @@ import { useAppData } from '@/store/AppData';
 type State =
   | { kind: 'reading' }
   | { kind: 'extracting'; html: string }
-  | { kind: 'done'; courses: Course[] }
+  | { kind: 'done'; courses: Course[]; lost: Course[] }
   | { kind: 'empty' }
   | { kind: 'error'; message: string };
 
@@ -94,8 +94,8 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
         setState({ kind: 'error', message: NO_COURSES() });
         return;
       }
-      importCourses(courses);
-      setState({ kind: 'done', courses });
+      const lost = importCourses(courses);
+      setState({ kind: 'done', courses, lost });
     },
     [importCourses],
   );
@@ -154,7 +154,7 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
   const onPageMessage = useCallback(
     (data: string) => {
       const msg = parsePortalMessage(data);
-      if (msg?.type === 'scan') return;
+      if (msg?.type === 'scan' || msg?.type === 'studentPortal') return;
       // PageExtractor answers once: anything unreadable is a failure, never a wait.
       if (!msg || msg.type === 'error') {
         setState({ kind: 'error', message: tr('تعذّر قراءة المقررات من هذه الصفحة.', 'Could not read the courses from this page.') });
@@ -207,6 +207,7 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
       {state.kind === 'done' ? (
         <ImportedSheet
           courses={state.courses}
+          lost={state.lost}
           short={win.height < 520}
           onDone={() => router.dismissTo('/timetable')}
           onAgain={toImport}

@@ -16,12 +16,13 @@ import { NbSheet } from '@/notebook/ui/NbSheet';
 import { showToast } from '@/notebook/ui/toast';
 
 import { notebookTitle } from './NotebookCard';
+import { displayCode } from '@/lib/courseCode';
 
 /** The name of a place: the course code and name, the folder name, or 'بدون مجلد'. */
 export function locationName(loc: LocationKey, store: Pick<NotebooksStore, 'courseFolders' | 'folders'>): string {
   if (loc.kind === 'course') {
     const c = store.courseFolders.find((x) => x.code === loc.code);
-    return c && c.name && c.name !== c.code ? `${c.code} — ${c.name}` : loc.code;
+    return c && c.name && c.name !== c.code ? `${displayCode(c.code)} — ${c.name}` : displayCode(loc.code);
   }
   if (loc.kind === 'folder') return store.folders.find((f) => f.id === loc.id)?.name ?? tr('مجلد', 'Folder');
   return tr('بدون مجلد', 'No folder');

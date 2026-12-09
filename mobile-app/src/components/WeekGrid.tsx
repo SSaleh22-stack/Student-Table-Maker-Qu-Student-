@@ -9,6 +9,7 @@ import { fromStart, ltr, row } from '@/lib/rtl';
 import { blocksOf, blocksOverlap, gridHours, layoutDay, markedBlocks } from '@/lib/schedule';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { displayCode } from '@/lib/courseCode';
 
 interface WeekGridProps {
   chosen: Course[];
@@ -217,7 +218,7 @@ export function WeekGrid({
                       adjustsFontSizeToFit={squeezed}
                       minimumFontScale={0.6}
                       style={{ lineHeight: Math.round(codeSize * 1.4) }}>
-                      {it.course.code}
+                      {displayCode(it.course.code)}
                     </AppText>
                     {/* The time, not the room: the room is in the details shown on tap. */}
                     {h > 30 ? (
@@ -233,10 +234,15 @@ export function WeekGrid({
                       </AppText>
                     ) : null}
                     {!compact && h > (big ? 64 : 56) ? (
+                      // Blocks side by side (a clash) are narrow: their name may take two lines, a
+                      // little smaller, instead of being cut after a word ("التفاضل وا...").
                       <AppText
-                        size={tall ? 13 : big ? 12 : 11}
+                        size={squeezed ? (big ? 11 : 10) : tall ? 13 : big ? 12 : 11}
                         color={fg}
-                        numberOfLines={h < 96 ? 1 : tall ? 3 : 2}
+                        numberOfLines={squeezed ? 2 : h < 96 ? 1 : tall ? 3 : 2}
+                        // Narrower still in the export preview: shrink a little rather than cut "علوم الحا…".
+                        adjustsFontSizeToFit={squeezed}
+                        minimumFontScale={0.75}
                         style={{ opacity: 0.9 }}>
                         {it.course.name}
                       </AppText>

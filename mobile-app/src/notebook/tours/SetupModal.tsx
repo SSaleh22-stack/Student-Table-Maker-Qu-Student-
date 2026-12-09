@@ -46,6 +46,7 @@ import { ChipGroup } from '@/notebook/ui/LocationChips';
 import { NbModal, nbModalBodyWidth } from '@/notebook/ui/NbModal';
 import { PAPER_STYLE_ORDER, PaperTileArt, paperStyleLabel } from '@/notebook/ui/PaperPicker';
 import { ToggleRow } from '@/notebook/ui/ToggleRow';
+import { penModeSubtitle } from '@/notebook/settings/WritingSection';
 
 export interface SetupModalFullProps extends SetupModalProps {
   /**
@@ -252,10 +253,7 @@ function SetupBody({ enableBackup, isTablet, backupUi, settings, setSettings, on
               <ChoiceCard
                 icon="pencilTip"
                 title={tr('بالقلم', 'With a pen')}
-                sub={tr(
-                  'تكتب بقلم آبل أو قلم سامسونج، والإصبع للتمرير والتكبير فقط.',
-                  'You write with an Apple Pencil or an S Pen; your finger only scrolls and zooms.',
-                )}
+                sub={penModeSubtitle()}
                 selected={input === 'pen'}
                 onPress={() => setInput('pen')}
                 width={choiceW}

@@ -159,6 +159,32 @@ function detectLikertTableMapping(): LikertTableMapping | null {
   return null;
 }
 
+/** The Likert answer a radio stands for, from its own label (new portal: <label class="evOpt">موافق <input></label>). */
+function likertValueOfLabel(radio: HTMLInputElement): LikertValue | null {
+  const label = (radio.labels && radio.labels[0]) || radio.closest('label');
+  const text = (label?.textContent || '').replace(/\s+/g, ' ').trim();
+  switch (text) {
+    case 'موافق بشدة':
+      return 'STRONGLY_AGREE';
+    case 'موافق':
+      return 'AGREE';
+    case 'غير متأكد':
+    case 'محايد':
+      return 'NEUTRAL';
+    case 'غير موافق':
+      return 'DISAGREE';
+    case 'غير موافق بشدة':
+      return 'STRONGLY_DISAGREE';
+    default:
+      return null;
+  }
+}
+
+/** The element holding one question: a table row on the old portal, a .evQ block on the new one. */
+function questionOf(radio: HTMLInputElement): Element | null {
+  return radio.closest('tr') || radio.closest('.evQ');
+}
+
 /**
  * Choose the appropriate radio for a group based on target choice
  */
@@ -167,6 +193,11 @@ function chooseRadioForGroup(
   tableMapping: LikertTableMapping | null
 ): HTMLInputElement | null {
   if (group.radios.length === 0) return null;
+
+  // Strategy 0: the radio whose own label is the target answer (new portal). The new portal's
+  // values (1111 = موافق بشدة … 1115 = غير موافق بشدة) run opposite to the value heuristic below.
+  const labelled = group.radios.find((r) => likertValueOfLabel(r) === targetChoice);
+  if (labelled) return labelled;
 
   // Strategy A: Use table mapping if available
   if (tableMapping) {
@@ -264,21 +295,24 @@ function applySelection(): { success: boolean; count: number; error?: string } {
     const firstRadio = group.radios[0];
     let shouldUseNeutral = false;
     if (firstRadio) {
-      const row = firstRadio.closest('tr');
-      if (row) {
-        const rowText = row.textContent || '';
+      const question = questionOf(firstRadio);
+      if (question) {
+        const rowText = question.textContent || '';
         if (rowText.includes('ظلل خانة غير متأكد')) {
           shouldUseNeutral = true;
         }
       }
     }
-    
+
     let targetRadio: HTMLInputElement | null = null;
-    
+
     if (shouldUseNeutral) {
       // Find the NEUTRAL option for this specific question
       const row = firstRadio.closest('tr');
-      if (row) {
+      const labelledNeutral = group.radios.find((r) => likertValueOfLabel(r) === 'NEUTRAL');
+      if (labelledNeutral) {
+        targetRadio = labelledNeutral;
+      } else if (row) {
         // Look for radio buttons in this row that correspond to NEUTRAL
         const neutralRadios = group.radios.filter(radio => {
           const radioRow = radio.closest('tr');
@@ -342,15 +376,17 @@ function undoSelection(): { success: boolean; count: number } {
     const saved = snapshot![group.name];
     if (!saved) return;
 
-    // Try to find the saved radio by ID first, then by value
+    // Find the saved radio in its own group: by value first (the new portal repeats one id on
+    // all of a question's choices), then by id
     let targetRadio: HTMLInputElement | null = null;
 
-    if (saved.radioId) {
-      targetRadio = document.getElementById(saved.radioId) as HTMLInputElement;
+    if (saved.value) {
+      targetRadio = group.radios.find((r) => r.value === saved.value) || null;
     }
 
-    if (!targetRadio && saved.value) {
-      targetRadio = group.radios.find((r) => r.value === saved.value) || null;
+    if (!targetRadio && saved.radioId) {
+      const byId = document.getElementById(saved.radioId) as HTMLInputElement | null;
+      targetRadio = byId && group.radios.includes(byId) ? byId : null;
     }
 
     if (targetRadio && targetRadio !== group.checkedRadio) {
@@ -694,9 +730,10 @@ function updateWidgetText() {
 }
 
 /**
- * Inject button before a specific row element
+ * Inject the controls before an element: the first question row (old portal) or the first
+ * question card (new portal)
  */
-function injectButtonBeforeRow(row: HTMLTableRowElement) {
+function injectButtonBeforeRow(row: Element) {
   // Check if button already exists
   if (document.getElementById('qu-review-table-button')) {
     console.log('QU Review Autofill: Button already exists, skipping injection');
@@ -1113,6 +1150,19 @@ function injectTableButton() {
 
   console.log('QU Review Autofill: Attempting to find target row...');
   console.log('QU Review Autofill: Current URL:', window.location.href);
+
+  // New portal layout (2026): each section of questions is a card (section.evCard) and each
+  // question a .evQ block with one <label class="evOpt"> per answer. The controls go above the
+  // first question card, under the course info card.
+  const firstQuestionRadio = document.querySelector('.evQ input[type="radio"]');
+  if (firstQuestionRadio) {
+    const firstCard = firstQuestionRadio.closest('section.evCard, .evCard') || firstQuestionRadio.closest('.evQ');
+    if (firstCard) {
+      console.log('QU Review Autofill: New portal layout, injecting before the first question card');
+      injectButtonBeforeRow(firstCard);
+      return;
+    }
+  }
 
   // Strategy 1: Look for the row containing "أسئلة خاصة ببداية المقرر"
   const allRows = Array.from(document.querySelectorAll('tr'));

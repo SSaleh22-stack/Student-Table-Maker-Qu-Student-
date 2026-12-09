@@ -34,15 +34,15 @@
  */
 import { router } from 'expo-router';
 import { useMemo, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { tr, useLang } from '@/lib/i18n';
-import { fromEnd, row } from '@/lib/rtl';
-import { colors, shadow } from '@/lib/theme';
+import { row } from '@/lib/rtl';
+import { colors } from '@/lib/theme';
 import { TOUR_TARGETS } from '@/notebook/contracts/tours';
 import { encodeLoc, type IndexEntry } from '@/notebook/core/model';
 import { isolate } from '@/notebook/core/text/bidi';
@@ -120,26 +120,28 @@ export function NbScreenHeader({ title, subtitle, badge, onBack, actions, action
   );
 }
 
-/** The floating 'مذكرة جديدة' button (Figma fab), at the reading-end bottom corner. */
-export function NewNotebookFab({ label, onPress, targetRef, icon = 'plus' }: { label: string; onPress: () => void; targetRef?: Ref<ComponentRef<typeof View>>; icon?: 'plus' | 'folderPlus' }) {
-  const insets = useSafeAreaInsets();
+/**
+ * 'مذكرة جديدة' (or 'مجلد جديد') in the header: an accent pill with its name, a round + on phones.
+ * It used to float at the bottom corner, where it covered the name of the card under it.
+ */
+export function NewNotebookButton({ label, onPress, targetRef, icon = 'plus' }: { label: string; onPress: () => void; targetRef?: Ref<ComponentRef<typeof View>>; icon?: 'plus' | 'folderPlus' }) {
   const compact = useWidthClass() === 'compact';
   return (
-    <View
-      ref={targetRef}
-      collapsable={false}
-      pointerEvents="box-none"
-      style={[styles.fabWrap, { bottom: insets.bottom + (compact ? 16 : 28) }, fromEnd(Math.max(insets.left, insets.right) + (compact ? 16 : 32))]}>
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        style={({ pressed }) => [styles.fab, { flexDirection: row }, shadow, pressed && styles.pressed]}>
-        <Icon name={icon} size={22} color={colors.surface} />
-        <AppText size={17} weight="bold" color={colors.surface} numberOfLines={1}>
-          {label}
-        </AppText>
-      </Pressable>
+    <View ref={targetRef} collapsable={false}>
+      {compact ? (
+        <CircleButton icon={icon} label={label} onPress={onPress} tone="accent" size={NB_HEADER_BUTTON_COMPACT} />
+      ) : (
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          style={({ pressed }) => [styles.newButton, { flexDirection: row, height: NB_HEADER_BUTTON }, pressed && styles.pressed]}>
+          <Icon name={icon} size={20} color={colors.surface} />
+          <AppText size={15} weight="bold" color={colors.surface} numberOfLines={1}>
+            {label}
+          </AppText>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -166,7 +168,6 @@ export default function LibraryScreen() {
   const now = useNow();
   const cls = useWidthClass();
   const compact = cls === 'compact';
-  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
   const [query, setQuery] = useState('');
@@ -236,6 +237,9 @@ export default function LibraryScreen() {
         <>
           <CircleButton icon="settings" label={tr('إعدادات المذكرات', 'Notebook settings')} onPress={openNotebookSettings} />
           {empty ? null : <CircleButton icon="sort" label={tr('ترتيب', 'Sort')} onPress={() => setSortOpen(true)} />}
+          {store.loaded && !empty ? (
+            <NewNotebookButton label={tr('مذكرة جديدة', 'New notebook')} onPress={() => setNewOpen(true)} targetRef={newRef} />
+          ) : null}
         </>
       }
     />
@@ -375,7 +379,8 @@ export default function LibraryScreen() {
         {secs.results.length > 0 ? (
           <View style={styles.section}>
             <SectionTitle title={tr('المذكرات', 'Notebooks')} subtitle={countLabel(secs.results.length, 'notebook', lang)} />
-            <CardGrid columns={compact ? 2 : width < 1000 ? 4 : 5} gap={compact ? 12 : 24}>
+            {/* Same card size as the library's rows (4 across on a tablet, 2 on a phone). */}
+            <CardGrid columns={compact ? 2 : 4} gap={compact ? 12 : 24}>
               {notebookCards(secs.results)}
             </CardGrid>
           </View>
@@ -406,7 +411,7 @@ export default function LibraryScreen() {
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={[styles.content, { paddingHorizontal: pad, paddingBottom: insets.bottom + (empty ? 32 : 120) }]}>
+        contentContainerStyle={[styles.content, { paddingHorizontal: pad, paddingBottom: insets.bottom + 32 }]}>
         <View style={styles.inner}>
           {store.loaded && !empty ? (
             <>
@@ -421,11 +426,7 @@ export default function LibraryScreen() {
         </View>
       </ScrollView>
 
-      {sel.selecting ? (
-        <SelectionActions selection={sel} />
-      ) : store.loaded && !empty ? (
-        <NewNotebookFab label={tr('مذكرة جديدة', 'New notebook')} onPress={() => setNewOpen(true)} targetRef={newRef} />
-      ) : null}
+      {sel.selecting ? <SelectionActions selection={sel} /> : null}
 
       <NewNotebookModal visible={newOpen} onClose={() => setNewOpen(false)} />
       <NotebookActionsSheet target={actions} onClose={() => setActions(null)} />
@@ -461,13 +462,11 @@ const styles = StyleSheet.create({
   deletedRow: { alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingVertical: 10 },
   loading: { marginTop: 60 },
   emptyBody: { gap: 28, paddingTop: 40 },
-  fabWrap: { position: 'absolute' },
   inert: { opacity: 0.4 },
-  fab: {
+  newButton: {
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 24,
-    paddingVertical: 16,
+    gap: 6,
+    paddingHorizontal: 16,
     borderRadius: 999,
     backgroundColor: colors.accent,
   },

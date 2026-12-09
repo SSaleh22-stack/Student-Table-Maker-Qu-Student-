@@ -13,6 +13,7 @@ import { clashPairs, conflictCodes, examClashes } from '@/lib/schedule';
 import { goBack } from '@/lib/nav';
 import { colors } from '@/lib/theme';
 import { useAppData } from '@/store/AppData';
+import { displayCode } from '@/lib/courseCode';
 
 export default function SummaryScreen() {
   const { chosen } = useAppData();
@@ -30,7 +31,8 @@ export default function SummaryScreen() {
         <View style={{ flexDirection: row, gap: 8 }}>
           <Stat value={courses.length} label={tr('مقررات', 'Courses')} />
           <Stat value={hours} label={tr('ساعة معتمدة', 'Credit hours')} />
-          <Stat value={clashes.size} label={tr('تعارض', 'Clashes')} good={clashes.size === 0} />
+          {/* Clashes, not the courses in them: one clash between two sections counted 2. */}
+          <Stat value={pairs.length + exams.length} label={tr('تعارض', 'Clashes')} good={clashes.size === 0} />
         </View>
 
         <Card style={{ padding: 0, overflow: 'hidden' }}>
@@ -47,7 +49,7 @@ export default function SummaryScreen() {
                   <View style={[styles.bar, { backgroundColor: theme.bar }]} />
                   <View style={{ flex: 1 }}>
                     <AppText size={13.5} weight="semibold" numberOfLines={1}>
-                      {c.code} · {c.name}
+                      {displayCode(c.code)} · {c.name}
                     </AppText>
                     <AppText size={11.5} color={colors.muted}>
                       {tr('الشعبة', 'Section')} {c.section}

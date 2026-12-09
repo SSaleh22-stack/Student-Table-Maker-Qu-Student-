@@ -1,6 +1,14 @@
 import ExpoModulesCore
 import UIKit
 
+/// The control the sheet comes out of, in the root view's coordinates (React Native's measureInWindow).
+internal struct ShareAnchor: Record {
+  @Field var x: Double?
+  @Field var y: Double?
+  @Field var width: Double?
+  @Field var height: Double?
+}
+
 /**
  Shows the system share sheet for a piece of text, or for several files at once.
 
@@ -15,7 +23,7 @@ public final class TextShareModule: Module {
   public func definition() -> ModuleDefinition {
     Name("TextShare")
 
-    AsyncFunction("shareAsync") { (message: String, promise: Promise) in
+    AsyncFunction("shareAsync") { (message: String, anchor: ShareAnchor?, promise: Promise) in
       guard let viewController = self.appContext?.utilities?.currentViewController() else {
         promise.reject("ERR_TEXT_SHARE_NO_VIEW", "There is no screen to show the share sheet on")
         return
@@ -29,9 +37,19 @@ public final class TextShareModule: Module {
 
       // Anchor whatever the size class (compact ignores it): a sheet opened folded, or in half of a
       // split, turns into a popover if the window becomes regular width while it is still open
-      // (unfolding, widening the split), and a popover without an anchor crashes. No rect: the
-      // bottom middle of the view's bounds.
-      SceneGeometry.anchorPopover(of: activityController, to: viewController.view)
+      // (unfolding, widening the split), and a popover without an anchor crashes. Without an anchor
+      // from JS: the bottom middle of the view's bounds.
+      let viewBounds = viewController.view.bounds
+      SceneGeometry.anchorPopover(
+        of: activityController,
+        to: viewController.view,
+        rect: CGRect(
+          x: anchor?.x ?? viewBounds.midX,
+          y: anchor?.y ?? viewBounds.maxY,
+          width: anchor?.width ?? 0,
+          height: anchor?.height ?? 0
+        )
+      )
       if viewController.traitCollection.horizontalSizeClass == .regular {
         activityController.modalPresentationStyle = .pageSheet
       }

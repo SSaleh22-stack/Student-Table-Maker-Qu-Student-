@@ -12,7 +12,11 @@ It reads the same snapshot as the home-screen widgets, so it works without openi
 
 ## Turning it on or off
 
-In `app.json`:
+**Right now both are off** (held back from the release after 1.0.4): `app.json` has
+`["./plugins/withCarApps", { "androidAuto": false }]`. To release them, put back the settings below,
+and the CarPlay paragraph under "CarPlay" step 4 into the App Review notes in `store.config.json`.
+
+Turned on, `app.json` has:
 
 ```json
 ["./plugins/withCarApps", {
@@ -23,7 +27,9 @@ In `app.json`:
 
 Leave out a key, or set `androidAuto` to `false`, and that platform is built exactly as before.
 `android/` is generated, so after changing `androidAuto` run `npx expo prebuild --platform android --no-install`
-again before a local build. EAS builds run prebuild themselves.
+again before a local build. It rebuilds `android/` from scratch: set `versionCode` again in
+`android/app/build.gradle` afterwards (it goes back to 1), and put back `package.json`'s `android`
+and `ios` scripts, which it rewrites. EAS builds run prebuild themselves.
 
 ## Android Auto
 
@@ -67,7 +73,7 @@ again before a local build. EAS builds run prebuild themselves.
 The CarPlay screen needs the entitlement Apple granted. Without it in the provisioning profile, the
 iPhone build cannot be signed.
 
-1. Apple granted the **driving task** category, so `app.json` has
+1. Apple granted the **driving task** category, so turned on, `app.json` has
    `"carPlayEntitlement": "com.apple.developer.carplay-driving-task"`. Driving-task apps may use lists,
    grids, information and point-of-interest screens. This one is a single list.
 2. EAS can't add CarPlay entitlements to the profiles it makes. In the developer website, make an
@@ -76,8 +82,14 @@ iPhone build cannot be signed.
    Provisioning Profile › upload). The widget, Share and Safari extensions keep their own profiles.
 3. Build with EAS as usual. Test it on a real CarPlay car or head unit, or in Xcode's iOS Simulator
    (I/O › External Displays › CarPlay) on a Mac.
-4. The App Review notes in `store.config.json` already explain the CarPlay screen and how to load
-   sample lectures. Send them with `npx eas-cli metadata:push` along with the build that has CarPlay.
+4. Add this paragraph to the end of the App Review notes in `store.config.json` (it relies on the
+   sample-sections step the notes already explain), and send them with `npx eas-cli metadata:push`
+   along with the build that has CarPlay:
+
+   > CarPlay (driving task): the CarPlay screen lists the student's lectures for the day with the
+   > building of each one, and tapping a lecture opens Maps with directions to that building on campus.
+   > There is no typing, no long text and no media. With the sample sections loaded as above, it shows
+   > today's lectures; on Friday and Saturday (the Saudi weekend) it shows Sunday's.
 
 **Check first in the car:** the CarPlay scene is added beside the phone's scene, which stays
 single-window (`UIApplicationSupportsMultipleScenes: false`). Confirm the CarPlay screen connects with

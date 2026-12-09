@@ -70,7 +70,7 @@ export const LIBRARY_STEPS: readonly TourStepDef[] = [
         'اختر ورقاً فارغاً أو مسطراً، أو استورد ملف PDF، أو امسح ورقة بالكاميرا.',
         'Pick blank or lined paper, import a PDF, or scan a page with the camera.',
       ),
-    prefer: 'above',
+    prefer: 'below',
     pad: 10,
     radius: 999,
   },

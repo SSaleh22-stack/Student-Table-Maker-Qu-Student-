@@ -1,4 +1,4 @@
-import { useWindowDimensions } from 'react-native';
+import { useWindowDimensions, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** Screens at least this wide on their short side are tablets (iPad), held either way up. */
@@ -27,3 +27,9 @@ export const useColumnPadding = (max: number, pad: number) => {
   const room = width - insets.left - insets.right;
   return { paddingHorizontal: pad + Math.max(0, Math.floor((room - max) / 2)) };
 };
+
+/**
+ * How KeyboardAvoidingView keeps a form above the keyboard, on iOS and Android alike: with Android's
+ * edge-to-edge layout the window no longer shrinks for the keyboard, so the view has to make room itself.
+ */
+export const KEYBOARD_BEHAVIOR = Platform.OS === 'web' ? undefined : ('padding' as const);

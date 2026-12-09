@@ -71,7 +71,9 @@ function buildDefaults(isTablet: boolean): NotebookSettings {
     // Backup is OFF until the student turns it on (NB-85); Wi-Fi only by default (NB-86b).
     backup: { enabled: false, wifiOnly: true },
     tours: { library: 'unseen', setup: 'unseen', editor: 'unseen' },
-    calc: { open: false, docked: true, float: { x: 24, y: 120 } },
+    // Tablets dock the calculator beside the page. Phones open it as a bottom sheet that fits the screen:
+    // a phone's bottom dock is too short for the keys, so the number keys were below it.
+    calc: { open: false, docked: isTablet, float: { x: 24, y: 120 } },
   };
 }
 

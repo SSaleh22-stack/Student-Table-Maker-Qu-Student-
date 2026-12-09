@@ -11,6 +11,11 @@ const download = (href: string, name: string) => {
   a.remove();
 };
 
+/** The browser has no share popover to point: kept so the screens can call it on every platform. */
+export const setShareAnchor = (_a: { x: number; y: number; width: number; height: number } | undefined) => {};
+
+export const getShareAnchor = (): { x: number; y: number; width: number; height: number } | undefined => undefined;
+
 export async function shareFile({ name, mimeType, data }: ExportFile): Promise<void> {
   const url = URL.createObjectURL(new Blob([data as BlobPart], { type: mimeType }));
   download(url, name);

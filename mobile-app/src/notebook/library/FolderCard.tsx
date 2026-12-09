@@ -21,6 +21,7 @@ import type { CourseFolder, Id } from '@/notebook/core/model';
 import { isolate } from '@/notebook/core/text/bidi';
 import { countLabel } from '@/notebook/core/text/labels';
 import { nbRadius } from '@/notebook/theme';
+import { displayCode } from '@/lib/courseCode';
 
 /** What a folder card or a folder section stands for. */
 export type FolderTarget =
@@ -51,7 +52,7 @@ export interface FolderCardProps {
 export function FolderCard({ target, onOpen, onActions }: FolderCardProps) {
   const course = target.kind === 'course';
   const orphan = target.kind === 'course' && !target.inTimetable;
-  const pill = course ? target.code : tr('مجلد', 'Folder');
+  const pill = course ? displayCode(target.code) : tr('مجلد', 'Folder');
   const count = countLabel(target.count, 'notebook', getLang());
   const canAct = !!onActions && hasFolderActions(target);
   const act = () => {

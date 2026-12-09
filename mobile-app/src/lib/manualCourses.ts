@@ -5,6 +5,7 @@
  * A hand-added course is an ordinary section whose id starts with "manual-": the timetable,
  * summary, exports and GPA treat it like an imported one, and an import keeps it.
  */
+import { displayCode } from './courseCode.ts';
 import type { Course, TimeSlot } from './types';
 
 export const MANUAL_PREFIX = 'manual-';
@@ -181,3 +182,44 @@ export const mergeImport = (previous: Course[], imported: Course[]): Course[] =>
   const ids = new Set(imported.map((c) => c.id));
   return [...imported, ...previous.filter((c) => isManualCourse(c) && !ids.has(c.id))];
 };
+
+/** A section's identity across imports: its course code (spacing and dots ignored) and section number. */
+const sectionKey = (c: Course): string => `${displayCode(c.code)}|${(c.section ?? '').trim()}`;
+const activityOf = (c: Course): string => (c.activity ?? c.classType ?? '').trim();
+
+/**
+ * The timetable's chosen sections after an import. A section's id includes its row on the portal
+ * page, which changes (the portal's 2026 redesign numbers every row differently), so a choice whose
+ * id is gone is matched again by course code and section number (the same activity first). Sections
+ * the new import no longer offers come back in `lost`, so the student can be told.
+ */
+export function carryChoices(
+  previous: Course[],
+  chosenIds: string[],
+  next: Course[],
+): { ids: string[]; lost: Course[] } {
+  const nextIds = new Set(next.map((c) => c.id));
+  const byKey = new Map<string, Course[]>();
+  for (const c of next) {
+    const k = sectionKey(c);
+    const list = byKey.get(k);
+    if (list) list.push(c);
+    else byKey.set(k, [c]);
+  }
+  const before = new Map(previous.map((c) => [c.id, c]));
+  const ids: string[] = [];
+  const lost: Course[] = [];
+  for (const id of new Set(chosenIds)) {
+    if (nextIds.has(id)) {
+      if (!ids.includes(id)) ids.push(id);
+      continue;
+    }
+    const old = before.get(id);
+    if (!old) continue;
+    const matches = (byKey.get(sectionKey(old)) ?? []).filter((m) => !ids.includes(m.id));
+    const match = matches.find((m) => activityOf(m) === activityOf(old)) ?? matches[0];
+    if (match) ids.push(match.id);
+    else lost.push(old);
+  }
+  return { ids, lost };
+}

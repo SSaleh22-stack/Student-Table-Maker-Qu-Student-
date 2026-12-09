@@ -7,7 +7,7 @@ import { SafeAreaView } from '@/components/SafeAreaView';
 import { Button, Card, IconButton, ScreenHeader } from '@/components/ui';
 import { WebFrame, type WebFrameHandle } from '@/components/WebFrame';
 import { tr } from '@/lib/i18n';
-import { useColumnPadding, useIsTablet } from '@/lib/layout';
+import { useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { allowImportFrame } from '@/lib/portal/portal';
 import { REVIEW_AUTOFILL_BUNDLE } from '@/lib/portal/reviewAutofill.generated';
@@ -23,9 +23,12 @@ const AUTOFILL_SCRIPT = `(function(){ try { ${REVIEW_AUTOFILL_BUNDLE} } catch (e
 const steps = () => [
   tr('اضغط «فتح صفحة التقييم» وسجّل دخولك في بوابة الطالب.', 'Tap “Open the evaluation page” and sign in to the student portal.'),
   tr('افتح صفحة تقييم المقرر الذي تريد تقييمه.', 'Open the evaluation page of the course you want to rate.'),
-  tr('سيظهر زر «ملء الكل» بجانب جدول معلومات المقرر، واختر إجابتك المفضلة من القائمة بجانبه:', 'A “ملء الكل” (Fill all) button appears next to the course info table. Pick your answer from the list beside it:'),
-  tr('اضغط «ملء الكل» لتعبئة جميع الأسئلة بالخيار المحدد.', 'Tap “ملء الكل” to fill every question with the chosen answer.'),
-  tr('راجع إجاباتك، ويمكنك الضغط على «تراجع» لاستعادة الإجابات السابقة.', 'Check your answers. Tap “تراجع” (Undo) to bring back the previous ones.'),
+  tr(
+    'فوق الأسئلة سيظهر زر «ملء التقييم تلقائياً» ومعه قائمة «نوع الملء»، فاختر منها إجابتك المفضلة:',
+    'Above the questions, a “ملء التقييم تلقائياً” (Auto fill) button appears with a “نوع الملء” (Fill type) list. Pick your answer from it:',
+  ),
+  tr('اضغط «ملء التقييم تلقائياً» ثم أكّد، فتُملأ جميع الأسئلة بالخيار المحدد.', 'Tap “ملء التقييم تلقائياً” and confirm: every question gets the chosen answer.'),
+  tr('راجع إجاباتك وغيّر بنفسك ما تريد منها قبل الإرسال.', 'Check your answers and change any you want before you submit.'),
   tr('الأداة تملأ أسئلة الاختيار فقط وتترك الحقول النصية كما هي. اضغط «إرسال» في البوابة بنفسك.', 'The tool fills choice questions only and leaves text fields as they are. Tap “إرسال” (Submit) on the portal yourself.'),
 ];
 
@@ -38,7 +41,6 @@ const choices = () => [
 const features = () => [
   tr('الكشف التلقائي عن أسئلة مقياس ليكرت', 'Finds Likert-scale questions automatically'),
   tr('دعم جميع خيارات الاستجابة الخمسة (من موافق بشدة إلى غير موافق بشدة)', 'Supports all five answers (from strongly agree to strongly disagree)'),
-  tr('وظيفة التراجع لاستعادة الاختيارات السابقة', 'Undo to bring back previous choices'),
   tr('تأكيد قبل تطبيق التغييرات', 'Asks before applying changes'),
   tr('يعمل مع المحتوى الذي يُحمَّل لاحقاً في الصفحة', 'Works with content that loads later on the page'),
 ];
@@ -51,10 +53,9 @@ export default function ReviewsScreen() {
 
 function InfoView({ onOpen }: { onOpen: () => void }) {
   const tablet = useIsTablet();
-  const column = useColumnPadding(720, 24);
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet, tablet && column]}>
+      <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet]}>
         <ScreenHeader title={tr('تقييم المقررات', 'Course evaluations')} leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />} />
 
         <AppText size={14} color={colors.muted}>
@@ -164,7 +165,7 @@ function PortalView({ onClose }: { onClose: () => void }) {
       <View style={[styles.hint, { flexDirection: row }]}>
         <Icon name="info" size={14} color={colors.accentDark} />
         <AppText size={12} color={colors.text} style={{ flex: 1 }}>
-          {tr('في صفحة تقييم المقرر سيظهر زر «ملء الكل» بجانب جدول معلومات المقرر.', 'On the course evaluation page, a “ملء الكل” (Fill all) button appears next to the course info table.')}
+          {tr('في صفحة تقييم المقرر سيظهر زر «ملء التقييم تلقائياً» فوق الأسئلة.', 'On a course’s evaluation page, a “ملء التقييم تلقائياً” (Auto fill) button appears above the questions.')}
         </AppText>
       </View>
     </SafeAreaView>

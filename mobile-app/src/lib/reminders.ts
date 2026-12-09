@@ -9,7 +9,8 @@
 import { router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance, IosAuthorizationStatus } from 'expo-notifications';
-import { Platform } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 
 import { tr } from '@/lib/i18n';
 import { isLectureFollowUp, LECTURE_SLOTS } from '@/lib/lectureFollowUps';
@@ -23,6 +24,7 @@ import {
   reminderFireDate,
   type Task,
 } from '@/lib/tasks';
+import { displayCode } from '@/lib/courseCode';
 
 const CHANNEL_ID = 'tasks';
 /** Category ids must not contain ":" or "-" (expo-notifications docs). */
@@ -82,6 +84,36 @@ const ensureChannel = () => {
   return channelReady;
 };
 
+/** Whether reminders can show right now, without asking. undefined where there are none (web) or on error. */
+export function remindersAllowed(): Promise<boolean | undefined> {
+  return safely(async () => {
+    const p = await Notifications.getPermissionsAsync();
+    return p.granted || p.ios?.status === IosAuthorizationStatus.PROVISIONAL;
+  });
+}
+
+/** remindersAllowed(), checked again whenever the app comes back (the student may have changed it in Settings). */
+export function useRemindersAllowed(): boolean | undefined {
+  const [allowed, setAllowed] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    const check = () => {
+      void remindersAllowed().then((v) => {
+        if (alive) setAllowed(v);
+      });
+    };
+    check();
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') check();
+    });
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, []);
+  return allowed;
+}
+
 /** Asks for notification permission if it was never asked. Resolves to whether reminders can show. */
 export async function ensureReminderPermission(): Promise<boolean> {
   const result = await safely(async () => {
@@ -99,7 +131,7 @@ export async function ensureReminderPermission(): Promise<boolean> {
 
 /** "باقي ساعة على الموعد · 11:59 م · CS102". `withTime` is off when the lead already says the time. */
 const bodyFor = (task: Task, lead: string, withTime = true): string =>
-  [lead, withTime && task.time ? formatTime(task.time) : null, task.courseCode ?? null].filter(Boolean).join(' · ');
+  [lead, withTime && task.time ? formatTime(task.time) : null, task.courseCode ? displayCode(task.courseCode) : null].filter(Boolean).join(' · ');
 
 /**
  * The text of a custom reminder. 'before' counts down to the due time; 'at' says how far the task
@@ -284,7 +316,7 @@ export function notifyNewTasks(tasks: readonly Task[]): Promise<void> {
           identifier: `bb-new-${task.id}`,
           content: {
             title: tr('أُضيفت إلى مهامك من Blackboard', 'Added to your tasks from Blackboard'),
-            body: [task.title, when ? tr(`التسليم ${when}`, `Due ${when}`) : null, task.courseCode ?? null].filter(Boolean).join(' · '),
+            body: [task.title, when ? tr(`التسليم ${when}`, `Due ${when}`) : null, task.courseCode ? displayCode(task.courseCode) : null].filter(Boolean).join(' · '),
             data: { taskId: task.id },
             sound: 'default',
           },

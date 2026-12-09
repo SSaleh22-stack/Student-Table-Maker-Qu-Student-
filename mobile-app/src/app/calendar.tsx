@@ -151,8 +151,12 @@ export default function CalendarScreen() {
     .sort((a, b) => a.end!.iso.localeCompare(b.end!.iso));
   // The hero counts down to going back after a break, otherwise to the next event.
   const next = onBreak ? undefined : upcoming[0];
-  // Everything not yet over: events going on now first, then upcoming ones (sorted by start, so "now" comes first).
-  const notPast = sorted.filter((e) => timingOf(e.start.iso, e.end?.iso) !== 'past');
+  // Everything not yet over: events going on now first, then upcoming ones (sorted by start, so "now"
+  // comes first). Windows already listed under "مواعيد تُغلق" are left out, so none shows twice.
+  const shownClosing = new Set(closing);
+  const notPast = sorted.filter((e) => timingOf(e.start.iso, e.end?.iso) !== 'past' && !shownClosing.has(e));
+  // Something going on now in that list (a holiday) makes it "now and upcoming", not just "upcoming".
+  const anyNow = notPast.some((e) => timingOf(e.start.iso, e.end?.iso) === 'now');
 
   const updated =
     calendar.source === 'bundled'
@@ -205,7 +209,7 @@ export default function CalendarScreen() {
 
         {notPast.length > 0 ? (
           <>
-            <SectionTitle title={tr('القادمة', 'Upcoming')} />
+            <SectionTitle title={anyNow ? tr('الجارية والقادمة', 'Now and upcoming') : tr('القادمة', 'Upcoming')} />
             <View style={styles.list}>
               {notPast.map((e) => (
                 <EventRow key={`${e.title}-${e.start.iso}`} event={e} />

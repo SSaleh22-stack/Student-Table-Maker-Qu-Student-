@@ -10,6 +10,8 @@
  * - Open sections only, unless the student allows closed ones (they can't be registered online
  *   unless they open).
  * - Locked sections are always used, and the times the student is busy stay free.
+ * - A course with an instructor marked "only" is taken with one of their sections (its labs and
+ *   tutorials may have someone else).
  * - At most `maxHours` credit hours.
  *
  * WHICH COURSES GO IN
@@ -24,7 +26,7 @@
  * BEST FIRST
  * Each timetable gets a score (lower is better) from its days on campus, the waiting between
  * classes, and the student's preferences: start and finish times, a break around noon, the most
- * class time in a day, instructors to prefer or avoid. With no preference set, fewer days and
+ * class time in a day, instructors to prefer or avoid in a course. With no preference set, fewer days and
  * shorter waits still come first.
  *
  * SAME TIMES
@@ -58,9 +60,19 @@ export interface BuilderPrefs {
   noonBreak: boolean;
   /** Rather no more than this many hours of class in one day */
   maxDailyHours: number | null;
-  /** Instructor names as the portal writes them */
-  liked: string[];
-  avoided: string[];
+  /** Instructors the student chose for certain courses */
+  instructors: InstructorChoice[];
+}
+
+/** For one course: take only this instructor's sections, prefer them, or avoid them. */
+export type InstructorPick = 'only' | 'prefer' | 'avoid';
+
+export interface InstructorChoice {
+  /** The course code */
+  code: string;
+  /** The instructor's name, spaces tidied (`instructorName`) */
+  name: string;
+  pick: InstructorPick;
 }
 
 export interface BuilderInput {
@@ -117,14 +129,18 @@ export interface Suggestion {
   score: number;
 }
 
-/** A choice of the student's that narrows a course's options: a busy time, a locked section, or
- * leaving closed sections out. */
-export type Narrowing = 'busy' | 'locked' | 'closed';
+/** A choice of the student's that narrows a course's options: a busy time, a locked section, an
+ * instructor marked "only", or leaving closed sections out. */
+export type Narrowing = 'busy' | 'locked' | 'lecturer' | 'closed';
+
+/** Why a course has no way to take it. */
+export type NoOptionReason = 'closed' | 'locked' | 'lecturer' | 'busy' | 'none';
 
 export type Problem =
   /** A course with no way to take it: every section closed, locked sections that don't go
-   * together, every option at a busy time, or no sections at all */
-  | { kind: 'noOption'; code: string; reason: 'closed' | 'locked' | 'busy' | 'none' }
+   * together, no section of the "only" instructor that fits, every option at a busy time, or no
+   * sections at all */
+  | { kind: 'noOption'; code: string; reason: NoOptionReason }
   /** Two courses that never fit together: their classes always clash, or their finals share a
    * period. `unless`: the student's own choices that keep them apart; changing any one of them lets
    * them fit (all of them together when `all` is true). Empty when nothing the student chose would help. */
@@ -224,7 +240,25 @@ interface Slot {
 }
 
 /** Instructor names compared without extra spaces. */
-const norm = (name?: string) => (name ?? '').trim().replace(/\s+/g, ' ');
+export const instructorName = (name?: string) => (name ?? '').trim().replace(/\s+/g, ' ');
+const norm = instructorName;
+
+/** A course's instructors, each once in the portal's order, with the sections they teach. */
+export function instructorsOf(sections: Course[]): { name: string; sections: Course[] }[] {
+  const map = new Map<string, Course[]>();
+  for (const s of sections) {
+    const name = norm(s.instructor);
+    if (!name) continue;
+    const list = map.get(name);
+    if (list) list.push(s);
+    else map.set(name, [s]);
+  }
+  return [...map].map(([name, list]) => ({ name, sections: list }));
+}
+
+/** The instructor names chosen with `pick` for one course. */
+const chosenNames = (input: BuilderInput, code: string, pick: InstructorPick) =>
+  new Set(input.prefs.instructors.filter((c) => c.code === code && c.pick === pick).map((c) => norm(c.name)));
 
 const overlap = (a: Block, b: Block) => a.day === b.day && a.start < b.end && b.start < a.end;
 
@@ -282,8 +316,10 @@ interface Prepared {
   all: Course[][];
   choices: Choice[];
   /** Why there are no choices */
-  reason?: 'closed' | 'locked' | 'busy' | 'none';
+  reason?: NoOptionReason;
   locked: boolean;
+  /** An instructor of this course is marked "only" */
+  lecturer: boolean;
 }
 
 const NONE: ReadonlySet<Narrowing> = new Set();
@@ -301,37 +337,46 @@ function filterOptions(
   const lockedHere = sections.filter((s) => lockedIds.has(s.id));
   const withLocks =
     lockedHere.length && !skip.has('locked') ? all.filter((opt) => lockedHere.every((l) => opt.includes(l))) : all;
+  // "Only" instructors who still teach this course (a name no longer on the portal is ignored).
+  const teaching = new Set(sections.map((s) => norm(s.instructor)));
+  const only = [...chosenNames(input, sections[0]?.code ?? '', 'only')].filter((n) => teaching.has(n));
+  const withLecturer =
+    only.length && !skip.has('lecturer') ? withLocks.filter((opt) => opt.some((s) => only.includes(norm(s.instructor)))) : withLocks;
   const open =
     input.allowClosed || skip.has('closed')
-      ? withLocks
-      : withLocks.filter((opt) => opt.every((s) => s.status !== 'closed' || lockedIds.has(s.id)));
+      ? withLecturer
+      : withLecturer.filter((opt) => opt.every((s) => s.status !== 'closed' || lockedIds.has(s.id)));
   const fitting = open
     .map((opt) => ({ opt, blocks: blocksOf(opt) }))
     .filter(
       ({ blocks }) => !selfClash(blocks) && (skip.has('busy') || !blocks.some((b) => busy.some((x) => overlap(b, x)))),
     );
-  return { lockedHere, withLocks, open, fitting };
+  return { lockedHere, only, withLocks, open, fitting };
 }
 
 /** Every way to take one course under the hard rules, same-time options merged. */
 function prepareCourse(sections: Course[], input: BuilderInput, busy: Block[]): Prepared {
   const code = sections[0]?.code ?? '';
-  const liked = new Set(input.prefs.liked.map(norm));
-  const avoided = new Set(input.prefs.avoided.map(norm));
+  const liked = chosenNames(input, code, 'prefer');
+  const avoided = chosenNames(input, code, 'avoid');
 
   const all = courseOptions(sections);
-  const { lockedHere, withLocks, open, fitting } = filterOptions(sections, all, input, busy);
+  const { lockedHere, only, withLocks, open, fitting } = filterOptions(sections, all, input, busy);
+  // Without the "only" instructor: when that is enough for the course to fit, it is the reason.
+  const others = only.length ? filterOptions(sections, all, input, busy, new Set<Narrowing>(['lecturer'])) : null;
 
-  const reason =
+  const reason: NoOptionReason | undefined =
     fitting.length > 0
       ? undefined
       : all.length === 0
         ? 'none'
         : withLocks.length === 0
           ? 'locked'
-          : open.length === 0
-            ? 'closed'
-            : 'busy';
+          : others && others.fitting.length > 0
+            ? 'lecturer'
+            : (others ? others.open : open).length === 0
+              ? 'closed'
+              : 'busy';
 
   const count = (opt: Course[], names: Set<string>) => opt.filter((s) => names.has(norm(s.instructor))).length;
   const closedCount = (opt: Course[]) => opt.filter((s) => s.status === 'closed').length;
@@ -365,7 +410,7 @@ function prepareCourse(sections: Course[], input: BuilderInput, busy: Block[]): 
     };
   });
 
-  return { code, sections, all, choices, reason, locked: lockedHere.length > 0 };
+  return { code, sections, all, choices, reason, locked: lockedHere.length > 0, lecturer: only.length > 0 };
 }
 
 /** Day-by-day facts about a set of blocks, and its score. */
@@ -661,7 +706,7 @@ function pairFit(a: Shape[], b: Shape[]): 'ok' | 'time' | 'exam' {
   return timeOk ? 'exam' : 'time';
 }
 
-const NARROWINGS: Narrowing[] = ['busy', 'locked', 'closed'];
+const NARROWINGS: Narrowing[] = ['busy', 'locked', 'lecturer', 'closed'];
 
 /** Why the courses that must go in can't all fit together. */
 function diagnose(
@@ -682,7 +727,13 @@ function diagnose(
 
   // The student's choices that narrow this course.
   const narrows = (n: Narrowing, p: Prepared) =>
-    n === 'busy' ? busy.length > 0 : n === 'locked' ? p.locked : !input.allowClosed && p.sections.some((s) => s.status === 'closed');
+    n === 'busy'
+      ? busy.length > 0
+      : n === 'locked'
+        ? p.locked
+        : n === 'lecturer'
+          ? p.lecturer
+          : !input.allowClosed && p.sections.some((s) => s.status === 'closed');
   const shapes = (p: Prepared, skip: ReadonlySet<Narrowing>): Shape[] =>
     filterOptions(p.sections, p.all, input, busy, skip).fitting.map(({ opt, blocks }) => ({ blocks, periods: periodsOf(opt) }));
 

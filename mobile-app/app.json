@@ -2,7 +2,7 @@
   "expo": {
     "name": "QU Student",
     "slug": "qu-student",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -265,8 +265,7 @@
       [
         "./plugins/withCarApps",
         {
-          "androidAuto": true,
-          "carPlayEntitlement": "com.apple.developer.carplay-driving-task"
+          "androidAuto": false
         }
       ],
       "expo-secure-store",

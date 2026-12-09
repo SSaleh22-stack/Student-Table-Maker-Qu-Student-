@@ -15,6 +15,7 @@ import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import { encodeLoc, type LocationKey } from '@/notebook/core/model';
 import { useNotebooks } from '@/notebook/store/hooks';
+import { displayCode } from '@/lib/courseCode';
 
 export interface NbChipProps {
   label: string;
@@ -111,7 +112,7 @@ export function LocationChips({ value, onChange, hideUnfiled, style }: LocationC
     options.push({
       value: encodeLoc(loc),
       loc,
-      label: c.code,
+      label: displayCode(c.code),
       icon: 'notebookPen',
       accessibilityLabel: c.name && c.name !== c.code ? `${c.code}، ${c.name}` : c.code,
     });

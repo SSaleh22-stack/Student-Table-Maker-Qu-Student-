@@ -33,6 +33,7 @@ import { TOUR_TARGETS } from '@/notebook/contracts/tours';
 import { showNotebookOnHome } from '@/notebook/flags';
 import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
+import { displayCode } from '@/lib/courseCode';
 
 const DAY_KEYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** Icon card width from which all 8 services fit in one row (about 70pt each, tablet text). */
@@ -113,13 +114,6 @@ const features = (): Feature[] => [
     title: tr('الاستيراد من البوابة', 'Import from the portal'),
     text: tr('المقررات المطروحة من MyQU', 'Offered courses from MyQU'),
     href: '/import',
-  },
-  {
-    icon: 'sliders',
-    label: tr('اقتراح جدول', 'Suggest'),
-    title: tr('اقترح لي جدولاً', 'Suggest a timetable'),
-    text: tr('أفضل الجداول بلا تعارض حسب تفضيلاتك', 'The best clash-free timetables for you'),
-    href: '/builder',
   },
   {
     icon: 'calendarDays',
@@ -357,7 +351,7 @@ export default function HomeScreen() {
                         { backgroundColor: getCourseTheme(next.meeting.course.code).bg },
                       ]}>
                       <AppText size={t(12, 15)} weight="bold" color={getCourseTheme(next.meeting.course.code).text}>
-                        {next.meeting.course.code}
+                        {displayCode(next.meeting.course.code)}
                       </AppText>
                     </View>
                     <View style={{ flex: 1 }}>
@@ -673,8 +667,11 @@ const tabStyles = StyleSheet.create({
   },
   // Cards as tall as their content (the taller one sets the row height), so neither has empty space.
   bottom: { gap: 20, alignItems: 'stretch' },
+  // Its own height (not stretched to the announcements beside it), with the button right under
+  // the text, so there is no empty gap in the middle of the card.
   feedback: {
     flex: 1,
+    alignSelf: 'flex-start',
     padding: 24,
     borderRadius: 28,
     backgroundColor: colors.surface,
@@ -691,7 +688,6 @@ const tabStyles = StyleSheet.create({
     justifyContent: 'center',
   },
   feedbackBtn: {
-    marginTop: 'auto',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 20,

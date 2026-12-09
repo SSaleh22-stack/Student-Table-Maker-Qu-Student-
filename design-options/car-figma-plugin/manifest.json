@@ -1,0 +1,15 @@
+{
+  "name": "QU Car Screens",
+  "id": "qu-car-screens-local",
+  "api": "1.0.0",
+  "main": "code.js",
+  "editorType": [
+    "figma"
+  ],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": [
+      "none"
+    ]
+  }
+}

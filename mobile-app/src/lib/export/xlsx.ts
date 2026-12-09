@@ -8,6 +8,7 @@ import { isEnglish, tr } from '@/lib/i18n';
 import { activityLabel, creditHours, dayName, formatExam, hour12, slotsOf, time12, WEEK_DAYS } from '@/lib/courses';
 import { blocksOf, gridHours } from '@/lib/schedule';
 import type { Course } from '@/lib/types';
+import { displayCode } from '@/lib/courseCode';
 
 type Cell = string | number | null;
 
@@ -93,7 +94,7 @@ export const buildXlsx = (chosen: Course[]): Uint8Array => {
   const courseRows: Cell[][] = [];
   for (const s of chosen) {
     const slots = slotsOf(s);
-    const base = [s.code, s.name, s.section, activityLabel(s) ?? ''];
+    const base = [displayCode(s.code), s.name, s.section, activityLabel(s) ?? ''];
     const tail: Cell[] = [
       s.instructor ?? '',
       creditHours(s) || null,
@@ -136,7 +137,7 @@ export const buildXlsx = (chosen: Course[]): Uint8Array => {
       const here = blocks.filter((b) => b.day === day && b.start < end && b.end > start);
       maxLines = Math.max(maxLines, here.length * 2);
       return here
-        .map((b) => `${b.course.code} (${b.course.section})\n${time12(fmt(b.start))}–${time12(fmt(b.end))}`)
+        .map((b) => `${displayCode(b.course.code)} (${b.course.section})\n${time12(fmt(b.start))}–${time12(fmt(b.end))}`)
         .join('\n');
     });
     gridRows.push([`${hour12(h)}:00`, ...cells]);

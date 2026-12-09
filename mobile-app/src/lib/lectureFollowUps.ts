@@ -21,6 +21,7 @@ import type { CalendarSection } from '@/lib/calendar/parse';
 import { tr } from '@/lib/i18n';
 import { blocksOf } from '@/lib/schedule';
 import type { Course } from '@/lib/types';
+import { displayCode } from '@/lib/courseCode';
 
 const PREFIX = 'lecture-';
 const CHANNEL_ID = 'lectures';
@@ -117,7 +118,7 @@ export function syncLectureFollowUps(chosen: readonly Course[], calendar: readon
           identifier: `${PREFIX}${end.at.getTime()}-${end.code}`,
           content: {
             title: tr('هل هناك ما تضيفه إلى مهامك؟', 'Anything to add to your tasks?'),
-            body: tr(`انتهت محاضرة ${end.name} (${end.code}). اضغط لإضافة مهمة.`, `${end.name} (${end.code}) just ended. Tap to add a task.`),
+            body: tr(`انتهت محاضرة ${end.name} (${displayCode(end.code)}). اضغط لإضافة مهمة.`, `${end.name} (${displayCode(end.code)}) just ended. Tap to add a task.`),
             data: data as unknown as Record<string, unknown>,
             sound: 'default',
           },

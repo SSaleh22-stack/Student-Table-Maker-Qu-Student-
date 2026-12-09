@@ -8,11 +8,11 @@ import { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   TextInput,
   useWindowDimensions,
   View,
@@ -24,11 +24,11 @@ import { SafeAreaView } from '@/components/SafeAreaView';
 import { CustomReminderSheet } from '@/components/tasks/CustomReminderSheet';
 import { DatePickerSheet } from '@/components/tasks/DatePickerSheet';
 import { TimePickerSheet } from '@/components/tasks/TimePickerSheet';
-import { Button, Chip, IconButton, ScreenHeader } from '@/components/ui';
+import { AppSwitch, Button, Chip, IconButton, ScreenHeader } from '@/components/ui';
 import { getCourseTheme } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
 import { useScreenInsets } from '@/lib/insets';
-import { useIsTablet } from '@/lib/layout';
+import { useIsTablet, KEYBOARD_BEHAVIOR } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { ensureReminderPermission } from '@/lib/reminders';
 import { inputDir, pushToEnd, row } from '@/lib/rtl';
@@ -54,6 +54,7 @@ import {
 import { colors, fonts } from '@/lib/theme';
 import { useAppData } from '@/store/AppData';
 import { useTasks } from '@/store/Tasks';
+import { displayCode } from '@/lib/courseCode';
 
 const REPEATS: Repeat[] = ['none', 'daily', 'weekly'];
 
@@ -204,7 +205,16 @@ function TaskEditor({ id, course }: { id?: string; course?: string }) {
           'حُفظت المهمة، لكن لن يصلك التذكير حتى تسمح بالإشعارات للتطبيق من الإعدادات.',
           "The task is saved, but its reminder won't arrive until you allow notifications in Settings.",
         ),
-        [{ text: tr('حسناً', 'OK'), onPress: goBack }],
+        [
+          { text: tr('حسناً', 'OK'), onPress: goBack },
+          {
+            text: tr('الإعدادات', 'Settings'),
+            onPress: () => {
+              goBack();
+              void Linking.openSettings();
+            },
+          },
+        ],
         { cancelable: true, onDismiss: goBack },
       );
       return;
@@ -233,7 +243,7 @@ function TaskEditor({ id, course }: { id?: string; course?: string }) {
       edges={Platform.OS === 'ios' && !tablet ? ['bottom', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={KEYBOARD_BEHAVIOR}
         keyboardVerticalOffset={sheetTop}
         onLayout={(e) => {
           if (Platform.OS !== 'ios' || tablet) return;
@@ -321,7 +331,7 @@ function TaskEditor({ id, course }: { id?: string; course?: string }) {
               <AppText size={t(15, 17)} weight="medium" color={canRemind ? colors.text : colors.faint} style={{ flex: 1 }}>
                 {tr('تذكير بإشعار', 'Reminder')}
               </AppText>
-              <Switch
+              <AppSwitch
                 value={!!reminder}
                 onValueChange={(on) => {
                   setRemindOn(on);
@@ -393,7 +403,7 @@ function TaskEditor({ id, course }: { id?: string; course?: string }) {
                       style={[styles.course, { borderColor: on ? th.text : 'transparent' }]}>
                       <View style={[styles.courseInner, { backgroundColor: th.bg }]}>
                         <AppText size={t(12.5, 14)} weight="bold" color={th.text}>
-                          {code}
+                          {displayCode(code)}
                         </AppText>
                       </View>
                     </Pressable>
@@ -402,6 +412,16 @@ function TaskEditor({ id, course }: { id?: string; course?: string }) {
               </View>
             </View>
           ) : null}
+
+          {/* Save ends the form, so the keyboard never pushes it up over the date and time. */}
+          <Button
+            label={tr('حفظ المهمة', 'Save task')}
+            icon="check"
+            onPress={save}
+            disabled={!canSave}
+            loading={saving}
+            style={{ marginTop: 4 }}
+          />
 
           {editing ? (
             <Button
@@ -413,16 +433,6 @@ function TaskEditor({ id, course }: { id?: string; course?: string }) {
             />
           ) : null}
         </ScrollView>
-
-        <View style={[styles.footer, tablet && styles.footerTablet]}>
-          <Button
-            label={tr('حفظ المهمة', 'Save task')}
-            icon="check"
-            onPress={save}
-            disabled={!canSave}
-            loading={saving}
-          />
-        </View>
       </KeyboardAvoidingView>
 
       <DatePickerSheet
@@ -617,10 +627,10 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
   },
-  switchRow: { alignItems: 'center', gap: 10, minHeight: 56 },
+  // Even padding above and below instead of a minimum height: iOS drew the switch at the top of a
+  // tall row, so it sat above its label.
+  switchRow: { alignItems: 'center', gap: 10, paddingVertical: 12 },
   chips: { flexWrap: 'wrap', gap: 8 },
   course: { borderWidth: 2, borderRadius: 12, padding: 2 },
   courseInner: { borderRadius: 9, paddingHorizontal: 11, paddingVertical: 3 },
-  footer: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, backgroundColor: colors.surface },
-  footerTablet: { width: '100%', paddingHorizontal: 40, paddingBottom: 16 },
 });

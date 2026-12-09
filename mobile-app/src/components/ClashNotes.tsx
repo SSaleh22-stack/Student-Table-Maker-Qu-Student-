@@ -5,13 +5,15 @@ import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { tr } from '@/lib/i18n';
 import { dayName, formatTimeRangeShort, fromMinutes } from '@/lib/courses';
-import { row } from '@/lib/rtl';
+import { ltr, row } from '@/lib/rtl';
 import type { ClashPair, ExamClash } from '@/lib/schedule';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { codeAndSection, displayCode } from '@/lib/courseCode';
 
 /** "CS101 · 02" */
-const label = (c: Course) => `${c.code} · ${c.section}`;
+/** "MATH201 · 03", kept left to right inside Arabic text (else the first one read "03 · MATH201"). */
+const label = (c: Course) => ltr(codeAndSection(c));
 
 /** When two sections overlap, grouped by time: "الأحد، الأربعاء 10–11:30" */
 export const clashWhen = (overlaps: ClashPair['overlaps']) => {
@@ -30,7 +32,7 @@ const codes = (courses: Course[]) =>
   courses.map((c, i) => (
     <AppText key={c.code} size={11.5} weight="bold" color={colors.clash}>
       {i > 0 ? tr(' و ', ' and ') : ''}
-      {c.code}
+      {displayCode(c.code)}
     </AppText>
   ));
 
