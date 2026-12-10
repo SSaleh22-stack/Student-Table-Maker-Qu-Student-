@@ -268,3 +268,53 @@ export const OPEN_STUDENT_PORTAL_SCRIPT = `(function(){
     else { (hit.closest && hit.closest('button, [role="button"], [onclick]') || hit).click(); }
   } catch (e) { __quPost({ type: 'studentPortal', found: false }); }
 })(); true;`;
+
+/**
+ * Course evaluations inside the app (reviews.tsx): takes the student to stu-gate's «تقييم المقررات»
+ * list once per visit, the way they would go themselves. «فتح صفحة التقييم» used to land on MyQU's
+ * home, and the list sits three taps deep in stu-gate's menu.
+ *
+ * - On MyQU, once signed in (its "بوابة الطالب" tile only appears then): opens that tile, which also
+ *   signs the student in to stu-gate (stu-gate opened straight shows its own login form).
+ * - On stu-gate: once the page isn't a login form, opens the «تقييم المقررات» link of its side menu
+ *   (the menu is in every page, both the old and the new layout).
+ * Each step runs once per session (sessionStorage), so the student can then move around freely. If
+ * nothing matches (another layout), it does nothing and the student navigates as before.
+ */
+export const OPEN_EVALUATIONS_SCRIPT = `(function(){
+  try {
+    var ss = window.sessionStorage;
+    var once = function(key){ try { if (ss.getItem(key) === '1') return false; ss.setItem(key, '1'); return true; } catch (e) { return false; } };
+    var seen = function(key){ try { return ss.getItem(key) === '1'; } catch (e) { return true; } };
+    var text = function(el){ return (el.textContent || '').replace(/\\s+/g, ' ').trim(); };
+    var poll = function(step){ var n = 0; var t = setInterval(function(){ n++; if (step() || n > 24) clearInterval(t); }, 500); };
+    if (location.hostname === ${JSON.stringify(MYQU_HOST)}) {
+      if (seen('quEvalTile')) return;
+      poll(function(){
+        var tile = document.querySelector(${JSON.stringify(PORTAL_TILE)});
+        if (!tile || !tile.href || tile.href.indexOf('javascript:') === 0) return false;
+        if (!once('quEvalTile')) return true;
+        window.open = function(u){ if (u) { location.href = String(u); } return null; };
+        location.href = tile.href;
+        return true;
+      });
+      return;
+    }
+    if (location.hostname !== ${JSON.stringify(PORTAL_HOST)} || seen('quEvalList')) return;
+    if (document.querySelector('.evQ')) { once('quEvalList'); return; }
+    poll(function(){
+      if (document.querySelector('input[type="password"]')) return false;
+      var links = document.querySelectorAll('a');
+      for (var i = 0; i < links.length; i++) {
+        var label = text(links[i]);
+        if (label !== 'تقييم المقررات' && label !== 'Course Evaluation' && label !== 'Courses Evaluation') continue;
+        if (!once('quEvalList')) return true;
+        var a = links[i];
+        var href = a.getAttribute('href') || '';
+        if (href && href !== '#' && href.indexOf('javascript:') !== 0) location.href = a.href; else a.click();
+        return true;
+      }
+      return false;
+    });
+  } catch (e) {}
+})(); true;`;

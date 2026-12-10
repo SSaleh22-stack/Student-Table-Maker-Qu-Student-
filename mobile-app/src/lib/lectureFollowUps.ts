@@ -8,9 +8,11 @@
  * and the list is rebuilt whenever the app starts or comes back, the timetable or the setting
  * changes, or the calendar is read again.
  *
- * Identifiers start with `lecture-`; every rebuild cancels all of them first. iOS keeps at most 64
- * pending notifications per app, so the count is capped there (task reminders keep the rest, see
- * reminders.ts). Every function here is a no-op on web and never throws.
+ * Identifiers are `lecture-<ms>-<code>-<lang>`. A rebuild only cancels future ones that are no
+ * longer wanted and adds the missing ones (lectureFollowUpPlan.ts says why: Android shows these
+ * late, and cancelling a due one lost it). iOS keeps at most 64 pending notifications per app, so
+ * the count is capped there (task reminders keep the rest, see reminders.ts). Every function here
+ * is a no-op on web and never throws.
  */
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
@@ -18,12 +20,12 @@ import { Platform } from 'react-native';
 
 import { noClassRanges, upcomingLectureEnds, type WeeklyLecture } from '@/lib/calendar/classDays';
 import type { CalendarSection } from '@/lib/calendar/parse';
-import { tr } from '@/lib/i18n';
+import { getLang, tr } from '@/lib/i18n';
+import { FOLLOW_UP_PREFIX, isFollowUpId, planFollowUpSync } from '@/lib/lectureFollowUpPlan';
 import { blocksOf } from '@/lib/schedule';
 import type { Course } from '@/lib/types';
 import { displayCode } from '@/lib/courseCode';
 
-const PREFIX = 'lecture-';
 const CHANNEL_ID = 'lectures';
 const LOOKAHEAD_DAYS = 14;
 /**
@@ -91,12 +93,15 @@ export function weeklyLectures(chosen: readonly Course[]): WeeklyLecture[] {
   );
 }
 
-async function cancelAllNow(): Promise<void> {
+async function scheduledIds(): Promise<string[]> {
   const scheduled = (await safely(() => Notifications.getAllScheduledNotificationsAsync())) ?? [];
-  for (const req of scheduled) {
-    if (req.identifier.startsWith(PREFIX)) {
-      await safely(() => Notifications.cancelScheduledNotificationAsync(req.identifier));
-    }
+  return scheduled.map((req) => req.identifier);
+}
+
+/** Every after-lecture notification, due or not (never the before-lecture alerts, which share 'lecture-'). */
+async function cancelAllNow(): Promise<void> {
+  for (const id of await scheduledIds()) {
+    if (isFollowUpId(id)) await safely(() => Notifications.cancelScheduledNotificationAsync(id));
   }
 }
 
@@ -107,8 +112,9 @@ export function cancelLectureFollowUps(): Promise<void> {
 }
 
 /**
- * Schedules the after-lecture notifications for the coming days (at most `slots`), replacing the
- * ones scheduled before. Call only while the setting is on and notifications are allowed.
+ * Schedules the after-lecture notifications for the coming days (at most `slots`): cancels the
+ * future ones no longer wanted, adds the missing ones, and leaves due and unchanged ones alone.
+ * Call only while the setting is on and notifications are allowed.
  */
 export function syncLectureFollowUps(
   chosen: readonly Course[],
@@ -117,18 +123,22 @@ export function syncLectureFollowUps(
 ): Promise<void> {
   if (!enabled) return Promise.resolve();
   return inOrder(async () => {
-    await cancelAllNow();
     const ends = upcomingLectureEnds(weeklyLectures(chosen), new Date(), LOOKAHEAD_DAYS, noClassRanges(calendar)).slice(
       0,
       slots,
     );
-    if (!ends.length) return;
+    // The language is part of the name, so switching it replaces the texts.
+    const lang = getLang();
+    const wanted = ends.map((end) => ({ id: `${FOLLOW_UP_PREFIX}${end.at.getTime()}-${end.code}-${lang}`, end }));
+    const { cancel, add } = planFollowUpSync(await scheduledIds(), wanted, Date.now());
+    for (const id of cancel) await safely(() => Notifications.cancelScheduledNotificationAsync(id));
+    if (!add.length) return;
     await ensureChannel();
-    for (const end of ends) {
+    for (const { id, end } of add) {
       const data: LectureFollowUpData = { kind: 'lecture-follow-up', courseCode: end.code };
       await safely(() =>
         Notifications.scheduleNotificationAsync({
-          identifier: `${PREFIX}${end.at.getTime()}-${end.code}`,
+          identifier: id,
           content: {
             title: tr('هل هناك ما تضيفه إلى مهامك؟', 'Anything to add to your tasks?'),
             body: tr(`انتهت محاضرة ${end.name} (${displayCode(end.code)}). اضغط لإضافة مهمة.`, `${end.name} (${displayCode(end.code)}) just ended. Tap to add a task.`),

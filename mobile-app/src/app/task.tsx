@@ -5,19 +5,9 @@
  */
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 
+import { appAlert } from '@/components/AppAlert';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -78,7 +68,7 @@ function confirmDelete(run: () => void) {
     if (typeof window !== 'undefined' && window.confirm(`${title}\n${message}`)) run();
     return;
   }
-  Alert.alert(title, message, [
+  appAlert(title, message, [
     { text: tr('إلغاء', 'Cancel'), style: 'cancel' },
     { text: tr('حذف', 'Delete'), style: 'destructive', onPress: run },
   ]);
@@ -199,7 +189,7 @@ function TaskEditor({ id, course }: { id?: string; course?: string }) {
     else addTask(draft);
     if (!allowed && Platform.OS !== 'web') {
       // Saved anyway; the reminder starts working once notifications are allowed in Settings.
-      Alert.alert(
+      appAlert(
         tr('الإشعارات مغلقة', 'Notifications are off'),
         tr(
           'حُفظت المهمة، لكن لن يصلك التذكير حتى تسمح بالإشعارات للتطبيق من الإعدادات.',

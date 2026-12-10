@@ -1,6 +1,7 @@
 /**
  * One page of the pages grid (Figma 13): the page's PNG thumbnail, its number underneath and the
- * 'الحالية' pill on the current page.
+ * 'الحالية' pill on the current page. The uncounted empty page at the end (`next`) reads 'صفحة جديدة'
+ * instead of a number, so the numbers match the count in the panel's title.
  *
  * - The image is the cached PNG from pageThumb(session, pageId, widthPx) (P16 ink/pageThumbs.ts),
  *   shown with expo-image. There is NO Skia canvas per cell: the PNG is rendered offscreen once per
@@ -40,6 +41,8 @@ export interface PageThumbProps {
   pageId: Id;
   /** 0-based position (the label shows index + 1). */
   index: number;
+  /** The uncounted empty page at the end: labelled 'صفحة جديدة' instead of index + 1. */
+  next?: boolean;
   /** The cell's thumbnail box (the page is fitted inside it). */
   boxW: number;
   boxH: number;
@@ -85,6 +88,7 @@ function PageThumbImpl({
   session,
   pageId,
   index,
+  next = false,
   boxW,
   boxH,
   version,
@@ -196,7 +200,7 @@ function PageThumbImpl({
           </View>
         ) : null}
         <AppText size={14} weight="semibold" color={nbColors.muted}>
-          {ltr(index + 1)}
+          {next ? tr('صفحة جديدة', 'New page') : ltr(index + 1)}
         </AppText>
       </View>
     </View>

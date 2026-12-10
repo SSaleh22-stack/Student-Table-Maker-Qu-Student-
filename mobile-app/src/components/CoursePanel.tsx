@@ -14,7 +14,7 @@ import {
   formatDaysCompact,
   formatExam,
   formatTimeRange,
-  formatScheduleLines,
+  formatMeetingLines,
   getCourseTheme,
   hoursLabel,
   lectureLinkText,
@@ -409,8 +409,9 @@ function SectionRow({
           {section.section}
         </AppText>
         <View style={{ flex: 1 }}>
-          {/* One line per meeting time, so two meetings never run into each other mid-range. */}
-          {formatScheduleLines(section).map((line, i) => (
+          {/* One line per meeting time, so two meetings never run into each other mid-range; with
+              ص/م, as the lines have room to wrap. */}
+          {formatMeetingLines(section).map((line, i) => (
             <AppText key={i} size={12.5}>
               {line}
             </AppText>

@@ -46,13 +46,13 @@ import {
 import { gridMetrics } from '@/notebook/core/pages/reorder';
 import type { NotebookSession } from '@/notebook/core/session/types';
 import { countLabel } from '@/notebook/core/text/labels';
-import { countedPagesBlankEnd, isBlankPaperPage } from '@/notebook/core/pages/autoPage';
+import { countedPagesBlankEnd } from '@/notebook/core/pages/autoPage';
 import { ImportProgress, importingPagesText, useImportUi } from '@/notebook/import/ImportProgress';
 import { importFailureText } from '@/notebook/import/importPdf';
 import { insertPdfInto } from '@/notebook/import/insertPdf';
 import { getJobs, jobOf, subscribeJobs } from '@/notebook/import/jobs';
 import { goBackOr, openLibrary, openNotebook } from '@/notebook/nav';
-import { useNotebookSession, usePage } from '@/notebook/store/hooks';
+import { useNotebookSession, usePageIsBlank } from '@/notebook/store/hooks';
 import { nbColors } from '@/notebook/theme';
 import { CircleButton } from '@/notebook/ui/CircleButton';
 import { ConfirmDialog } from '@/notebook/ui/ConfirmDialog';
@@ -86,6 +86,8 @@ const DOCK_REFRESH_MS = 1200;
 const AFTER_MENU_MS = Platform.OS === 'ios' ? 350 : 60;
 /** Widest thumbnail in the one-column list (pt), so pages stay small. */
 const THUMB_MAX_W = 200;
+/** Time for the editor's canvas to lay out a changed page list before a jump (as the editor's 'إضافة صفحة'). */
+const JUMP_AFTER_EDIT_MS = 60;
 
 /** The width of the pages panel (safe-area inset not included). */
 export function usePanelWidth(): number {
@@ -204,12 +206,8 @@ function useJobOf(notebookId: string | null) {
   return useMemo(() => (notebookId && jobs.length ? jobOf(notebookId) : null), [jobs, notebookId]);
 }
 
-function Header({ session, title, pageIds, onDone }: { session: NotebookSession; title: string; pageIds: readonly Id[]; onDone: () => void }) {
+function Header({ title, pages, onDone }: { title: string; pages: number; onDone: () => void }) {
   const lang = useLang();
-  // Same count as the library and the PDF export: the empty next page at the end is listed but not
-  // counted. Read here, not in the panel, whose memoized callbacks the page subscription would upset.
-  const lastPage = usePage(session, pageIds[pageIds.length - 1] ?? null);
-  const pages = countedPagesBlankEnd(pageIds.length, lastPage ? isBlankPaperPage(lastPage) : false);
   const subtitle = [isolate(title), countLabel(pages, 'page', lang)].filter(Boolean).join(' · ');
   return (
     <View style={[styles.header, { flexDirection: row }]}>
@@ -345,6 +343,13 @@ export function PagesPanel({ session, currentId, onClose, docked = false }: Page
   const panelW = usePanelWidth();
   const imp = useImportUi();
   const job = useJobOf(session.id);
+  // Same count as the library, the editor's page counter and the PDF export: the empty next page at
+  // the end is listed (to jump to it) but not counted, and its tile reads 'صفحة جديدة' instead of a
+  // number, so the title's count matches the numbered tiles. usePageIsBlank re-renders only when the
+  // answer changes, not on every stroke on that page.
+  const lastBlank = usePageIsBlank(session, pageIds[pageIds.length - 1] ?? null);
+  const counted = countedPagesBlankEnd(pageIds.length, lastBlank);
+  const nextPageId = counted < pageIds.length ? pageIds[pageIds.length - 1] : null;
 
   const [rawCurrent, setCurrent] = useState<Id | null>(currentId);
   // The docked panel follows the page on screen.
@@ -363,9 +368,11 @@ export function PagesPanel({ session, currentId, onClose, docked = false }: Page
   const busyRef = useRef(false);
   const insertingRef = useRef(false);
   const menuTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
       if (menuTimer.current) clearTimeout(menuTimer.current);
+      if (jumpTimer.current) clearTimeout(jumpTimer.current);
     },
     [],
   );
@@ -510,6 +517,15 @@ export function PagesPanel({ session, currentId, onClose, docked = false }: Page
     session.deletePages(doomed);
     const entry = session.topEntryId();
     setCurrent(nextCurrent);
+    // The page on screen was deleted: show the page now marked current, so the editor's page counter
+    // and this list agree (once the canvas has laid the remaining pages out, as for 'إضافة صفحة').
+    if (nextCurrent && current && doomed.includes(current)) {
+      if (jumpTimer.current) clearTimeout(jumpTimer.current);
+      jumpTimer.current = setTimeout(() => {
+        jumpTimer.current = null;
+        if (session.notebook.pageIds.includes(nextCurrent)) session.requestJump(nextCurrent);
+      }, JUMP_AFTER_EDIT_MS);
+    }
     showToast({
       text: deletedPagesText(doomed.length, getLang()),
       tone: 'ok',
@@ -575,7 +591,7 @@ export function PagesPanel({ session, currentId, onClose, docked = false }: Page
   return (
     <View style={styles.body}>
       <View style={[styles.top, { paddingHorizontal: PANEL_PAD_X }]}>
-        <Header session={session} title={notebook.title} pageIds={pageIds} onDone={onClose} />
+        <Header title={notebook.title} pages={counted} onDone={onClose} />
       </View>
 
       <ReorderGrid
@@ -594,6 +610,7 @@ export function PagesPanel({ session, currentId, onClose, docked = false }: Page
         padX={padX}
         bottomInset={bottomGap + 16}
         initialPageId={current}
+        nextPageId={nextPageId}
       />
 
       {(inserting && imp.progress) || importing ? (
@@ -619,7 +636,13 @@ export function PagesPanel({ session, currentId, onClose, docked = false }: Page
         padding={6}
         gap={4}
         width={230}
-        accessibilityLabel={menuIndex >= 0 ? tr(`خيارات الصفحة ${menuIndex + 1}`, `Page ${menuIndex + 1} options`) : tr('خيارات الصفحة', 'Page options')}>
+        accessibilityLabel={
+          menu && menu.id === nextPageId
+            ? tr('خيارات الصفحة الجديدة', 'New page options')
+            : menuIndex >= 0
+              ? tr(`خيارات الصفحة ${menuIndex + 1}`, `Page ${menuIndex + 1} options`)
+              : tr('خيارات الصفحة', 'Page options')
+        }>
         {MENU_ITEMS.map((it) => {
           const enabled = !!menuStates?.[it.id].enabled;
           const color = !enabled ? nbColors.placeholder : it.id === 'delete' ? nbColors.danger : nbColors.text;

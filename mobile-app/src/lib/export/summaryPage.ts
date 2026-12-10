@@ -23,6 +23,18 @@ import { clashPairs, examClashes } from '@/lib/schedule';
 import type { Course } from '@/lib/types';
 import { codeAndSection, displayCode } from '@/lib/courseCode';
 
+import {
+  arabicCountForm,
+  CLASHES,
+  COURSES,
+  CREDIT_HOURS,
+  moreClashesArabic,
+  SECTIONS,
+  WEEKLY_HOURS,
+  type ArabicCountForms,
+} from './counts';
+import { meetingRooms, sharedRoom } from './rooms';
+
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const range = (a: string, b: string) => `<span dir="ltr" class="ltr">${time12(a)}–${time12(b)}</span>`;
 
@@ -67,16 +79,17 @@ export const SUMMARY_CSS = `
 [dir="rtl"] .sum-fit { transform-origin: top right; }
 `;
 
+/**
+ * The room cell, as HTML. A section that meets in different rooms gets one room per line, each on
+ * the line of its time in the times cell; the rooms joined on one line did not say which time was
+ * where.
+ */
 const roomsOf = (s: Course) => {
-  const rooms = [
-    ...new Set(
-      slotsOf(s)
-        .map((t) => t.location ?? s.location)
-        .filter((r): r is string => !!r),
-    ),
-  ];
-  if (rooms.length === 0 && s.location) rooms.push(s.location);
-  return rooms.join(tr('، ', ', ')) || '—';
+  const shared = sharedRoom(s);
+  if (shared !== undefined) return esc(shared ?? '—');
+  return meetingRooms(s)
+    .map((r) => esc(r ?? '—'))
+    .join('<br>');
 };
 
 const timesOf = (s: Course) =>
@@ -103,7 +116,7 @@ const courseRows = (g: CourseGroup) => {
         (s) =>
           `<tr><td class="c"><b>${esc(s.section)}</b></td>` +
           `<td class="c"><span class="act">${esc(activityLabel(s) ?? '—')}</span></td>` +
-          `<td>${timesOf(s)}</td><td>${esc(roomsOf(s))}</td><td>${esc(s.instructor ?? '—')}</td>` +
+          `<td>${timesOf(s)}</td><td>${roomsOf(s)}</td><td>${esc(s.instructor ?? '—')}</td>` +
           `<td class="c">${esc(formatExam(s.finalExam) ?? '—')}</td>` +
           `<td class="c">${creditHours(s) || '—'}</td></tr>`,
       )
@@ -146,6 +159,11 @@ export const FIT_SCRIPT = `<script>
 })();
 </script>`;
 
+/** A total and its word, which agrees with the number ("5 ساعات أسبوعياً", not "5 ساعة أسبوعياً"). */
+const stat = (count: number, arabic: ArabicCountForms, one: string, other: string, color?: string) =>
+  `<div class="stat"><b${color ? ` style="color:${color}"` : ''}>${count}</b>` +
+  `<span>${tr(arabicCountForm(count, arabic), count === 1 ? one : other)}</span></div>`;
+
 export interface SummaryOptions {
   /** White QU Student mark (SVG) */
   logo: string;
@@ -164,11 +182,11 @@ export const buildSummaryPages = (chosen: Course[], { logo, date, subtitle }: Su
 
   const stats =
     '<div class="stats">' +
-    `<div class="stat"><b>${groups.length}</b><span>${tr('مقررات', 'Courses')}</span></div>` +
-    `<div class="stat"><b>${credit}</b><span>${tr('ساعة معتمدة', 'Credit hours')}</span></div>` +
-    `<div class="stat"><b>${weekly}</b><span>${tr('ساعة أسبوعياً', 'Hours a week')}</span></div>` +
-    `<div class="stat"><b>${chosen.length}</b><span>${tr('شعب', 'Sections')}</span></div>` +
-    `<div class="stat"><b style="color:${clashCount ? '#C2410C' : '#15803D'}">${clashCount}</b><span>${tr('تعارض', 'Clashes')}</span></div>` +
+    stat(groups.length, COURSES, 'Course', 'Courses') +
+    stat(credit, CREDIT_HOURS, 'Credit hour', 'Credit hours') +
+    stat(weekly, WEEKLY_HOURS, 'Hour a week', 'Hours a week') +
+    stat(chosen.length, SECTIONS, 'Section', 'Sections') +
+    stat(clashCount, CLASHES, 'Clash', 'Clashes', clashCount ? '#C2410C' : '#15803D') +
     '</div>';
 
   const lines = [
@@ -182,7 +200,8 @@ export const buildSummaryPages = (chosen: Course[], { logo, date, subtitle }: Su
     ),
   ];
   const shown = lines.slice(0, MAX_NOTES);
-  if (lines.length > MAX_NOTES) shown.push(tr(`و ${lines.length - MAX_NOTES} تعارضات أخرى`, `and ${lines.length - MAX_NOTES} more clashes`));
+  const more = lines.length - MAX_NOTES;
+  if (more > 0) shown.push(tr(moreClashesArabic(more), more === 1 ? 'and 1 more clash' : `and ${more} more clashes`));
   const note = lines.length
     ? `<div class="note bad">${shown.join('<br>')}</div>`
     : `<div class="note ok">✓ ${tr('لا يوجد تعارض في المحاضرات أو الاختبارات', 'No class or exam clashes')}</div>`;

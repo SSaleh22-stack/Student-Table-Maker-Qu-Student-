@@ -22,6 +22,9 @@ export async function shareFile({ name, mimeType, data }: ExportFile): Promise<v
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+/** The browser opens a downloaded file itself (an .ics in the computer's calendar app). */
+export const openOrShareFile = shareFile;
+
 /** Prints the page in a hidden frame; the browser's dialog also offers "Save as PDF". */
 export async function printHtml(html: string): Promise<void> {
   const frame = document.createElement('iframe');
@@ -49,5 +52,12 @@ export async function sharePdf(html: string, _name: string): Promise<void> {
 
 /** `data` is a data: URL from captureRef on web. */
 export async function shareImage(data: string, name: string): Promise<void> {
+  download(data, name);
+}
+
+/** The download already saves it: no separate "save to gallery" on web. */
+export const canSaveImage = (): boolean => false;
+
+export async function saveImage(data: string, name: string): Promise<void> {
   download(data, name);
 }

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
@@ -10,6 +10,7 @@ import {
   activityLabel,
   formatDaysCompact,
   formatTimeRangeShort,
+  formatTimeRangeShortWithPeriod,
   getCourseTheme,
   lectureLinkText,
   neededHint,
@@ -344,11 +345,19 @@ function SectionCard({
         accessibilityHint={chosen || slots.length === 0 ? undefined : tr('اضغط لمعاينتها في الجدول', 'Tap to preview it in the timetable')}
         style={styles.cardBody}>
         <View style={[styles.cardTop, { flexDirection: row }]}>
-          <AppText size={13.5} weight="bold" style={styles.tight}>
-            {tr('الشعبة', 'Section')} {section.section}
+          {/* The badge always gets its full width (English "Closed" was cut to "Close"); the title
+              gives way instead: "Sec." in English, and a five-digit section number shrinks a little. */}
+          <AppText
+            size={13.5}
+            weight="bold"
+            style={[styles.tight, { flexShrink: 1 }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}>
+            {tr('الشعبة', 'Sec.')} {section.section}
           </AppText>
           {badge ? (
-            <View style={pushToEnd}>
+            <View style={[pushToEnd, { flexShrink: 0 }]}>
               <Tag label={badge.label} tone={badge.tone} />
             </View>
           ) : null}
@@ -356,12 +365,7 @@ function SectionCard({
         {/* Two things per line, so every detail fits the card: days + time, then type + instructor. */}
         {slots.length > 0 ? (
           slots.map((s, i) => (
-            <AppText key={i} size={11.5} weight="semibold" style={styles.tight} numberOfLines={1}>
-              {formatDaysCompact(s.days)}{' '}
-              <AppText size={11.5} weight="bold" color={colors.accentDark} style={styles.tight}>
-                {formatTimeRangeShort(s.startTime, s.endTime)}
-              </AppText>
-            </AppText>
+            <MeetingLine key={i} days={formatDaysCompact(s.days)} start={s.startTime} end={s.endTime} />
           ))
         ) : (
           <AppText size={11.5} color={colors.muted} style={styles.tight} numberOfLines={1}>
@@ -422,6 +426,35 @@ function SectionCard({
             {chosen ? tr('إزالة', 'Remove') : tr('إضافة', 'Add')}
           </AppText>
         </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * One meeting on a section card: its days, then its time, with ص/م (AM/PM) when the line has room
+ * for it (an evening class reads 7–7:50 م, not 7–7:50). Three day names leave no room, and the time
+ * must never be cut short, so the longer line is laid out unseen at its natural width first and
+ * shown only when it fits the card.
+ */
+function MeetingLine({ days, start, end }: { days: string; start: string; end: string }) {
+  const [room, setRoom] = useState(0);
+  const [need, setNeed] = useState(0);
+  const withPeriod = formatTimeRangeShortWithPeriod(start, end);
+  const fits = room > 0 && need > 0 && need <= room;
+  const line = (time: string, onLayout?: (e: LayoutChangeEvent) => void) => (
+    <AppText size={11.5} weight="semibold" style={styles.tight} numberOfLines={1} onLayout={onLayout}>
+      {days}{' '}
+      <AppText size={11.5} weight="bold" color={colors.accentDark} style={styles.tight}>
+        {time}
+      </AppText>
+    </AppText>
+  );
+  return (
+    <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
+      {line(fits ? withPeriod : formatTimeRangeShort(start, end))}
+      <View style={styles.measure} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {line(withPeriod, (e) => setNeed(e.nativeEvent.layout.width))}
       </View>
     </View>
   );
@@ -495,6 +528,8 @@ const styles = StyleSheet.create({
   },
   cardTop: { alignItems: 'center', gap: 6, marginBottom: 2 },
   tight: { lineHeight: 17 },
+  /** Lays a line out at its natural width (a wide row never wraps it), out of sight. */
+  measure: { position: 'absolute', top: 0, left: 0, width: 2000, flexDirection: 'row', opacity: 0 },
   exam: {
     alignSelf: 'stretch',
     alignItems: 'center',

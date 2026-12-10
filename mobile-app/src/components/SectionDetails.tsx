@@ -12,9 +12,10 @@ import {
   creditHours,
   formatDays,
   formatExam,
-  formatTimeRange,
+  formatTimeRangeWithPeriod,
   getCourseTheme,
   hoursLabel,
+  sectionRooms,
   slotsOf,
 } from '@/lib/courses';
 import { isManualCourse } from '@/lib/manualCourses';
@@ -78,8 +79,7 @@ function Details({
   const exam = formatExam(section.finalExam);
   const clashes = chosen.filter((c) => c.id !== section.id && sectionsClash(section, c));
   // Rooms: one per time slot when the portal gives them, otherwise the section's room.
-  const rooms = [...new Set(slots.map((s) => s.location ?? section.location).filter((r): r is string => !!r))];
-  if (rooms.length === 0 && section.location) rooms.push(section.location);
+  const rooms = sectionRooms(section);
 
   return (
     <>
@@ -116,7 +116,7 @@ function Details({
           {slots.length > 0 ? (
             slots.map((s, i) => (
               <AppText key={i} size={14} weight="medium">
-                {formatDays(s.days)} · {formatTimeRange(s.startTime, s.endTime)}
+                {formatDays(s.days)} · {formatTimeRangeWithPeriod(s.startTime, s.endTime)}
               </AppText>
             ))
           ) : (

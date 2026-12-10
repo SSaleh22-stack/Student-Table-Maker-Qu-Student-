@@ -13,6 +13,7 @@ import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { AppAlertHost } from '@/components/AppAlert';
 import { BlackboardSync } from '@/components/BlackboardSync';
 import { IntroAnimation } from '@/components/IntroAnimation';
 import { LectureAlerts } from '@/components/LectureAlerts';
@@ -139,6 +140,8 @@ export default function RootLayout() {
                 </Stack>
               </View>
               <UpdateGate />
+              {/* Android's confirm dialogs, drawn in the app's direction (appAlert). */}
+              <AppAlertHost />
               {introDone ? null : (
                 <IntroAnimation
                   onDone={() => {

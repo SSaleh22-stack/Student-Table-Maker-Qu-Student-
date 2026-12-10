@@ -23,6 +23,9 @@
  * Medium bar (hideColors: every tool fits but the color dots do not, e.g. a top bar in a portrait
  * iPad's header row): the full tools without the five color dots; the pen options show colors first.
  *
+ * hideUndo (a phone bar while recording, when the red pill leaves no room: MovableToolbar): no undo,
+ * no redo and no separator before them; the canvas's two- and three-finger taps still undo and redo.
+ *
  * Tour targets: ed.toolbar (the bar), ed.grip (the grip) and ed.undo (undo + redo). ed.record is on
  * the recordSlot wrapper the editor passes in (P29).
  *
@@ -73,6 +76,8 @@ export interface ToolbarProps {
   compact: boolean;
   /** Medium layout: the full tools without the color dots (dock.ts chooseBarLayout 'medium'). */
   hideColors?: boolean;
+  /** Leaves out undo and redo (a phone bar while recording that does not fit otherwise). */
+  hideUndo?: boolean;
   /** The writing hand: option cards open away from it. */
   hand: Hand;
   /** Button size (default 40, or 36 when compact); pass dock.ts fitButtonSize for tight slots. */
@@ -105,6 +110,7 @@ export function Toolbar({
   paperColor,
   compact,
   hideColors = false,
+  hideUndo = false,
   hand,
   buttonSize,
   onMoveTo,
@@ -266,11 +272,15 @@ export function Toolbar({
             {swatches}
           </>
         )}
-        {sep('s2')}
-        <View ref={undoRef} collapsable={false} style={[styles.pair, { flexDirection: direction, gap: BAR.gap }]}>
-          <ToolButton icon={undoMeta.icon} label={undoMeta.label} hint={undoMeta.hint} size={size} disabled={!canUndo} onPress={onUndo} />
-          <ToolButton icon={redoMeta.icon} label={redoMeta.label} hint={redoMeta.hint} size={size} disabled={!canRedo} onPress={onRedo} />
-        </View>
+        {hideUndo ? null : (
+          <>
+            {sep('s2')}
+            <View ref={undoRef} collapsable={false} style={[styles.pair, { flexDirection: direction, gap: BAR.gap }]}>
+              <ToolButton icon={undoMeta.icon} label={undoMeta.label} hint={undoMeta.hint} size={size} disabled={!canUndo} onPress={onUndo} />
+              <ToolButton icon={redoMeta.icon} label={redoMeta.label} hint={redoMeta.hint} size={size} disabled={!canRedo} onPress={onRedo} />
+            </View>
+          </>
+        )}
         {recordSlot ? (
           <>
             {sep('s3')}

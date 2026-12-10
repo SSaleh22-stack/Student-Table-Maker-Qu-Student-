@@ -15,10 +15,13 @@
  *
  * Layout (dock.ts chooseBarLayout): the phone layout when `compact` is set; otherwise the full bar when
  * it fits its slot, the medium bar (no color dots) when that fits, else the phone layout. The buttons
- * shrink (fitButtonSize) unless `buttonSize` is given. When even
- * the smallest compact bar is longer than its slot (a vertical bar on a landscape phone), the bar
- * scrolls along its axis inside the slot, so every button stays reachable and nothing covers the
- * header or the page counter.
+ * shrink (fitButtonSize) unless `buttonSize` is given. With `dropUndoToFit` (a phone while recording:
+ * the red pill with the timer, pause and stop is much longer than the mic), a horizontal phone bar that
+ * does not fit even with the smallest buttons leaves out undo and redo (the two- and three-finger taps
+ * still work) and grows its buttons back. When even then the bar is longer than its slot (a vertical
+ * bar on a landscape phone, a very narrow phone), it scrolls along its axis inside the slot, so every
+ * button stays reachable and nothing covers the header or the page counter. Before, the recording pill
+ * pushed a 411 pt phone's bar past both screen edges: the pen was cut off and the grip was off-screen.
  *
  * Layout: render it as an absolute-fill child of the editor container (the same coordinates as
  * editorFrames' screen). The root passes touches through (box-none); only the bar takes them. The
@@ -37,6 +40,7 @@ import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import {
   allowedPositions,
+  BAR,
   barLength,
   chooseBarLayout,
   dropZones,
@@ -79,21 +83,37 @@ export interface MovableToolbarProps extends Omit<ToolbarProps, 'onMoveTo' | 'po
   onLiftChange?: (lifted: boolean) => void;
   /** Length of the record slot along the bar (default BAR.record; the recordings button adds to it). */
   recordSlotLength?: number;
+  /** A horizontal phone bar may leave out undo and redo when it does not fit otherwise (while recording). */
+  dropUndoToFit?: boolean;
 }
 
-export function MovableToolbar({ frame, screen, insets, dock = null, onPosChange, onLiftChange, recordSlotLength, ...toolbar }: MovableToolbarProps) {
+export function MovableToolbar({
+  frame,
+  screen,
+  insets,
+  dock = null,
+  onPosChange,
+  onLiftChange,
+  recordSlotLength,
+  dropUndoToFit = false,
+  ...toolbar
+}: MovableToolbarProps) {
   const pos = toolbar.pos;
+  const vertical = isVertical(pos);
   // Where the full bar does not fit its slot (a header-row bar on a portrait iPad, a docked calculator,
   // a landscape iPad's vertical bar): the medium bar (no color dots), else the phone layout, with the
   // buttons shrunk to fit.
-  const room = isVertical(pos) ? frame.height : frame.width;
-  const slot = { recordSlot: recordSlotLength };
-  const layout = chooseBarLayout(room, toolbar.compact, slot);
+  const room = vertical ? frame.height : frame.width;
+  const layout = chooseBarLayout(room, toolbar.compact, { recordSlot: recordSlotLength });
   const compact = layout === 'compact';
+  // Undo and redo go only when the smallest buttons are not enough (see the file header).
+  const undo =
+    !(dropUndoToFit && compact && !vertical && room > 0) ||
+    barLength(layout, { button: BAR.minButton, recordSlot: recordSlotLength }) <= room;
+  const slot = { recordSlot: recordSlotLength, undo };
   const buttonSize = toolbar.buttonSize ?? fitButtonSize(room, layout, slot);
-  const vertical = isVertical(pos);
   // Smallest buttons and still too long: scroll inside the slot instead of spilling out of it.
-  const overflows = room > 0 && barLength(layout, { button: buttonSize, recordSlot: recordSlotLength }) > room;
+  const overflows = room > 0 && barLength(layout, { button: buttonSize, ...slot }) > room;
   const allowed = useMemo(() => allowedPositions(screen), [screen]);
   const zones = useMemo(() => dropZones(screen, insets, { dock, allowed }), [screen, insets, dock, allowed]);
   const [lifted, setLifted] = useState(false);
@@ -247,6 +267,7 @@ export function MovableToolbar({ frame, screen, insets, dock = null, onPosChange
       {...toolbar}
       compact={compact}
       hideColors={layout === 'medium'}
+      hideUndo={!undo}
       buttonSize={buttonSize}
       onMoveTo={commit}
       positions={allowed}

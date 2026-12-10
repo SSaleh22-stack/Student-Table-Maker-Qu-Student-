@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { groupCourses, setTimetableCourses, type CourseGroup } from '@/lib/courses';
 import type { GPAScale, GradeLetter } from '@/lib/gpa';
-import { carryChoices, isManualCourse, mergeImport } from '@/lib/manualCourses';
+import { carryChoices, isManualCourse, MANUAL_PREFIX, mergeImport } from '@/lib/manualCourses';
 import type { Course } from '@/lib/types';
 
 const STORAGE_KEY = 'qu-student:v1';
@@ -224,8 +224,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setState((prev) => (prev.chosenIds.length ? { ...prev, chosenIds: [] } : prev));
   }, []);
 
+  // A suggestion replaces the portal sections only: hand-added courses in the timetable stay (the
+  // student added them for a reason the builder doesn't know about, and they used to vanish here).
   const replaceTimetable = useCallback((sectionIds: string[]) => {
-    setState((prev) => ({ ...prev, chosenIds: keepExisting(sectionIds, prev.courses) }));
+    setState((prev) => {
+      const next = keepExisting(sectionIds, prev.courses);
+      const manual = prev.chosenIds.filter((id) => id.startsWith(MANUAL_PREFIX) && !next.includes(id));
+      return { ...prev, chosenIds: [...next, ...manual] };
+    });
   }, []);
 
   const addManualCourse = useCallback((course: Course) => {

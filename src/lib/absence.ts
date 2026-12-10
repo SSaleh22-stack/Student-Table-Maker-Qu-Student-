@@ -29,7 +29,10 @@ export function calculateAbsence(input: AbsenceInput): AbsenceResult {
   
   const maxAbsenceHours = (totalHours * input.maxAbsencePercent) / 100;
   const hoursRemaining = maxAbsenceHours - input.hoursAbsent;
-  const canStillAttend = input.hoursAbsent < maxAbsenceHours;
+  // Deprivation starts only ABOVE the limit (attendance below 75% at 25%): absence that exactly
+  // reaches it is still allowed, so the hours shown as left can all be used. The small margin
+  // keeps 15 of 15 (or 3.75 of 3.75) from failing on a rounding error.
+  const canStillAttend = input.hoursAbsent <= maxAbsenceHours + 1e-9;
   
   let warningLevel: 'safe' | 'warning' | 'danger' | 'exceeded';
   if (!canStillAttend) {

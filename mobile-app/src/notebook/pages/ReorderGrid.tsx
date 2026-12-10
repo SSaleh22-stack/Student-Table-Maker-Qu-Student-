@@ -89,6 +89,11 @@ export interface ReorderGridProps {
   header?: ReactNode;
   /** The ⋮ button on each page (window rect of the button); none when not given. */
   onMenu?: (pageId: Id, anchor: AnchorRect) => void;
+  /**
+   * The uncounted empty page at the end (core/pages/autoPage.ts isNextPage), labelled 'صفحة جديدة'
+   * instead of a number; null when there is none.
+   */
+  nextPageId?: Id | null;
 }
 
 interface Lifted {
@@ -96,9 +101,9 @@ interface Lifted {
   index: number;
 }
 
-function pageA11yLabel(index: number, current: boolean, selectMode: boolean, selected: boolean): string {
+function pageA11yLabel(index: number, next: boolean, current: boolean, selectMode: boolean, selected: boolean): string {
   const n = index + 1;
-  const base = tr(`صفحة ${n}`, `Page ${n}`);
+  const base = next ? tr('صفحة جديدة', 'New page') : tr(`صفحة ${n}`, `Page ${n}`);
   const parts = [base];
   if (current) parts.push(tr('الحالية', 'current'));
   if (selectMode && selected) parts.push(tr('محددة', 'selected'));
@@ -110,6 +115,8 @@ interface CellProps {
   pageId: Id;
   index: number;
   count: number;
+  /** The uncounted empty page at the end ('صفحة جديدة'). */
+  next: boolean;
   version: number;
   metrics: GridMetrics;
   x: number;
@@ -128,7 +135,7 @@ interface CellProps {
 /** The round ⋮ on a page's corner. */
 const MENU_D = 30;
 
-function MenuDot({ pageId, index, onMenu }: { pageId: Id; index: number; onMenu: (pageId: Id, anchor: AnchorRect) => void }) {
+function MenuDot({ pageId, index, next, onMenu }: { pageId: Id; index: number; next: boolean; onMenu: (pageId: Id, anchor: AnchorRect) => void }) {
   const ref = useRef<ComponentRef<typeof View>>(null);
   return (
     <View ref={ref} collapsable={false} style={[styles.menuDot, physicalRight(6)]}>
@@ -136,7 +143,7 @@ function MenuDot({ pageId, index, onMenu }: { pageId: Id; index: number; onMenu:
         onPress={() => ref.current?.measureInWindow((x, y, width, height) => onMenu(pageId, { x, y, width, height }))}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel={tr(`خيارات الصفحة ${index + 1}`, `Page ${index + 1} options`)}
+        accessibilityLabel={next ? tr('خيارات الصفحة الجديدة', 'New page options') : tr(`خيارات الصفحة ${index + 1}`, `Page ${index + 1} options`)}
         style={({ pressed }) => [styles.menuDotInner, pressed && { opacity: 0.7 }]}>
         <Icon name="moreV" size={16} color={nbColors.text} />
       </Pressable>
@@ -149,6 +156,7 @@ const Cell = memo(function Cell({
   pageId,
   index,
   count,
+  next,
   version,
   metrics,
   x,
@@ -173,7 +181,7 @@ const Cell = memo(function Cell({
     <Pressable
       onPress={() => onTap(pageId)}
       accessibilityRole={selectMode ? 'checkbox' : 'button'}
-      accessibilityLabel={pageA11yLabel(index, current, selectMode, selected)}
+      accessibilityLabel={pageA11yLabel(index, next, current, selectMode, selected)}
       accessibilityHint={selectMode ? undefined : tr('يفتح هذه الصفحة', 'Opens this page')}
       accessibilityState={selectMode ? { checked: selected } : { selected: current }}
       accessibilityActions={actions.length ? actions : undefined}
@@ -190,6 +198,7 @@ const Cell = memo(function Cell({
         session={session}
         pageId={pageId}
         index={index}
+        next={next}
         boxW={metrics.cellW}
         boxH={metrics.thumbH}
         labelH={metrics.labelH}
@@ -199,7 +208,7 @@ const Cell = memo(function Cell({
         selectMode={selectMode}
         selected={selected}
       />
-      {onMenu && !selectMode ? <MenuDot pageId={pageId} index={index} onMenu={onMenu} /> : null}
+      {onMenu && !selectMode ? <MenuDot pageId={pageId} index={index} next={next} onMenu={onMenu} /> : null}
     </Pressable>
   );
 });
@@ -221,6 +230,7 @@ export function ReorderGrid({
   initialPageId,
   header,
   onMenu,
+  nextPageId = null,
 }: ReorderGridProps) {
   const count = pageIds.length;
   const slots = count + 1;
@@ -448,6 +458,7 @@ export function ReorderGrid({
         pageId={id}
         index={i}
         count={count}
+        next={id === nextPageId}
         version={session.pageVersion(id)}
         metrics={m}
         x={o.x}
@@ -494,6 +505,7 @@ export function ReorderGrid({
                   session={session}
                   pageId={lifted.id}
                   index={lifted.index}
+                  next={lifted.id === nextPageId}
                   boxW={m.cellW}
                   boxH={m.thumbH}
                   labelH={m.labelH}
