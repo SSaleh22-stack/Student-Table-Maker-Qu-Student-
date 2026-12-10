@@ -6,7 +6,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { BuilderInput, BuilderPrefs, BusyTime } from './build';
+import type { BuilderInput, BuilderPrefs, BusyTime, InstructorChoice, InstructorPick } from './build';
 
 export interface BuilderSettings {
   codes: string[];
@@ -25,8 +25,7 @@ export const DEFAULT_PREFS: BuilderPrefs = {
   shortGaps: false,
   noonBreak: false,
   maxDailyHours: null,
-  liked: [],
-  avoided: [],
+  instructors: [],
 };
 
 const DEFAULT_SETTINGS: BuilderSettings = {
@@ -64,6 +63,26 @@ const busyTimes = (v: unknown): BusyTime[] =>
         .slice(0, 40)
     : [];
 
+const PICKS: ReadonlySet<string> = new Set<InstructorPick>(['only', 'prefer', 'avoid']);
+
+/** Instructor choices, one per course and instructor. */
+const instructorChoices = (v: unknown): InstructorChoice[] => {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<string>();
+  const out: InstructorChoice[] = [];
+  for (const x of v) {
+    if (!x || typeof x !== 'object') continue;
+    const o = x as Record<string, unknown>;
+    if (typeof o.code !== 'string' || typeof o.name !== 'string' || typeof o.pick !== 'string' || !PICKS.has(o.pick)) continue;
+    const code = o.code.slice(0, 120);
+    const name = o.name.slice(0, 120);
+    if (seen.has(`${code}|${name}`)) continue;
+    seen.add(`${code}|${name}`);
+    out.push({ code, name, pick: o.pick as InstructorPick });
+  }
+  return out.slice(0, 400);
+};
+
 /** Keeps only well-formed values from a save. */
 const readSaved = (raw: unknown): BuilderSettings => {
   if (!raw || typeof raw !== 'object') return DEFAULT_SETTINGS;
@@ -85,8 +104,7 @@ const readSaved = (raw: unknown): BuilderSettings => {
       shortGaps: p.shortGaps === true,
       noonBreak: p.noonBreak === true,
       maxDailyHours: daily,
-      liked: strings(p.liked),
-      avoided: strings(p.avoided),
+      instructors: instructorChoices(p.instructors),
     },
   };
 };

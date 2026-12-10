@@ -22,6 +22,7 @@ import type { Course } from '@/lib/types';
 
 import { arabicDate } from './dates';
 import { buildSummaryPages, FIT_SCRIPT, SUMMARY_CSS } from './summaryPage';
+import { displayCode } from '@/lib/courseCode';
 
 /** A4 landscape in PDF points; the layout is drawn at this size in CSS pixels. */
 export const PAGE = { width: 842, height: 595 };
@@ -80,7 +81,7 @@ export const buildScheduleHtml = (chosen: Course[]): string => {
           : `background:${theme.bg};color:${theme.text};border-inline-start:4px solid ${theme.bar};`;
         return (
           `<div class="blk${b.lanes >= 3 ? ' narrow' : ''}" style="top:${top}%;height:${height}%;inset-inline-start:${right}%;width:${width}%;${style}">` +
-          `<b>${esc(b.course.code)}</b>` +
+          `<b>${esc(displayCode(b.course.code))}</b>` +
           `<span dir="ltr">${clock(b.start)}–${clock(b.end)}</span>` +
           (tall > 50 && b.location ? `<small>${esc(b.location)}</small>` : '') +
           (tall > 64 ? `<small>${activity ? `${esc(activity)} · ` : ''}${esc(b.course.section)}</small>` : '') +
@@ -117,7 +118,8 @@ h1 { font-size: 22px; margin: 0; line-height: 1.25; }
 .blk { position: absolute; margin: 1px 0; padding: 3px 7px; border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; font-size: 10px; line-height: 1.35; }
 .blk b { font-size: 11.5px; }
 .blk > span { text-align: start; unicode-bidi: isolate; }
-.blk small { font-size: 9.5px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The font draws the dots under a final ي 0.44em below the baseline, past this line box: the padding (undone by the margin) keeps the clip from cutting them off. */
+.blk small { font-size: 9.5px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: .15em; margin-bottom: -.15em; }
 .narrow { padding: 3px 3px; }
 .narrow b { font-size: 9px; }
 .narrow > span { font-size: 8px; }

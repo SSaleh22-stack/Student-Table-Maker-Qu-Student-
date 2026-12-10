@@ -13,7 +13,7 @@ import { ChoiceChips, Field, NavRow, StepTitle, SwitchRow, TickBox, TogglePill }
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { Button, Card, Chip, CodeBadge, IconButton, ScreenHeader } from '@/components/ui';
-import { pickedHours } from '@/lib/builder/build';
+import { instructorName, pickedHours } from '@/lib/builder/build';
 import { setBuilderRequest, useBuilderSettings } from '@/lib/builder/settings';
 import {
   courseHours,
@@ -28,25 +28,26 @@ import {
   type CourseGroup,
 } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
-import { useColumnPadding } from '@/lib/layout';
+import { useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
-import { alignStart, inputDir, padStart, row } from '@/lib/rtl';
+import { alignStart, inputDir, leftToRightRow, padStart, row } from '@/lib/rtl';
 import { formatTime } from '@/lib/tasks';
 import { searchMatcher } from '@/lib/search';
 import { colors, fonts, shadow } from '@/lib/theme';
+import { BetaBadge } from '@/notebook/ui/BetaBadge';
 import { useAppData } from '@/store/AppData';
+import { displayCode } from '@/lib/courseCode';
 
 const WHOLE_DAY = { start: 0, end: 24 * 60 };
 const START_HOURS = [8, 9, 10, 11, 12];
 const END_HOURS = [12, 13, 14, 15, 16, 17];
 const DAILY_HOURS = [3, 4, 5, 6];
-/** Content width on an iPad: a readable column. */
-const MAX_W = 760;
 
 const clock = (hour: number) => time12(fromMinutes(hour * 60));
 
 export default function BuilderScreen() {
-  const column = useColumnPadding(MAX_W, 16);
+  // On an iPad the screen uses the whole width, with a little more room at the sides.
+  const tablet = useIsTablet();
   const { ready, groups, courses, chosen } = useAppData();
   const { settings, loaded, update, updatePrefs } = useBuilderSettings();
   const [filter, setFilter] = useState<'all' | 'picked'>('all');
@@ -63,10 +64,13 @@ export default function BuilderScreen() {
     const codes = new Set(groups.map((g) => g.code));
     const ids = new Set(courses.map((c) => c.id));
     const saved = settings.codes.filter((c) => codes.has(c));
+    // Instructor choices whose instructor still teaches that course.
+    const teaching = new Set(courses.map((c) => `${c.code}|${instructorName(c.instructor)}`));
     update({
       codes: saved.length ? saved : [...new Set(chosen.map((c) => c.code))],
       must: settings.must.filter((c) => codes.has(c)),
       locked: settings.locked.filter((id) => ids.has(id)),
+      prefs: { ...settings.prefs, instructors: settings.prefs.instructors.filter((c) => teaching.has(`${c.code}|${c.name}`)) },
     });
   }, [ready, loaded, groups, courses, chosen, settings, update]);
 
@@ -91,6 +95,7 @@ export default function BuilderScreen() {
             codes: prev.codes.filter((c) => c !== group.code),
             must: prev.must.filter((c) => c !== group.code),
             locked: prev.locked.filter((id) => !ids.has(id)),
+            prefs: { ...prev.prefs, instructors: prev.prefs.instructors.filter((c) => c.code !== group.code) },
           }
         : { codes: [...prev.codes, group.code] },
     );
@@ -113,12 +118,10 @@ export default function BuilderScreen() {
   const busyTimes = settings.busy.filter((b) => !(b.start <= WHOLE_DAY.start && b.end >= WHOLE_DAY.end));
 
   const lockGroup = groups.find((g) => g.code === lockCode) ?? null;
-  const pickedSections = useMemo(() => picked.flatMap((g) => g.sections), [picked]);
-  const peopleSummary = [
-    prefs.liked.length ? tr(`أفضّل ${prefs.liked.length}`, `${prefs.liked.length} preferred`) : null,
-    prefs.avoided.length ? tr(`أتجنّب ${prefs.avoided.length}`, `${prefs.avoided.length} to avoid`) : null,
-  ]
-    .filter(Boolean)
+  // The picked courses that have an instructor choice, e.g. "MATH101 · PHYS101".
+  const peopleSummary = pickedCodes
+    .filter((c) => prefs.instructors.some((x) => x.code === c))
+    .map(displayCode)
     .join(' · ');
 
   const build = () => {
@@ -142,13 +145,14 @@ export default function BuilderScreen() {
       title={tr('اقترح لي جدولاً', 'Suggest a timetable')}
       subtitle={tr('اختر مقرراتك ونرتّب لك أفضل الجداول بلا تعارض', 'Pick your courses and get the best clash-free timetables')}
       leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />}
+      badge={<BetaBadge />}
     />
   );
 
   if (groups.length === 0) {
     return (
       <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-        <ScrollView contentContainerStyle={[styles.content, column]}>
+        <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet]}>
           {header}
           <Card style={{ gap: 10, alignItems: 'center', paddingVertical: 24 }}>
             <Icon name="download" size={28} color={colors.accent} />
@@ -170,7 +174,7 @@ export default function BuilderScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={[styles.content, column]} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet]} keyboardShouldPersistTaps="handled">
         {header}
 
         <Card style={{ gap: 10 }}>
@@ -289,8 +293,8 @@ export default function BuilderScreen() {
             n={4}
             title={tr('تفضيلاتك', 'Your preferences')}
             text={tr(
-              'نرتّب الجداول بحسبها، ولا نستبعد ما لا يطابقها.',
-              'Timetables are ranked by these; none is left out for not matching them.',
+              'نرتّب الجداول بحسبها، ولا نستبعد ما لا يطابقها (إلا مدرّساً تختاره «فقط»).',
+              'Timetables are ranked by these; none is left out for not matching them (except an instructor you mark “Only”).',
             )}
           />
           <Field label={tr('أفضّل أن أبدأ بعد', 'Rather start after')}>
@@ -340,7 +344,11 @@ export default function BuilderScreen() {
             <NavRow
               icon="user"
               title={tr('المدرّسون', 'Instructors')}
-              subtitle={peopleSummary || tr('مدرّس تفضّله أو تتجنّبه', 'Someone you prefer or avoid')}
+              subtitle={
+                peopleSummary
+                  ? tr(`اخترت لـ ${peopleSummary}`, `Chosen for ${peopleSummary}`)
+                  : tr('اختر المدرّس لمقررات معيّنة', 'Choose the instructor for certain courses')
+              }
               onPress={() => setPeopleOpen(true)}
             />
           </View>
@@ -383,10 +391,9 @@ export default function BuilderScreen() {
       />
       <InstructorsSheet
         visible={peopleOpen}
-        sections={pickedSections}
-        liked={prefs.liked}
-        avoided={prefs.avoided}
-        onChange={(liked, avoided) => updatePrefs({ liked, avoided })}
+        groups={picked}
+        choices={prefs.instructors}
+        onChange={(instructors) => updatePrefs({ instructors })}
         onClose={() => setPeopleOpen(false)}
       />
     </SafeAreaView>
@@ -483,23 +490,26 @@ function MaxHours({ value, picked, onChange }: { value: number | null; picked: n
   }
   return (
     <View style={[styles.stepper, { flexDirection: row }]}>
-      <Pressable
-        onPress={() => onChange(Math.min(40, value + 1))}
-        accessibilityRole="button"
-        accessibilityLabel={tr('زيادة', 'Increase')}
-        style={styles.stepBtn}>
-        <Icon name="plus" size={14} />
-      </Pressable>
-      <AppText size={15} weight="bold" align="center" style={{ minWidth: 32 }} accessibilityLabel={hoursLabel(value)}>
-        {value}
-      </AppText>
-      <Pressable
-        onPress={() => onChange(Math.max(1, value - 1))}
-        accessibilityRole="button"
-        accessibilityLabel={tr('إنقاص', 'Decrease')}
-        style={styles.stepBtn}>
-        <Icon name="minus" size={14} />
-      </Pressable>
+      {/* − value + in this order in both languages (minus on the left, like iOS) */}
+      <View style={{ flexDirection: leftToRightRow(), alignItems: 'center' }}>
+        <Pressable
+          onPress={() => onChange(Math.max(1, value - 1))}
+          accessibilityRole="button"
+          accessibilityLabel={tr('إنقاص', 'Decrease')}
+          style={styles.stepBtn}>
+          <Icon name="minus" size={14} />
+        </Pressable>
+        <AppText size={15} weight="bold" align="center" style={{ minWidth: 32 }} accessibilityLabel={hoursLabel(value)}>
+          {value}
+        </AppText>
+        <Pressable
+          onPress={() => onChange(Math.min(40, value + 1))}
+          accessibilityRole="button"
+          accessibilityLabel={tr('زيادة', 'Increase')}
+          style={styles.stepBtn}>
+          <Icon name="plus" size={14} />
+        </Pressable>
+      </View>
       <Pressable
         onPress={() => onChange(null)}
         accessibilityRole="button"
@@ -514,7 +524,8 @@ function MaxHours({ value, picked, onChange }: { value: number | null; picked: n
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 12, paddingBottom: 24 },
-  column: { width: '100%', maxWidth: MAX_W, alignSelf: 'center' },
+  column: { width: '100%' },
+  contentTablet: { paddingHorizontal: 24 },
   search: {
     backgroundColor: colors.inputBg,
     borderRadius: 12,

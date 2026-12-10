@@ -27,6 +27,12 @@ export let textStart: 'left' | 'right' = 'left';
 /** Text aligned to the end of the line. */
 export let textEnd: 'left' | 'right' = 'right';
 
+/**
+ * A horizontal row that runs left to right on screen in both languages, for what is always read
+ * that way, such as a clock's hour then minute. A function: native RTL is known only at runtime.
+ */
+export const leftToRightRow = (): 'row' | 'row-reverse' => (isNativeRTL ? 'row-reverse' : 'row');
+
 /** Flex alignment for "start" on the cross axis of a column. */
 export let alignStart: 'flex-start' | 'flex-end' = 'flex-start';
 

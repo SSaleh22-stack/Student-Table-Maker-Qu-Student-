@@ -2,12 +2,13 @@
  * Small shared building blocks: buttons, cards, chips and the screen header.
  */
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, View, type StyleProp, type SwitchProps, type ViewStyle } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
-import { row } from '@/lib/rtl';
+import { isNativeRTL, isRTL, row } from '@/lib/rtl';
 import { colors, radius } from '@/lib/theme';
+import { displayCode } from '@/lib/courseCode';
 
 type ButtonVariant = 'primary' | 'soft' | 'outline' | 'danger' | 'ghost';
 
@@ -65,6 +66,16 @@ export function Button({
       </AppText>
     </Pressable>
   );
+}
+
+/**
+ * A switch that reads the right way in both languages. The app runs natively right-to-left and flips
+ * its own rows for English, but the system switch kept drawing right-to-left there, so "on" looked
+ * like "off" in English. Mirroring it back fixes that (the web has no native direction).
+ */
+export function AppSwitch({ style, ...props }: SwitchProps) {
+  const flip = Platform.OS !== 'web' && isNativeRTL !== isRTL;
+  return <Switch {...props} style={[style, flip && { transform: [{ scaleX: -1 }] }]} />;
 }
 
 export function IconButton({
@@ -152,7 +163,7 @@ export function CodeBadge({ code, bg, fg, large }: { code: string; bg: string; f
         minWidth: large ? 84 : 60,
       }}>
       <AppText size={large ? 14 : 11} weight="bold" color={fg} align="center">
-        {code}
+        {displayCode(code)}
       </AppText>
     </View>
   );
@@ -163,19 +174,31 @@ export function ScreenHeader({
   subtitle,
   leading,
   trailing,
+  badge,
 }: {
   title: string;
   subtitle?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
+  /** Shown right after the title, on its line (e.g. the 'تجريبي' tag). */
+  badge?: ReactNode;
 }) {
   return (
     <View style={[styles.header, { flexDirection: row }]}>
       {leading}
       <View style={{ flex: 1 }}>
-        <AppText weight="bold" size={22}>
-          {title}
-        </AppText>
+        {badge ? (
+          <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
+            <AppText weight="bold" size={22} style={{ flexShrink: 1 }}>
+              {title}
+            </AppText>
+            {badge}
+          </View>
+        ) : (
+          <AppText weight="bold" size={22}>
+            {title}
+          </AppText>
+        )}
         {subtitle ? (
           <AppText size={12} color={colors.muted}>
             {subtitle}

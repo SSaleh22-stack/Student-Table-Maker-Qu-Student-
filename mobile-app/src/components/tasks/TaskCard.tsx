@@ -18,6 +18,7 @@ import { tr } from '@/lib/i18n';
 import { row } from '@/lib/rtl';
 import { formatTaskDate, formatTime, isOverdue, reminderLabel, repeatLabel, type Task } from '@/lib/tasks';
 import { colors } from '@/lib/theme';
+import { displayCode } from '@/lib/courseCode';
 
 interface TaskCardProps {
   task: Task;
@@ -105,11 +106,11 @@ export function TaskCard({ task, showDate, now, tablet, onToggle, onPress, onLon
           </AppText>
           {whenText ? (
             <AppText size={t(12.5, 14)} weight="medium" color={metaColor} numberOfLines={1}>
-              {[whenText, task.courseCode].filter(Boolean).join(' · ')}
+              {[whenText, task.courseCode ? displayCode(task.courseCode) : null].filter(Boolean).join(' · ')}
             </AppText>
           ) : task.courseCode ? (
             <AppText size={t(12.5, 14)} weight="medium" color={colors.faint} numberOfLines={1}>
-              {task.courseCode}
+              {displayCode(task.courseCode)}
             </AppText>
           ) : null}
         </View>

@@ -1,12 +1,11 @@
 import * as Clipboard from 'expo-clipboard';
-import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -20,18 +19,19 @@ import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { Logo } from '@/components/Logo';
 import { SafeAreaView } from '@/components/SafeAreaView';
-import { Button, Card, IconButton, ScreenHeader } from '@/components/ui';
+import { AppSwitch, Button, Card, IconButton, ScreenHeader } from '@/components/ui';
+import { Toast, type ToastData } from '@/components/Toast';
 import { WeekGrid } from '@/components/WeekGrid';
 import { tr } from '@/lib/i18n';
 import { courseHours, coursesLabel, groupCourses, hoursLabel } from '@/lib/courses';
 import { addDays, arabicDate, sundayOf } from '@/lib/export/dates';
 import { buildScheduleHtml } from '@/lib/export/html';
 import { buildIcs } from '@/lib/export/ics';
-import { printHtml, shareFile, shareImage, sharePdf } from '@/lib/export/save';
+import { getShareAnchor, printHtml, setShareAnchor, shareFile, shareImage, sharePdf } from '@/lib/export/save';
 import { buildScheduleText, buildSectionNumbers } from '@/lib/export/text';
 import { buildXlsx } from '@/lib/export/xlsx';
 import { goBack } from '@/lib/nav';
-import { row } from '@/lib/rtl';
+import { leftToRightRow, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import { useAppData } from '@/store/AppData';
 
@@ -53,7 +53,26 @@ export default function ExportScreen() {
   const [frame, setFrame] = useState({ width: 0, height: 0 });
 
   const [busy, setBusy] = useState<Option | null>(null);
+  /** An export that failed: stays above the options until the next try. */
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  // Done messages ("copied") float and go away: in the list they pushed every option down, so a
+  // quick second tap landed on the wrong one.
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastId = useRef(0);
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+  const showDone = (text: string) => {
+    toastId.current += 1;
+    setToast({ id: toastId.current, text, tone: 'ok' });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), text.length > 40 ? 6000 : 4000);
+  };
+  const floating = toast ? <Toast toast={toast} onDismiss={() => setToast(null)} /> : null;
   const [start, setStart] = useState(() => sundayOf(new Date()));
   const [weeks, setWeeks] = useState(() => Math.min(20, Math.max(1, absence.studyWeeks || 15)));
   const [reminder, setReminder] = useState(true);
@@ -69,7 +88,7 @@ export default function ExportScreen() {
     setMessage(null);
     try {
       const done = await action();
-      if (done) setMessage({ text: done, ok: true });
+      if (done) showDone(done);
     } catch {
       setMessage({ text: tr('تعذّر التصدير، حاول مرة أخرى.', 'Export failed, please try again.'), ok: false });
     } finally {
@@ -108,14 +127,16 @@ export default function ExportScreen() {
   const print = () => run('print', () => printHtml(buildScheduleHtml(chosen)));
 
   const exportCalendar = () =>
-    run('calendar', () =>
-      shareFile({
+    run('calendar', () => {
+      // Not one of the option rows: no anchor left over from an earlier row.
+      setShareAnchor(undefined);
+      return shareFile({
         name: `${FILE_BASE}.ics`,
         mimeType: 'text/calendar',
         uti: 'com.apple.ical.ics',
         data: buildIcs(chosen, { start, weeks, reminderMinutes: reminder ? REMINDER_MINUTES : null }),
-      }),
-    );
+      });
+    });
 
   const exportExcel = () =>
     run('excel', () =>
@@ -131,7 +152,7 @@ export default function ExportScreen() {
     run('text', async () => {
       const text = buildScheduleText(chosen);
       try {
-        await openShareSheet(text);
+        await openShareSheet(text, getShareAnchor());
       } catch {
         // No share sheet (e.g. some browsers): copy instead.
         await Clipboard.setStringAsync(text);
@@ -142,6 +163,8 @@ export default function ExportScreen() {
   const copyNumbers = () =>
     run('numbers', async () => {
       await Clipboard.setStringAsync(buildSectionNumbers(chosen));
+      // Android 13 and later confirm every copy themselves; ours on top said it twice.
+      if (Platform.OS === 'android' && Number(Platform.Version) >= 33) return;
       return tr('نُسخت أرقام الشعب.', 'Section numbers copied.');
     });
 
@@ -326,7 +349,7 @@ export default function ExportScreen() {
           />
         </SettingRow>
         <SettingRow label={tr(`تنبيه قبل المحاضرة بـ ${REMINDER_MINUTES} دقيقة`, `Reminder ${REMINDER_MINUTES} minutes before class`)}>
-          <Switch
+          <AppSwitch
             value={reminder}
             onValueChange={setReminder}
             trackColor={{ true: colors.accent, false: '#CBD5E1' }}
@@ -358,6 +381,7 @@ export default function ExportScreen() {
             {preview}
           </ScrollView>
         </View>
+        {floating}
       </SafeAreaView>
     );
   }
@@ -370,6 +394,7 @@ export default function ExportScreen() {
         {status}
         {options}
       </ScrollView>
+      {floating}
     </SafeAreaView>
   );
 }
@@ -387,9 +412,23 @@ function OptionCard({
   busy: boolean;
   onPress: () => void;
 }) {
+  const ref = useRef<ComponentRef<typeof Pressable>>(null);
   return (
     <Pressable
-      onPress={onPress}
+      ref={ref}
+      // The share sheet comes out of this row on an iPad (it is a popover there).
+      onPress={() => {
+        const node = ref.current;
+        if (Platform.OS !== 'ios' || !node) {
+          setShareAnchor(undefined);
+          onPress();
+          return;
+        }
+        node.measureInWindow((x, y, width, height) => {
+          setShareAnchor({ x, y, width, height });
+          onPress();
+        });
+      }}
       disabled={busy}
       accessibilityRole="button"
       accessibilityLabel={title}
@@ -439,7 +478,8 @@ function Stepper({
   numeric?: boolean;
 }) {
   return (
-    <View style={[styles.stepper, { flexDirection: row }]}>
+    // Numbers read − value + in both languages (minus on the left, like iOS); dates follow the reading direction
+    <View style={[styles.stepper, { flexDirection: numeric ? leftToRightRow() : row }]}>
       <Pressable
         onPress={onLess}
         accessibilityRole="button"

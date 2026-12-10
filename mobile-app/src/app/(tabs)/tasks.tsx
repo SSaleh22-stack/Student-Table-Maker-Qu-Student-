@@ -17,6 +17,7 @@ import { dayName } from '@/lib/courses';
 import { arabicMonth } from '@/lib/export/dates';
 import { tr } from '@/lib/i18n';
 import { useIsTablet } from '@/lib/layout';
+import { useRemindersAllowed } from '@/lib/reminders';
 import { fromEnd, ltr, row } from '@/lib/rtl';
 import {
   countForFilter,
@@ -35,6 +36,8 @@ import { useTasks } from '@/store/Tasks';
 const TOAST_MS = 5000;
 /** Side margins on a tablet: the list uses the full width of the iPad. */
 const TABLET_PAD = 32;
+/** iPad: the top message leaves this much room for the screen title and date. */
+const TITLE_ROOM = 220;
 const TABLET_PAD_WIDE = 48;
 const DAY_KEYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -82,6 +85,8 @@ function confirmDeleteMany(count: number, run: () => void) {
 export default function TasksScreen() {
   const { tasks, loaded, toggleDone, deleteTasks, restoreTasks } = useTasks();
   const tablet = useIsTablet();
+  // Notifications off: the summary says so instead of a next reminder that won't ring.
+  const remindersAllowed = useRemindersAllowed();
   const { width } = useWindowDimensions();
   const summaryRef = useTourTarget(TOUR_TARGETS.tasksSummary);
   const filtersRef = useTourTarget(TOUR_TARGETS.tasksFilters);
@@ -262,7 +267,7 @@ export default function TasksScreen() {
 
           {loaded && tasks.length ? (
             <View ref={summaryRef} collapsable={false}>
-              <TasksSummary tasks={tasks} now={now} tablet={tablet} />
+              <TasksSummary tasks={tasks} now={now} tablet={tablet} remindersOff={remindersAllowed === false} />
             </View>
           ) : null}
 
@@ -370,7 +375,10 @@ export default function TasksScreen() {
       ) : null}
 
       {selecting ? null : <TasksTour />}
-      {toast ? <Toast toast={toast} onDismiss={dismissToast} position="top" inset={tablet ? sidePad : 16} /> : null}
+      {/* iPad: beside the title (room for "مهامي" and the date), not over it. */}
+      {toast ? (
+        <Toast toast={toast} onDismiss={dismissToast} position="top" inset={tablet ? sidePad : 16} startInset={tablet ? sidePad + TITLE_ROOM : undefined} />
+      ) : null}
     </View>
   );
 }

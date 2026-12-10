@@ -5,19 +5,32 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { groupCourses, type CourseGroup } from '@/lib/courses';
+import { groupCourses, setTimetableCourses, type CourseGroup } from '@/lib/courses';
 import type { GPAScale, GradeLetter } from '@/lib/gpa';
-import { isManualCourse, mergeImport } from '@/lib/manualCourses';
+import { carryChoices, isManualCourse, mergeImport } from '@/lib/manualCourses';
 import type { Course } from '@/lib/types';
 
 const STORAGE_KEY = 'qu-student:v1';
+
+/** A course added by hand on the GPA screen (not in the timetable). */
+export interface ManualGpaCourse {
+  /** "gpa-…"; also its key in `grades` */
+  id: string;
+  /** Optional, e.g. "CS101" */
+  code: string;
+  name: string;
+  /** Credit hours */
+  hours: number;
+}
 
 export interface GpaInputs {
   scale: GPAScale;
   prevGpa: string;
   prevHours: string;
-  /** Grade per course code */
+  /** Grade per course code (or manual course id) */
   grades: Record<string, GradeLetter>;
+  /** Courses added by hand on the GPA screen */
+  manual: ManualGpaCourse[];
 }
 
 /** A course tracked for absence only (added by hand, not in the timetable). */
@@ -48,6 +61,11 @@ export interface AppSettings {
    * (off unless the user turns it on; lib/lectureFollowUps.ts).
    */
   lectureFollowUp: boolean;
+  /**
+   * 15 minutes before every lecture, a notification with the room and a Navigate button, shown in the
+   * car too (Android Auto, CarPlay). Off unless the user turns it on (lib/lectureAlerts.ts).
+   */
+  lectureAlert: boolean;
 }
 
 interface Persisted {
@@ -71,9 +89,9 @@ const initialState: Persisted = {
   version: 1,
   courses: [],
   chosenIds: [],
-  gpa: { scale: 5, prevGpa: '', prevHours: '', grades: {} },
+  gpa: { scale: 5, prevGpa: '', prevHours: '', grades: {}, manual: [] },
   absence: { studyWeeks: 15, maxPercent: 25, absent: {}, weeklyOverride: {}, manual: [] },
-  settings: { showTodayCard: false, lectureFollowUp: false },
+  settings: { showTodayCard: false, lectureFollowUp: false, lectureAlert: false },
 };
 
 interface AppDataValue extends Persisted {
@@ -81,7 +99,8 @@ interface AppDataValue extends Persisted {
   groups: CourseGroup[];
   /** Chosen sections, in the portal's course order */
   chosen: Course[];
-  importCourses: (courses: Course[]) => void;
+  /** Replaces the imported sections; returns the chosen sections the new import no longer offers. */
+  importCourses: (courses: Course[]) => Course[];
   /** Adds a section to the timetable (other sections of the course stay) */
   chooseSection: (section: Course) => void;
   removeSection: (section: Course) => void;
@@ -95,8 +114,11 @@ interface AppDataValue extends Persisted {
   updateManualCourse: (course: Course) => void;
   /** Deletes a hand-added course (from the timetable too) */
   removeManualCourse: (id: string) => void;
-  setGpa: (patch: Partial<Omit<GpaInputs, 'grades'>>) => void;
+  setGpa: (patch: Partial<Omit<GpaInputs, 'grades' | 'manual'>>) => void;
   setGrade: (code: string, grade: GradeLetter) => void;
+  /** Adds a course on the GPA screen only; returns its id. */
+  addManualGpa: (course: { code: string; name: string; hours: number }) => string;
+  removeManualGpa: (id: string) => void;
   setAbsence: (patch: Partial<Pick<AbsenceInputs, 'studyWeeks' | 'maxPercent'>>) => void;
   setAbsent: (code: string, hours: number) => void;
   setWeeklyOverride: (code: string, hours: number) => void;
@@ -113,6 +135,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Persisted>(initialState);
   const [ready, setReady] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The state as of the last render, for callbacks that must answer at once (importCourses) */
+  const latest = useRef(state);
+  useEffect(() => {
+    latest.current = state;
+  }, [state]);
 
   // Load once
   useEffect(() => {
@@ -132,7 +159,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             courses,
           ),
           importedAt: saved.importedAt,
-          gpa: { ...initialState.gpa, ...saved.gpa },
+          gpa: {
+            ...initialState.gpa,
+            ...saved.gpa,
+            manual: Array.isArray(saved.gpa?.manual)
+              ? saved.gpa.manual.filter(
+                  (m) => m && typeof m.id === 'string' && typeof m.name === 'string' && typeof m.hours === 'number',
+                )
+              : [],
+          },
           absence: {
             ...initialState.absence,
             ...saved.absence,
@@ -159,17 +194,20 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   }, [state, ready]);
 
   const importCourses = useCallback((courses: Course[]) => {
+    const now = latest.current;
+    const { lost } = carryChoices(now.courses, now.chosenIds, mergeImport(now.courses, courses));
     setState((prev) => {
       // Courses added by hand stay (the portal doesn't know about them)
       const all = mergeImport(prev.courses, courses);
-      // Keep earlier choices whose section still exists
+      // Earlier choices stay when their section is still offered, even under a new id
       return {
         ...prev,
         courses: all,
-        chosenIds: keepExisting(prev.chosenIds, all),
+        chosenIds: carryChoices(prev.courses, prev.chosenIds, all).ids,
         importedAt: new Date().toISOString(),
       };
     });
+    return lost;
   }, []);
 
   const chooseSection = useCallback((section: Course) => {
@@ -216,7 +254,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const setGpa = useCallback((patch: Partial<Omit<GpaInputs, 'grades'>>) => {
+  const setGpa = useCallback((patch: Partial<Omit<GpaInputs, 'grades' | 'manual'>>) => {
     setState((prev) => ({ ...prev, gpa: { ...prev.gpa, ...patch } }));
   }, []);
 
@@ -258,6 +296,29 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return id;
   }, []);
 
+  const addManualGpa = useCallback((course: { code: string; name: string; hours: number }) => {
+    const id = `gpa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    setState((prev) => ({
+      ...prev,
+      gpa: {
+        ...prev.gpa,
+        manual: [
+          ...prev.gpa.manual,
+          { id, code: course.code.trim().slice(0, 20), name: course.name.trim().slice(0, 120), hours: Math.max(1, Math.round(course.hours)) },
+        ],
+      },
+    }));
+    return id;
+  }, []);
+
+  const removeManualGpa = useCallback((id: string) => {
+    setState((prev) => {
+      const grades = { ...prev.gpa.grades };
+      delete grades[id];
+      return { ...prev, gpa: { ...prev.gpa, manual: prev.gpa.manual.filter((m) => m.id !== id), grades } };
+    });
+  }, []);
+
   const removeManualAbsence = useCallback((id: string) => {
     setState((prev) => {
       const absent = { ...prev.absence.absent };
@@ -285,6 +346,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return groups.flatMap((g) => g.sections.filter((s) => ids.has(s.id)));
   }, [groups, state.chosenIds]);
 
+  // One color per course in the timetable, in the order they were added (getCourseTheme reads it).
+  // Set during render, before the screens below read the colors.
+  const codeById = new Map(state.courses.map((c) => [c.id, c.code]));
+  setTimetableCourses(state.chosenIds.flatMap((id) => codeById.get(id) ?? []));
+
   const value: AppDataValue = {
     ...state,
     ready,
@@ -305,6 +371,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setWeeklyOverride,
     addManualAbsence,
     removeManualAbsence,
+    addManualGpa,
+    removeManualGpa,
     setSettings,
     clearAll,
   };

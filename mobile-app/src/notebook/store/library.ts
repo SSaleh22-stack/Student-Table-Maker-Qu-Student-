@@ -5,7 +5,7 @@
  * Thin binding only: every rule lives in core (P03). This file
  * - builds the ops once (native only) with the index store, the registry (ops on an open notebook
  *   go through its session), the chosen course codes (folders still in the timetable are protected,
- *   NB-12) and a tr() copy title;
+ *   NB-12) and a copy title (core/text/labels copyTitle);
  * - keeps the timetable's chosen courses (NotebooksProvider passes useAppData().chosen) and records
  *   their names with ops.syncCourseNames whenever they change (NB-11: nothing moves on its own);
  * - exposes a cached snapshot for useSyncExternalStore (same object until the index, the settings,
@@ -24,7 +24,8 @@ import { computeUsage } from '@/notebook/core/library/usage';
 import type { CourseFolder, Folder, Id, IndexEntry, IndexFile, LocationKey, NotebookSettings, PaperSpec, SortKey } from '@/notebook/core/model';
 import type { CreateFromPages, LibraryOps, NotebookSession, Sections, StorageUsage } from '@/notebook/core/session/types';
 import { notebookSupported } from '@/notebook/flags';
-import { tr } from '@/lib/i18n';
+import { getLang } from '@/lib/i18n';
+import { copyTitle } from '@/notebook/core/text/labels';
 
 import { notebookClipboard, type NotebookClipboard } from './clipboard';
 import { makeLibraryDeps, nbFreeBytes, nbFs, nbRoot } from './deps';
@@ -113,7 +114,7 @@ export function libraryOps(): LibraryOps {
         index: indexAccess,
         sessions: notebookRegistry(),
         chosenCodes: () => chosen.map((c) => c.code),
-        copyTitle: (t) => tr(`${t} (نسخة)`, `${t} (copy)`),
+        copyTitle: (t) => copyTitle(t, getLang() === 'en' ? 'en' : 'ar'),
         onChanged: emitLibraryChanged,
       }),
     );

@@ -29,6 +29,7 @@ import { searchMatcher } from '@/lib/search';
 import { sectionLinks, wrongPairCodes, type SectionLink } from '@/lib/sectionLinks';
 import { colors, fonts } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { codeAndSection, displayCode } from '@/lib/courseCode';
 
 type Filter = 'all' | 'added' | 'open';
 
@@ -180,7 +181,8 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
                   <AppText size={13} weight="semibold" numberOfLines={1}>
                     {g.name}
                   </AppText>
-                  <AppText size={11} color={colors.muted} numberOfLines={1}>
+                  {/* Two lines, so a wide tag beside it ("غير متوافق · 01، 52") never cuts it short. */}
+                  <AppText size={11} color={colors.muted} numberOfLines={2}>
                     {[hours ? hoursLabel(hours) : null, sectionsLabel(g.sections.length), activities.join(' + ') || null]
                       .filter(Boolean)
                       .join(' · ')}
@@ -344,7 +346,7 @@ function SectionTile({
       ) : null}
       {examClash ? (
         <AppText size={11} weight="semibold" color={colors.clash} style={styles.tight} numberOfLines={1}>
-          {tr('نفس الاختبار مع', 'Same exam as')} {examClash.code}
+          {tr('نفس الاختبار مع', 'Same exam as')} {displayCode(examClash.code)}
         </AppText>
       ) : null}
       {closed ? (
@@ -354,7 +356,7 @@ function SectionTile({
       ) : null}
       {clash ? (
         <AppText size={11} weight="semibold" color={colors.clash} style={styles.tight} numberOfLines={1}>
-          {tr('تتعارض مع', 'Clashes with')} {clash.code} · {clash.section}
+          {tr('تتعارض مع', 'Clashes with')} {codeAndSection(clash)}
         </AppText>
       ) : null}
     </Pressable>
@@ -421,12 +423,12 @@ function SectionRow({
           {link ? <LectureLink link={link} size={11.5} /> : null}
           {clash ? (
             <AppText size={11.5} color={colors.clash} numberOfLines={1}>
-              {tr('تتعارض مع', 'Clashes with')} {clash.code} · {clash.section}
+              {tr('تتعارض مع', 'Clashes with')} {codeAndSection(clash)}
             </AppText>
           ) : null}
           {examClash ? (
             <AppText size={11.5} color={colors.clash} numberOfLines={1}>
-              {tr('نفس فترة الاختبار مع', 'Same exam period as')} {examClash.code}
+              {tr('نفس فترة الاختبار مع', 'Same exam period as')} {displayCode(examClash.code)}
             </AppText>
           ) : null}
         </View>

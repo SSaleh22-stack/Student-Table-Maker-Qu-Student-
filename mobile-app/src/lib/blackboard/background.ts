@@ -13,6 +13,7 @@
  */
 import { Platform } from 'react-native';
 
+import { blackboardEnabled } from '@/lib/features';
 import { notifyNewTasks, syncTaskReminder } from '@/lib/reminders';
 import { readPersistedTasks } from '@/store/Tasks';
 
@@ -68,6 +69,8 @@ async function announce(items: readonly FoundItem[]): Promise<void> {
 
 /** One background run. Never throws. */
 export async function runBackgroundCheck(): Promise<boolean> {
+  // Not released in this build (lib/features.ts). The app turns the check off when it next opens.
+  if (!blackboardEnabled()) return true;
   try {
     const { items, connected } = await collectFound(Date.now(), { background: true });
     if (!connected) return true;

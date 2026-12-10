@@ -46,12 +46,13 @@ import {
 import { gridMetrics } from '@/notebook/core/pages/reorder';
 import type { NotebookSession } from '@/notebook/core/session/types';
 import { countLabel } from '@/notebook/core/text/labels';
+import { countedPagesBlankEnd, isBlankPaperPage } from '@/notebook/core/pages/autoPage';
 import { ImportProgress, importingPagesText, useImportUi } from '@/notebook/import/ImportProgress';
 import { importFailureText } from '@/notebook/import/importPdf';
 import { insertPdfInto } from '@/notebook/import/insertPdf';
 import { getJobs, jobOf, subscribeJobs } from '@/notebook/import/jobs';
 import { goBackOr, openLibrary, openNotebook } from '@/notebook/nav';
-import { useNotebookSession } from '@/notebook/store/hooks';
+import { useNotebookSession, usePage } from '@/notebook/store/hooks';
 import { nbColors } from '@/notebook/theme';
 import { CircleButton } from '@/notebook/ui/CircleButton';
 import { ConfirmDialog } from '@/notebook/ui/ConfirmDialog';
@@ -203,7 +204,13 @@ function useJobOf(notebookId: string | null) {
   return useMemo(() => (notebookId && jobs.length ? jobOf(notebookId) : null), [jobs, notebookId]);
 }
 
-function Header({ subtitle, onDone }: { subtitle: string; onDone: () => void }) {
+function Header({ session, title, pageIds, onDone }: { session: NotebookSession; title: string; pageIds: readonly Id[]; onDone: () => void }) {
+  const lang = useLang();
+  // Same count as the library and the PDF export: the empty next page at the end is listed but not
+  // counted. Read here, not in the panel, whose memoized callbacks the page subscription would upset.
+  const lastPage = usePage(session, pageIds[pageIds.length - 1] ?? null);
+  const pages = countedPagesBlankEnd(pageIds.length, lastPage ? isBlankPaperPage(lastPage) : false);
+  const subtitle = [isolate(title), countLabel(pages, 'page', lang)].filter(Boolean).join(' · ');
   return (
     <View style={[styles.header, { flexDirection: row }]}>
       <View style={styles.headerTexts}>
@@ -563,13 +570,12 @@ export function PagesPanel({ session, currentId, onClose, docked = false }: Page
 
   // ----- text
 
-  const subtitle = [isolate(notebook.title), countLabel(pageIds.length, 'page', lang)].filter(Boolean).join(' · ');
   const importing = job && job.state === 'running' ? importingPagesText(job.done, job.total) : null;
 
   return (
     <View style={styles.body}>
       <View style={[styles.top, { paddingHorizontal: PANEL_PAD_X }]}>
-        <Header subtitle={subtitle} onDone={onClose} />
+        <Header session={session} title={notebook.title} pageIds={pageIds} onDone={onClose} />
       </View>
 
       <ReorderGrid

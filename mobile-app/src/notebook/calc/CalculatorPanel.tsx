@@ -49,6 +49,8 @@ const BODY_PAD = 12;
 const GAP = 12;
 const HEADER_H = 34;
 const HANDLE_H = 5;
+/** Phones: the floating sheet's largest share of the editor height (styles.sheet maxHeight). */
+const SHEET_MAX = 0.92;
 const HINT_MS = 3500;
 /** Gap kept between a floating window and its parent's edges. */
 const EDGE = 8;
@@ -90,7 +92,8 @@ function Header({ mode, onModeChange, onClose }: CalculatorPanelProps) {
 function BodyTop({ width, dense }: { width: number; dense?: boolean }) {
   const calc = useCalculator();
   return (
-    <View style={[styles.bodyTop, { width, padding: BODY_PAD, paddingBottom: GAP }]}>
+    // A whole-number height: a fractional one left a light seam above the keys on Android.
+    <View style={[styles.bodyTop, { width, height: Math.ceil(bodyTopHeight(width, dense)), padding: BODY_PAD, paddingBottom: GAP }]}>
       <Lcd machine={calc.machine} width={width - 2 * BODY_PAD} dense={dense} onTapInput={calc.setCursor} />
     </View>
   );
@@ -279,28 +282,36 @@ function FloatingWindow(props: CalculatorPanelProps) {
   );
 }
 
-/** Phones: the floating calculator is a full-width bottom sheet. */
+/** Phones: the floating calculator is a full-width bottom sheet, at most SHEET_MAX of the editor's height. */
 function FloatingSheet(props: CalculatorPanelProps) {
   const insets = useScreenInsets();
-  const [w, setW] = useState(0);
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const side = Math.max(insets.left, insets.right);
+  const w = box?.w ?? 0;
   const sheetBodyW = Math.min(w - 2 * PANEL_PAD - 2 * side, 480);
+  // The keys squeeze to fit under the handle, the header and the short LCD, so the number keys are on
+  // screen (the bottom row was cut off on a phone, and the sheet scrolled).
+  const keysMax = box
+    ? Math.floor(box.h * SHEET_MAX) - (PANEL_PAD + HANDLE_H + GAP + HEADER_H + GAP) - (insets.bottom + PANEL_PAD) - bodyTopHeight(sheetBodyW, true) - 4
+    : undefined;
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <View
-        style={[styles.sheet, shadow, physicalSides(0, 0), { paddingBottom: insets.bottom + PANEL_PAD, paddingTop: PANEL_PAD, gap: GAP }]}
-        onLayout={(e) => {
-          const width = Math.round(e.nativeEvent.layout.width);
-          setW((p) => (p === width ? p : width));
-        }}>
+    <View
+      style={StyleSheet.absoluteFill}
+      pointerEvents="box-none"
+      onLayout={(e) => {
+        const width = Math.round(e.nativeEvent.layout.width);
+        const height = Math.round(e.nativeEvent.layout.height);
+        setBox((p) => (p && p.w === width && p.h === height ? p : { w: width, h: height }));
+      }}>
+      <View style={[styles.sheet, shadow, physicalSides(0, 0), { paddingBottom: insets.bottom + PANEL_PAD, paddingTop: PANEL_PAD, gap: GAP }]}>
         <View style={{ paddingHorizontal: PANEL_PAD + side, gap: GAP }}>
           <Handle />
           <Header {...props} />
         </View>
         {w > 0 ? (
           <ScrollView style={styles.scroll} contentContainerStyle={{ alignItems: 'center' }} stickyHeaderIndices={[0]} showsVerticalScrollIndicator={false} bounces={false}>
-            <BodyTop width={sheetBodyW} />
-            <BodyKeys width={sheetBodyW} />
+            <BodyTop width={sheetBodyW} dense />
+            <BodyKeys width={sheetBodyW} maxHeight={keysMax} />
           </ScrollView>
         ) : null}
       </View>

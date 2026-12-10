@@ -80,6 +80,81 @@
     return slots;
   };
   
+  // New portal layout (2026): a card per course with a row per section. Every section field has
+  // a stable id myForm:offeredCoursesTable:<index>:<field> (code, name, camp, sec, act, hrs, st,
+  // stT) and the same hidden inputs as the old table (instructor, section, examPeriod).
+  var extractFromSectionCards = function() {
+    const fields = new Map();
+    document.querySelectorAll('[id*="offeredCoursesTable:"]').forEach(function(el) {
+      const match = el.id.match(/offeredCoursesTable:(\d+):(\w+)$/);
+      if (!match) return;
+      const index = parseInt(match[1], 10);
+      if (!fields.has(index)) fields.set(index, new Map());
+      fields.get(index).set(match[2], el);
+    });
+    const text = function(el) { return (el && el.textContent ? el.textContent.trim() : ''); };
+    const value = function(el) { return (el && el.value ? String(el.value).trim() : ''); };
+    const courses = [];
+    Array.from(fields.keys()).sort(function(a, b) { return a - b; }).forEach(function(index) {
+      try {
+        const f = fields.get(index);
+        if (!f.has('sec') && !f.has('section')) return;
+        const row = (f.get('sec') || f.get('section')).closest('.ocSRow, article');
+        const code = text(f.get('code')) || (row && row.getAttribute('data-code') || '').trim();
+        if (!code) return;
+        const name = text(f.get('name')) || 'Unknown Course';
+        const section = text(f.get('sec')) || '01';
+        const campus = text(f.get('camp'));
+        const hours = text(f.get('hrs'));
+        const classTypeText = text(f.get('act')) || (row && row.getAttribute('data-act') || '').trim();
+        let classType;
+        if (classTypeText.includes('نظري')) classType = 'theoretical';
+        else if (classTypeText.includes('عملي')) classType = 'practical';
+        else if (classTypeText.includes('تمرين') || classTypeText.includes('تدريب')) classType = 'exercise';
+        const statusText = text(f.get('stT')) || text(f.get('st')) || (f.get('st') ? f.get('st').className : '');
+        const status = statusText.includes('مغلقة') || statusText.includes('closed')
+          ? 'closed'
+          : statusText.includes('مفتوحة') || statusText.includes('open') ? 'open' : undefined;
+        const instructor = value(f.get('instructor'));
+        const examPeriod = value(f.get('examPeriod'));
+        let timeSlots = [];
+        try {
+          timeSlots = parseTimeSlots(value(f.get('section')));
+        } catch (parseError) {
+          timeSlots = [];
+        }
+        const allDays = new Set();
+        timeSlots.forEach(function(ts) { ts.days.forEach(function(d) { allDays.add(d); }); });
+        const firstSlot = timeSlots[0];
+        courses.push({
+          id: `${code}-${section}-${index}`,
+          code: code,
+          name: name,
+          section: section,
+          campus: campus || undefined,
+          hours: hours || undefined,
+          activity: classTypeText || undefined,
+          days: Array.from(allDays), // empty when there is no lecture time: listed in the summary only
+          startTime: firstSlot ? firstSlot.startTime : '',
+          endTime: firstSlot ? firstSlot.endTime : '',
+          location: firstSlot ? (firstSlot.location || undefined) : undefined,
+          timeSlots: timeSlots.length > 1 ? timeSlots.map(function(ts) {
+            return { days: ts.days, startTime: ts.startTime, endTime: ts.endTime, location: ts.location || undefined };
+          }) : undefined,
+          instructor: instructor || undefined,
+          status: status,
+          classType: classType,
+          finalExam: examPeriod ? { day: '', startTime: '', endTime: '', date: examPeriod } : undefined,
+          __originalIndex: index
+        });
+      } catch (error) {
+        console.error(`Error parsing section ${index}:`, error);
+      }
+    });
+    console.log(`🔵 New portal layout: extracted ${courses.length} sections`);
+    return courses;
+  };
+
   extractCoursesFromPage = function() {
     const courses = [];
     let skippedRows = 0;
@@ -88,11 +163,16 @@
       console.log('🔵 Extracting courses from QU portal:', window.location.href);
       console.log('🔵 Document ready state:', document.readyState);
       console.log('🔵 Page title:', document.title);
-      
+
       // Try primary selector first
       let rows = document.querySelectorAll('tbody tr[class^="ROW"]');
       console.log(`🔵 Found ${rows.length} course rows with primary selector`);
-      
+
+      // New portal layout: no section rows, but section fields with offeredCoursesTable ids
+      if (rows.length === 0 && document.querySelector('[id*="offeredCoursesTable:"][id$=":sec"], [id*="offeredCoursesTable:"][id$=":section"]')) {
+        return extractFromSectionCards();
+      }
+
       // If no rows found, try alternative selectors (for iPad Safari)
       if (rows.length === 0) {
         console.warn('❌ NO ROWS FOUND with primary selector! Trying alternative selectors...');

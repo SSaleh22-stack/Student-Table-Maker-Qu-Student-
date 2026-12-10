@@ -407,6 +407,8 @@ export function createLibraryOps(d: LibraryOpsDeps): LibraryOps {
           await fs.move(tmp, layout.notebook(newId).dir);
           const srcEntry = entryOf(id);
           const e = entryFromNotebook(copyNb, srcEntry?.cover ?? { kind: 'paper', paper: copyPaper(nb.defaults) });
+          // Same pages as the original, so the same count (its empty next page left out).
+          if (srcEntry && srcEntry.pageCount === nb.pageIds.length - 1) e.pageCount = srcEntry.pageCount;
           const hasCover = await fs.exists(layout.notebook(newId).cover);
           if (hasCover && srcEntry) e.thumbRev = srcEntry.thumbRev;
           else e.needsThumb = true;
@@ -643,6 +645,12 @@ export function createLibraryOps(d: LibraryOpsDeps): LibraryOps {
           needCover: (id, nb) => {
             const e = byId.get(id);
             return !e || e.contentRev !== nb.contentRev;
+          },
+          // The page count needs the last page when the notebook changed, or when the index may still
+          // count the editor's empty next page (an entry from before that page stopped counting).
+          needLast: (id, nb) => {
+            const e = byId.get(id);
+            return !e || e.contentRev !== nb.contentRev || e.pageCount === nb.pageIds.length;
           },
           skip: open,
         });

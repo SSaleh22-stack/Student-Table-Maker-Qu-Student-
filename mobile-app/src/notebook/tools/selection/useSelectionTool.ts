@@ -75,24 +75,24 @@ function makeHandler(session: NotebookSession) {
       getSelection().clear();
       if (getToolState().state.lassoMode === 'box') {
         boxStart = { x: p.x, y: p.y };
-        lassoStore.set({ pageId: p.pageId, pts: boxPolygon(p.x, p.y, p.x, p.y) });
+        lassoStore.set({ pageId: p.pageId, pts: boxPolygon(p.x, p.y, p.x, p.y), closed: true });
       } else {
         boxStart = null;
-        lassoStore.set({ pageId: p.pageId, pts: [p.x, p.y] });
+        lassoStore.set({ pageId: p.pageId, pts: [p.x, p.y], closed: false });
       }
     },
     onUpdate(p: PagePoint) {
       const cur = lassoStore.get();
       if (!cur || cur.pageId !== p.pageId) return;
       if (boxStart) {
-        lassoStore.set({ pageId: cur.pageId, pts: boxPolygon(boxStart.x, boxStart.y, p.x, p.y) });
+        lassoStore.set({ pageId: cur.pageId, pts: boxPolygon(boxStart.x, boxStart.y, p.x, p.y), closed: true });
         return;
       }
       const n = cur.pts.length;
       const dx = p.x - cur.pts[n - 2];
       const dy = p.y - cur.pts[n - 1];
       if (dx * dx + dy * dy < LASSO_STEP * LASSO_STEP) return;
-      lassoStore.set({ pageId: cur.pageId, pts: [...cur.pts, p.x, p.y] });
+      lassoStore.set({ pageId: cur.pageId, pts: [...cur.pts, p.x, p.y], closed: false });
     },
     onEnd(p: PagePoint, cancelled: boolean) {
       const cur = lassoStore.get();

@@ -1,6 +1,6 @@
 /**
- * The timetable builder's sheets: lock sections of a course, add a busy time, and mark
- * instructors to prefer or avoid.
+ * The timetable builder's sheets: lock sections of a course, add a busy time, and choose
+ * instructors for certain courses.
  */
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -9,7 +9,7 @@ import { AppText } from '@/components/AppText';
 import { ChoiceChips, Field, TickBox } from '@/components/builder/parts';
 import { PickerSheet } from '@/components/tasks/PickerSheet';
 import { Button, Chip, Tag } from '@/components/ui';
-import type { BusyTime } from '@/lib/builder/build';
+import { instructorsOf, type BusyTime, type InstructorChoice, type InstructorPick } from '@/lib/builder/build';
 import { isLecture } from '@/lib/builder/linked';
 import { activityLabel, dayName, formatSchedule, fromMinutes, WEEK_DAYS, type CourseGroup } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
@@ -17,6 +17,7 @@ import { padStart, row } from '@/lib/rtl';
 import { formatTime } from '@/lib/tasks';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { displayCode } from '@/lib/courseCode';
 
 /** Pick sections of one course that every suggested timetable must use. */
 export function LockSheet({
@@ -34,7 +35,7 @@ export function LockSheet({
   return (
     <PickerSheet
       visible={!!group}
-      title={group ? tr(`قفل شعبة في ${group.code}`, `Lock a section of ${group.code}`) : ''}
+      title={group ? tr(`قفل شعبة في ${displayCode(group.code)}`, `Lock a section of ${displayCode(group.code)}`) : ''}
       onClose={onClose}
       closeLabel={tr('إغلاق', 'Close')}>
       {group ? (
@@ -130,46 +131,53 @@ export function BusySheet({ visible, onAdd, onClose }: { visible: boolean; onAdd
   );
 }
 
-type Feeling = 'liked' | 'avoided' | 'none';
+const PICK_LABELS: { pick: InstructorPick; label: () => string }[] = [
+  { pick: 'only', label: () => tr('فقط', 'Only') },
+  { pick: 'prefer', label: () => tr('أفضّله', 'Prefer') },
+  { pick: 'avoid', label: () => tr('أتجنّبه', 'Avoid') },
+];
 
-/** The instructors of the picked courses, each to prefer, avoid or leave as it is. */
+/** "الشعبة 1" or "الشعب 1، 51 (عملي)": the sections an instructor teaches in one course. */
+const sectionsLine = (sections: Course[]) => {
+  const list = sections
+    .map((s) => {
+      const activity = activityLabel(s);
+      return activity && !isLecture(s) ? `${s.section} (${activity})` : s.section;
+    })
+    .join(tr('، ', ', '));
+  return sections.length === 1 ? `${tr('الشعبة', 'Section')} ${list}` : `${tr('الشعب', 'Sections')} ${list}`;
+};
+
+/**
+ * Instructors for certain courses: the student picks a course first, then marks any of its
+ * instructors "only", "prefer" or "avoid". A choice belongs to that course only.
+ */
 export function InstructorsSheet({
   visible,
-  sections,
-  liked,
-  avoided,
+  groups,
+  choices,
   onChange,
   onClose,
 }: {
   visible: boolean;
-  /** Sections of the picked courses */
-  sections: Course[];
-  liked: string[];
-  avoided: string[];
-  onChange: (liked: string[], avoided: string[]) => void;
+  /** The picked courses */
+  groups: CourseGroup[];
+  choices: InstructorChoice[];
+  onChange: (choices: InstructorChoice[]) => void;
   onClose: () => void;
 }) {
-  // Each instructor once, with the courses they teach.
-  const people = useMemo(() => {
-    const map = new Map<string, Set<string>>();
-    for (const s of sections) {
-      const name = s.instructor?.trim().replace(/\s+/g, ' ');
-      if (!name) continue;
-      const codes = map.get(name) ?? new Set<string>();
-      codes.add(s.code);
-      map.set(name, codes);
-    }
-    return [...map].map(([name, codes]) => ({ name, codes: [...codes] }));
-  }, [sections]);
+  // With one course there is nothing to choose between: it is open from the start.
+  const [code, setCode] = useState<string | null>(null);
+  const group = groups.find((g) => g.code === code) ?? (groups.length === 1 ? groups[0] : null);
+  const people = useMemo(() => (group ? instructorsOf(group.sections) : []), [group]);
 
-  const feeling = (name: string): Feeling => (liked.includes(name) ? 'liked' : avoided.includes(name) ? 'avoided' : 'none');
-  const set = (name: string, f: Feeling) => {
-    const l = liked.filter((n) => n !== name);
-    const a = avoided.filter((n) => n !== name);
-    if (f === 'liked') l.push(name);
-    if (f === 'avoided') a.push(name);
-    onChange(l, a);
+  const pickOf = (name: string) => choices.find((c) => c.code === group?.code && c.name === name)?.pick ?? null;
+  const set = (name: string, pick: InstructorPick | null) => {
+    if (!group) return;
+    const rest = choices.filter((c) => !(c.code === group.code && c.name === name));
+    onChange(pick ? [...rest, { code: group.code, name, pick }] : rest);
   };
+  const countFor = (c: string) => choices.filter((x) => x.code === c).length;
 
   return (
     <PickerSheet
@@ -180,35 +188,72 @@ export function InstructorsSheet({
       <View style={{ gap: 2, paddingBottom: 8 }}>
         <AppText size={12.5} color={colors.muted} style={{ marginBottom: 6 }}>
           {tr(
-            'الجداول التي فيها مدرّس تفضّله تأتي أولاً، والتي فيها مدرّس تتجنّبه تأتي أخيراً.',
-            'Timetables with an instructor you prefer come first; those with one you avoid come last.',
+            'اختر مقرراً ثم حدّد مدرّسيه. «فقط»: لا نستخدم لهذا المقرر إلا شعب هذا المدرّس. «أفضّله»: جداوله أولاً. «أتجنّبه»: جداوله أخيراً.',
+            'Pick a course, then mark its instructors. Only: we use just this instructor’s sections for the course. Prefer: their timetables come first. Avoid: theirs come last.',
           )}
         </AppText>
-        {people.length === 0 ? (
+        {groups.length === 0 ? (
           <AppText size={13} color={colors.muted} align="center" style={{ padding: 16 }}>
-            {tr('لا توجد أسماء مدرّسين في المقررات المختارة.', 'The picked courses have no instructor names.')}
+            {tr('اختر مقرراتك أولاً.', 'Pick your courses first.')}
           </AppText>
         ) : (
-          people.map((p, i) => {
-            const f = feeling(p.name);
-            return (
-              <View key={p.name} style={[styles.personRow, i > 0 && styles.divider]}>
-                <View style={{ flex: 1 }}>
-                  <AppText size={13.5} weight="semibold">
-                    {p.name}
-                  </AppText>
-                  <AppText size={11.5} color={colors.muted}>
-                    {p.codes.join(tr('، ', ', '))}
-                  </AppText>
-                </View>
-                <View style={{ flexDirection: row, gap: 6, flexWrap: 'wrap' }}>
-                  <Chip label={tr('أفضّله', 'Prefer')} selected={f === 'liked'} onPress={() => set(p.name, f === 'liked' ? 'none' : 'liked')} />
-                  <Chip label={tr('أتجنّبه', 'Avoid')} selected={f === 'avoided'} onPress={() => set(p.name, f === 'avoided' ? 'none' : 'avoided')} />
-                </View>
-              </View>
-            );
-          })
+          <View style={{ flexDirection: row, gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+            {groups.map((g) => {
+              const n = countFor(g.code);
+              return (
+                <Chip
+                  key={g.code}
+                  label={n ? `${displayCode(g.code)} · ${n}` : displayCode(g.code)}
+                  selected={g.code === group?.code}
+                  onPress={() => setCode(g.code)}
+                />
+              );
+            })}
+          </View>
         )}
+        {groups.length > 0 && !group ? (
+          <AppText size={13} color={colors.muted} align="center" style={{ padding: 16 }}>
+            {tr('اختر مقرراً لترى مدرّسيه.', 'Pick a course to see its instructors.')}
+          </AppText>
+        ) : null}
+        {group ? (
+          <>
+            <AppText size={13} weight="bold" numberOfLines={1} style={{ marginTop: 4 }}>
+              {displayCode(group.code)} · {group.name}
+            </AppText>
+            {people.length === 0 ? (
+              <AppText size={13} color={colors.muted} align="center" style={{ padding: 16 }}>
+                {tr('لا توجد أسماء مدرّسين لهذا المقرر.', 'This course has no instructor names.')}
+              </AppText>
+            ) : (
+              people.map((p, i) => {
+                const current = pickOf(p.name);
+                return (
+                  <View key={p.name} style={[styles.personRow, i > 0 && styles.divider]}>
+                    <View style={{ flex: 1 }}>
+                      <AppText size={13.5} weight="semibold">
+                        {p.name}
+                      </AppText>
+                      <AppText size={11.5} color={colors.muted}>
+                        {sectionsLine(p.sections)}
+                      </AppText>
+                    </View>
+                    <View style={{ flexDirection: row, gap: 6, flexWrap: 'wrap' }}>
+                      {PICK_LABELS.map(({ pick, label }) => (
+                        <Chip
+                          key={pick}
+                          label={label()}
+                          selected={current === pick}
+                          onPress={() => set(p.name, current === pick ? null : pick)}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </>
+        ) : null}
         <Button label={tr('تم', 'Done')} onPress={onClose} style={{ marginTop: 10 }} />
       </View>
     </PickerSheet>

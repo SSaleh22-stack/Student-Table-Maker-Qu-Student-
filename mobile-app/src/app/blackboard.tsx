@@ -7,14 +7,15 @@
  * (lib/blackboard/aiCheck.ts). The answer can be changed here with a switch.
  */
 import * as Clipboard from 'expo-clipboard';
+import { Redirect } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
-import { Button, Card, IconButton, ScreenHeader, Tag } from '@/components/ui';
+import { AppSwitch, Button, Card, IconButton, ScreenHeader, Tag } from '@/components/ui';
 import { aiCheckAvailable, forgetAi, readAiConsent, setAiConsent } from '@/lib/blackboard/aiCheck';
 import { readCalendar, readCourseRefs } from '@/lib/blackboard/collect';
 import { outlookAccount, outlookAvailable, signInOutlook, signOutOutlook } from '@/lib/blackboard/outlookAuth';
@@ -29,8 +30,9 @@ import {
   type SourceStatus,
   type SyncError,
 } from '@/lib/blackboard/state';
+import { blackboardEnabled } from '@/lib/features';
 import { tr } from '@/lib/i18n';
-import { useColumnPadding, useIsTablet } from '@/lib/layout';
+import { useColumnPadding, useIsTablet, KEYBOARD_BEHAVIOR } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { ensureReminderPermission } from '@/lib/reminders';
 import { inputDir, row } from '@/lib/rtl';
@@ -93,6 +95,12 @@ const statusLine = (s?: SourceStatus): string | null => {
 };
 
 export default function BlackboardScreen() {
+  // Not released yet (lib/features.ts): a link that still opens this screen goes Home instead.
+  if (Platform.OS !== 'web' && !blackboardEnabled()) return <Redirect href="/" />;
+  return <BlackboardSettings />;
+}
+
+function BlackboardSettings() {
   const tablet = useIsTablet();
   const column = useColumnPadding(720, 32);
   const { status, running } = useBlackboardLive();
@@ -210,7 +218,7 @@ export default function BlackboardScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={KEYBOARD_BEHAVIOR}>
         <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet, tablet && column]} keyboardShouldPersistTaps="handled">
           <ScreenHeader title="Blackboard" leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />} />
 
@@ -396,7 +404,7 @@ function ToggleRow({ title, subtitle, value, onChange }: { title: string; subtit
           {subtitle}
         </AppText>
       </View>
-      <Switch
+      <AppSwitch
         value={value}
         onValueChange={onChange}
         trackColor={{ true: colors.accent, false: '#CBD5E1' }}

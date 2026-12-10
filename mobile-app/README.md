@@ -75,6 +75,10 @@ npm run update:production -- --message "What changed"   # App Store and Google P
   `app.json`) cannot ship as an update: raise `version` and release through the stores.
 - Only builds made after `expo-updates` was added can receive updates. Each build profile has its
   own channel in `eas.json` (development, preview, production).
+- Builds made on this computer (`scripts/build-android-local.mjs`) take the `production` channel from
+  `updates.requestHeaders` in `app.json`; without it the update server turns them away. EAS builds
+  replace it with their profile's channel. The Android 1.0.4 build (versionCode 26) has no channel and
+  gets no updates.
 
 ## Not built yet
 

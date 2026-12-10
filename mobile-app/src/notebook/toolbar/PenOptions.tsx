@@ -324,11 +324,14 @@ function PenOptionsBody({ paperColor, colorsFirst }: { paperColor: PaperColor; c
       <Divider />
       <View>
         <OptionSwitch title={tr('حساسية الضغط', 'Pressure')} value={settings.pressure} onChange={(v) => setSettings({ pressure: v })} />
-        <OptionSwitch
-          title={tr('الرسم بالإصبع', 'Draw with finger')}
-          value={settings.fingerDraws}
-          onChange={(v) => setSettings({ fingerDraws: v })}
-        />
+        {/* Only when writing with a pen: with 'بالإصبع' (settings) the finger writes anyway. */}
+        {settings.input === 'pen' ? (
+          <OptionSwitch
+            title={tr('الرسم بالإصبع', 'Draw with finger')}
+            value={settings.fingerDraws}
+            onChange={(v) => setSettings({ fingerDraws: v })}
+          />
+        ) : null}
       </View>
 
       <TextPromptDialog

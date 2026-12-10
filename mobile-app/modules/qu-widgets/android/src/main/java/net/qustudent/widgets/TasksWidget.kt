@@ -98,7 +98,7 @@ class ToggleTaskAction : ActionCallback {
 }
 
 /** Cancels reminders scheduled by expo-notifications as "task-<id>" (lib/reminders.ts). */
-private fun cancelReminders(context: Context, ids: List<String>) {
+internal fun cancelReminders(context: Context, ids: List<String>) {
   try {
     val cls = Class.forName("expo.modules.notifications.service.NotificationsService")
     val companion = cls.getField("Companion").get(null) ?: return

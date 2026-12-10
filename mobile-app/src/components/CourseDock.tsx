@@ -22,6 +22,7 @@ import { searchMatcher } from '@/lib/search';
 import { sectionLinks, wrongPairCodes, type SectionLink } from '@/lib/sectionLinks';
 import { colors, fonts } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { codeAndSection, displayCode } from '@/lib/courseCode';
 
 interface CourseDockProps {
   groups: CourseGroup[];
@@ -49,6 +50,13 @@ const CARD_H = 174;
 const EXAM_FG = '#3730A3';
 const EXAM_BG = '#EEF2FF';
 
+/** The courses whose code, name or an instructor matches the search (all of them for an empty one). */
+function matching(groups: CourseGroup[], query: string): CourseGroup[] {
+  if (!query.trim()) return groups;
+  const matches = searchMatcher(query);
+  return groups.filter((g) => matches(g.code, g.name) || g.sections.some((s) => matches(s.instructor)));
+}
+
 /**
  * Under the timetable on phones: a row of course chips, then cards for the chosen
  * course's sections. Everything stays on one screen with the timetable.
@@ -70,11 +78,14 @@ export function CourseDock({
   // Courses with a lab next to another lecture of the course (allowed, but marked like a clash).
   const wrongCodes = useMemo(() => wrongPairCodes(groups, chosenIds), [groups, chosenIds]);
 
-  const visible = useMemo(() => {
-    if (!query.trim()) return groups;
-    const matches = searchMatcher(query);
-    return groups.filter((g) => matches(g.code, g.name) || g.sections.some((s) => matches(s.instructor)));
-  }, [groups, query]);
+  const visible = useMemo(() => matching(groups, query), [groups, query]);
+
+  /** Typing a search: when it hides the shown course, show the first one that matches (the cards kept the old one). */
+  const search = (text: string) => {
+    setQuery(text);
+    const found = matching(groups, text);
+    if (found.length > 0 && !found.some((g) => g.code === activeCode)) onSelectCourse(found[0].code);
+  };
 
   const active = groups.find((g) => g.code === activeCode) ?? null;
   const hint = active ? neededHint(active.sections) : null;
@@ -133,7 +144,7 @@ export function CourseDock({
       {searching ? (
         <TextInput
           value={query}
-          onChangeText={setQuery}
+          onChangeText={search}
           placeholder={tr('ابحث بالرمز أو الاسم أو المدرّس', 'Search by code, name or instructor')}
           placeholderTextColor={colors.placeholder}
           autoFocus
@@ -215,7 +226,7 @@ export function CourseDock({
                   ]}
                 />
                 <AppText size={12.5} weight="bold" color={on ? '#FFFFFF' : colors.text}>
-                  {g.code}
+                  {displayCode(g.code)}
                 </AppText>
                 <AppText size={11} weight="semibold" color={statusColor}>
                   {status.text}
@@ -326,7 +337,7 @@ function SectionCard({
           link ? lectureLinkText(link) : null,
           badge?.label,
           period ? tr(`فترة الاختبار ${period}`, `Exam period ${period}`) : null,
-          clash && !chosen ? tr(`تتعارض مع ${clash.code}`, `Clashes with ${clash.code}`) : null,
+          clash && !chosen ? tr(`تتعارض مع ${displayCode(clash.code)}`, `Clashes with ${displayCode(clash.code)}`) : null,
         ]
           .filter(Boolean)
           .join(tr('، ', ', '))}
@@ -381,13 +392,13 @@ function SectionCard({
               numberOfLines={1}
               style={{ flexShrink: 1 }}>
               {tr('فترة الاختبار', 'Exam period')} {period}
-              {examClash ? ` · ${tr('مع', 'with')} ${examClash.code}` : ''}
+              {examClash ? ` · ${tr('مع', 'with')} ${displayCode(examClash.code)}` : ''}
             </AppText>
           </View>
         ) : null}
         {clash && !chosen ? (
           <AppText size={11} weight="semibold" color={colors.clash} numberOfLines={1} style={styles.tight}>
-            {tr('تتعارض مع', 'Clashes with')} {clash.code} · {clash.section}
+            {tr('تتعارض مع', 'Clashes with')} {codeAndSection(clash)}
           </AppText>
         ) : null}
       </Pressable>

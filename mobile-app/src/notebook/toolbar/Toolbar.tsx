@@ -12,8 +12,8 @@
  * - A tap on a tool selects it; a second tap on the selected pen, highlighter, eraser, lasso or shapes
  *   opens its options card, placed away from the writing hand (core/toolbar/hand.ts).
  * - The lasso (تحديد) button shows the select tool's kind: a dashed box for box select (the default),
- *   the lasso for freeform. Its options card (LassoOptions, below) switches between the two; the
- *   choice is saved (toolState lassoMode).
+ *   the lasso for freeform. A small two-segment strip by the button (LassoOptions, below) switches
+ *   between the two; the choice is saved (toolState lassoMode).
  *
  * Compact bar (compact = phone width, or the full bar does not fit its slot: dock.ts fitsInline):
  * grip, pen, highlighter, eraser, lasso, more, separator, undo, redo, separator, recordSlot. The colors
@@ -30,7 +30,7 @@
  * the grip offers screen-reader actions to move the bar to the other edges (onMoveTo).
  */
 import { useRef, useState, type ReactNode } from 'react';
-import { Platform, StyleSheet, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
@@ -43,12 +43,12 @@ import { PEN_PALETTE, colorName, effectivePenColor, penPalette, sameColor } from
 import { BAR, isVertical, TOOLBAR_POSITIONS, type ToolbarPos } from '@/notebook/core/toolbar/dock';
 import type { Hand } from '@/notebook/core/toolbar/hand';
 import { nbRadius } from '@/notebook/theme';
-import { ChipGroup, ColorDot, useTourTarget, type AnchorRect } from '@/notebook/ui';
+import { ColorDot, useTourTarget, type AnchorRect } from '@/notebook/ui';
 
 import { EraserOptions } from './EraserOptions';
 import { HighlighterOptions } from './HighlighterOptions';
 import { MoreToolsMenu } from './MoreToolsMenu';
-import { FieldLabel, PanelHeader, PenOptions } from './PenOptions';
+import { PenOptions } from './PenOptions';
 import { ShapeOptions } from './ShapeOptions';
 import { LASSO_MODES, lassoModeMeta, moveActionLabel, panelTitle, toolMeta, type ToolbarItemId } from './toolMeta';
 import { useToolState } from './toolState';
@@ -350,45 +350,56 @@ function LassoOptions({ visible, anchor, barPos, hand, onClose }: LassoOptionsPr
       barPos={barPos}
       hand={hand}
       onClose={onClose}
-      width={320}
+      width={LASSO_STRIP_W}
+      padding={5}
       accessibilityLabel={panelTitle.lasso()}>
       {visible ? <LassoBody onClose={onClose} /> : null}
     </OptionsPopover>
   );
 }
 
+/** Width of the select kinds strip: two segments with an icon and a short word. */
+const LASSO_STRIP_W = 212;
+
+/**
+ * Box or freeform as a small two-segment strip by the select button, like tabs (no title or
+ * description: the icons and words say it). Picking one keeps the lasso and closes the strip.
+ */
 function LassoBody({ onClose }: { onClose: () => void }) {
   const { state, actions } = useToolState();
-  const fieldLabel = tr('طريقة التحديد', 'Select by');
   return (
-    <View style={styles.body}>
-      <PanelHeader title={panelTitle.lasso()} />
-      <View style={styles.block}>
-        <FieldLabel>{fieldLabel}</FieldLabel>
-        <ChipGroup
-          label={fieldLabel}
-          value={state.lassoMode}
-          onChange={(m) => {
-            actions.setLassoMode(m);
-            actions.setTool('lasso');
-            onClose();
-          }}
-          options={LASSO_MODES.map((m) => {
-            const meta = lassoModeMeta(m);
-            return { value: m, label: meta.label, icon: meta.icon };
-          })}
-        />
-      </View>
-      <AppText size={13} color={colors.faint}>
-        {lassoModeMeta(state.lassoMode).hint}
-      </AppText>
+    <View style={[styles.strip, { flexDirection: row }]} accessibilityRole="radiogroup" accessibilityLabel={tr('طريقة التحديد', 'Select by')}>
+      {LASSO_MODES.map((m) => {
+        const meta = lassoModeMeta(m);
+        const on = state.lassoMode === m;
+        return (
+          <Pressable
+            key={m}
+            onPress={() => {
+              actions.setLassoMode(m);
+              actions.setTool('lasso');
+              onClose();
+            }}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={meta.label}
+            accessibilityHint={meta.hint}
+            style={({ pressed }) => [styles.segment, { flexDirection: row }, on && styles.segmentOn, pressed && { opacity: 0.7 }]}>
+            <Icon name={meta.icon} size={18} color={on ? '#FFFFFF' : colors.text} />
+            <AppText size={13} weight={on ? 'semibold' : 'medium'} color={on ? '#FFFFFF' : colors.text}>
+              {meta.label}
+            </AppText>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { gap: 16 },
-  block: { gap: 8 },
+  strip: { gap: 4 },
+  segment: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 40, borderRadius: 12 },
+  segmentOn: { backgroundColor: colors.accent },
   bar: {
     backgroundColor: colors.surface,
     borderRadius: nbRadius.card,

@@ -3,11 +3,11 @@
  * pick one value, a switch row and a small on/off pill.
  */
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
-import { Chip } from '@/components/ui';
+import { AppSwitch, Chip } from '@/components/ui';
 import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 
@@ -114,7 +114,7 @@ export function SwitchRow({
           </AppText>
         ) : null}
       </View>
-      <Switch
+      <AppSwitch
         value={value}
         onValueChange={onChange}
         trackColor={{ true: colors.accent, false: '#CBD5E1' }}

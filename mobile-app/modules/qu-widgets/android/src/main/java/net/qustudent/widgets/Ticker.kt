@@ -96,6 +96,11 @@ internal val DataVersion = longPreferencesKey("qw_data_version")
 class TickReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val result = goAsync()
+    // A restart or a clock change also loses or shifts the before-lecture alarm.
+    try {
+      net.qustudent.widgets.car.LectureAlerts.reschedule(context)
+    } catch (_: Throwable) {
+    }
     Ticker.refresh(context) { result.finish() }
   }
 }

@@ -54,21 +54,59 @@ const POST_FN = `function __quPost(m){try{window.ReactNativeWebView.postMessage(
 /** The course scripts only ever look at stu-gate pages, never at login pages. */
 const ON_PORTAL = `location.hostname === ${JSON.stringify(PORTAL_HOST)}`;
 
+const MYQU_HOST = 'myqu.qu.edu.sa';
+
+/** MyQU's "بوابة الطالب" tile: a link to stu-gate, shown only once the student is signed in. */
+const PORTAL_TILE = `a[href*=${JSON.stringify(PORTAL_HOST)}]`;
+
+/** A stu-gate address (offered courses open from a signed-in stu-gate page). */
+export const isPortalUrl = (url: string): boolean => hostOf(url) === PORTAL_HOST;
+
 /**
  * Runs after every page load. Reports how many sections the current page has, and keeps
- * reporting while the page changes (the portal loads tables without full reloads).
+ * reporting while the page changes (the portal loads tables without full reloads), with whether the
+ * student is signed in there. MyQU's home and its login page share one address, so on MyQU that is
+ * read from the page: its "بوابة الطالب" tile appears (after the page has loaded) once signed in.
  */
 export const SCAN_SCRIPT = `(function(){
   ${POST_FN}
+  if (location.hostname === ${JSON.stringify(MYQU_HOST)}) {
+    if (window.__quMyQuInstalled) { return; }
+    window.__quMyQuInstalled = true;
+    var last = null;
+    function report(){
+      var on = false;
+      try { on = !!document.querySelector(${JSON.stringify(PORTAL_TILE)}); } catch (e) {}
+      if (on === last) { return; }
+      last = on;
+      __quPost({ type: 'scan', count: 0, url: location.href, signedIn: on });
+    }
+    report();
+    try { new MutationObserver(report).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
+    return;
+  }
   if (!(${ON_PORTAL})) { __quPost({ type: 'scan', count: 0, url: location.href }); return; }
   if (window.__quScanInstalled) { return; }
   window.__quScanInstalled = true;
   ;${EXTRACTOR_BUNDLE};
   var timer = null;
+  function signedIn(){
+    try {
+      if (document.querySelector('input[type="password"]')) return false;
+      var out = /خروج|log ?out|sign ?out/i;
+      /* The log-out link counts even inside a closed menu: a phone-width page hides it under its menu button. */
+      var els = document.querySelectorAll('a, button, [role="button"], [onclick]');
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (out.test(el.textContent || '') || out.test(el.getAttribute('href') || '') || out.test(el.getAttribute('onclick') || '')) return true;
+      }
+      return out.test((document.body && document.body.innerText) || '');
+    } catch (e) { return false; }
+  }
   function scan(){
     var count = 0;
     try { count = window.__quExtract(document).length; } catch (e) { count = 0; }
-    __quPost({ type: 'scan', count: count, url: location.href });
+    __quPost({ type: 'scan', count: count, url: location.href, signedIn: signedIn() });
   }
   scan();
   try {
@@ -90,7 +128,10 @@ export const EXTRACT_SCRIPT = `(function(){
 })(); true;`;
 
 export type PortalMessage =
-  | { type: 'scan'; count: number; url: string }
+  /** signedIn: a stu-gate page with the student signed in (no login form, a log-out link). */
+  | { type: 'scan'; count: number; url: string; signedIn: boolean }
+  /** OPEN_STUDENT_PORTAL_SCRIPT's answer: whether MyQU's "بوابة الطالب" was found (and opened). */
+  | { type: 'studentPortal'; found: boolean }
   | { type: 'courses'; courses: Course[] }
   | { type: 'error'; message: string };
 
@@ -181,7 +222,7 @@ export const parsePortalMessage = (data: string): PortalMessage | null => {
 
   if (m.type === 'scan') {
     const count = typeof m.count === 'number' && Number.isFinite(m.count) ? Math.max(0, Math.floor(m.count)) : 0;
-    return { type: 'scan', count, url: str(m.url, 500) ?? '' };
+    return { type: 'scan', count, url: str(m.url, 500) ?? '', signedIn: m.signedIn === true };
   }
   if (m.type === 'courses' && Array.isArray(m.courses)) {
     const courses = m.courses.slice(0, MAX_COURSES).map(toCourse).filter((c): c is Course => !!c);
@@ -190,5 +231,40 @@ export const parsePortalMessage = (data: string): PortalMessage | null => {
   if (m.type === 'error') {
     return { type: 'error', message: str(m.message, 300) ?? '' };
   }
+  if (m.type === 'studentPortal') {
+    return { type: 'studentPortal', found: m.found === true };
+  }
   return null;
 };
+
+/**
+ * Any MyQU page. Its address does not tell the home (service tiles) from the login page (both can be
+ * "/"), so OPEN_STUDENT_PORTAL_SCRIPT looks for the tile on the page itself.
+ */
+export const isMyQuPage = (url: string): boolean => hostOf(url) === 'myqu.qu.edu.sa';
+
+/**
+ * Run on MyQU after signing in: opens its "بوابة الطالب" tile, the link that signs the student in to
+ * stu-gate as well. Opening stu-gate's offered courses page straight from MyQU showed stu-gate's own
+ * login form instead, because stu-gate only knows the student once they came through that tile.
+ * Answers { type: 'studentPortal', found }.
+ */
+export const OPEN_STUDENT_PORTAL_SCRIPT = `(function(){
+  ${POST_FN}
+  try {
+    var names = ['بوابة الطالب', 'Student Portal', 'Student portal'];
+    var els = document.querySelectorAll('a, button, [role="button"], [onclick], div, span, p, h1, h2, h3, h4, h5, h6');
+    var hit = document.querySelector(${JSON.stringify(PORTAL_TILE)});
+    for (var i = 0; i < els.length && !hit; i++) {
+      var t = (els[i].textContent || '').replace(/\\s+/g, ' ').trim();
+      if (names.indexOf(t) !== -1) hit = els[i];
+    }
+    if (!hit) { __quPost({ type: 'studentPortal', found: false }); return; }
+    var link = hit.closest ? hit.closest('a[href]') : null;
+    __quPost({ type: 'studentPortal', found: true });
+    // The tile may open stu-gate in a new window: keep it in this frame, the one the app reads.
+    window.open = function(u){ if (u) { location.href = String(u); } return null; };
+    if (link && link.href && link.href.indexOf('javascript:') !== 0) { location.href = link.href; }
+    else { (hit.closest && hit.closest('button, [role="button"], [onclick]') || hit).click(); }
+  } catch (e) { __quPost({ type: 'studentPortal', found: false }); }
+})(); true;`;

@@ -3,10 +3,12 @@ import { describe, test } from 'node:test';
 
 import {
   buildTimetables,
+  instructorsOf,
   pickedHours,
   sortSuggestions,
   type BuilderInput,
   type BuilderPrefs,
+  type InstructorChoice,
 } from '../../src/lib/builder/build.ts';
 import { courseOptions } from '../../src/lib/builder/linked.ts';
 import type { Course } from '../../src/lib/types.ts';
@@ -45,8 +47,7 @@ const noPrefs: BuilderPrefs = {
   shortGaps: false,
   noonBreak: false,
   maxDailyHours: null,
-  liked: [],
-  avoided: [],
+  instructors: [],
 };
 
 const input = (sections: Course[], codes: string[], patch: Partial<BuilderInput> = {}): BuilderInput => ({
@@ -199,7 +200,7 @@ describe('buildTimetables: same times', () => {
       sec('A', '01', LECTURE, ['Sun'], '08:00', '09:30', { instructor: 'د. سالم' }),
       sec('A', '02', LECTURE, ['Sun'], '08:00', '09:30', { instructor: 'د.  نورة ' }),
     ];
-    const result = buildTimetables(input(sections, ['A'], { prefs: { ...noPrefs, liked: ['د. نورة'] } }));
+    const result = buildTimetables(input(sections, ['A'], { prefs: { ...noPrefs, instructors: [{ code: 'A', name: 'د. نورة', pick: 'prefer' }] } }));
     assert.equal(result.suggestions.length, 1);
     const [s] = result.suggestions;
     assert.equal(ids(s.sections), '02');
@@ -329,7 +330,7 @@ describe('buildTimetables: preferences', () => {
   test('avoided instructors last', () => {
     const withNames = sections.map((s) => (s.id === 'A-01' ? { ...s, instructor: 'د. خالد' } : s));
     const result = buildTimetables(
-      input(withNames, ['A', 'B'], { prefs: { ...noPrefs, fewerDays: true, avoided: ['د. خالد'] } }),
+      input(withNames, ['A', 'B'], { prefs: { ...noPrefs, fewerDays: true, instructors: [{ code: 'A', name: 'د. خالد', pick: 'avoid' }] } }),
     );
     assert.ok(!result.suggestions[0].sections.some((s) => s.id === 'A-01'));
     assert.equal(result.suggestions.at(-1)?.stats.avoided, 1);
@@ -356,5 +357,95 @@ describe('buildTimetables: limits', () => {
     }
     const result = buildTimetables(input(sections, ['A', 'B', 'C', 'D', 'E']), { maxNodes: 50 });
     assert.equal(result.partial, true);
+  });
+});
+
+describe('buildTimetables: instructors for certain courses', () => {
+  const salem = { instructor: 'د. سالم' };
+  const noura = { instructor: 'د. نورة' };
+  const withChoices = (instructors: InstructorChoice[]): BuilderPrefs => ({ ...noPrefs, instructors });
+
+  test('instructorsOf: each name once, spaces tidied, with the sections they teach', () => {
+    const people = instructorsOf([
+      sec('A', '01', LECTURE, ['Sun'], '08:00', '09:30', salem),
+      sec('A', '51', LAB, ['Mon'], '08:00', '09:40'),
+      sec('A', '02', LECTURE, ['Tue'], '08:00', '09:30', { instructor: ' د.  سالم ' }),
+      sec('A', '03', LECTURE, ['Wed'], '08:00', '09:30', noura),
+    ]);
+    assert.deepEqual(
+      people.map((p) => [p.name, p.sections.map((s) => s.section)]),
+      [
+        ['د. سالم', ['01', '02']],
+        ['د. نورة', ['03']],
+      ],
+    );
+  });
+
+  test('a preference counts only in its own course', () => {
+    const sections = [
+      sec('A', '01', LECTURE, ['Sun'], '08:00', '09:30', noura),
+      sec('B', '01', LECTURE, ['Mon'], '08:00', '09:30', noura),
+    ];
+    const result = buildTimetables(input(sections, ['A', 'B'], { prefs: withChoices([{ code: 'B', name: 'د. نورة', pick: 'prefer' }]) }));
+    assert.equal(result.suggestions[0].stats.liked, 1);
+  });
+
+  test('"only" uses just that instructor’s sections for the course', () => {
+    const sections = [
+      sec('A', '01', LECTURE, ['Sun'], '08:00', '09:30', salem),
+      sec('A', '02', LECTURE, ['Mon'], '08:00', '09:30', noura),
+      sec('B', '01', LECTURE, ['Tue'], '08:00', '09:30', salem),
+    ];
+    const result = buildTimetables(input(sections, ['A', 'B'], { prefs: withChoices([{ code: 'A', name: 'د. نورة', pick: 'only' }]) }));
+    assert.deepEqual(result.suggestions.map((s) => s.sections.map((x) => x.id).join('+')), ['A-02+B-01']);
+    assert.equal(result.relaxed, false);
+  });
+
+  test('"only" keeps the lab under that instructor’s lecture, whoever teaches it', () => {
+    const sections = [
+      sec('A', '01', LECTURE, ['Sun'], '08:00', '09:30', salem),
+      sec('A', '51', LAB, ['Mon'], '08:00', '09:40', { instructor: 'أ. فهد' }),
+      sec('A', '02', LECTURE, ['Tue'], '08:00', '09:30', noura),
+      sec('A', '52', LAB, ['Wed'], '08:00', '09:40', { instructor: 'أ. فهد' }),
+    ];
+    const result = buildTimetables(input(sections, ['A'], { prefs: withChoices([{ code: 'A', name: 'د. نورة', pick: 'only' }]) }));
+    assert.deepEqual(result.suggestions.map((s) => ids(s.sections)), ['02+52']);
+  });
+
+  test('an "only" instructor who no longer teaches the course is ignored', () => {
+    const sections = [sec('A', '01', LECTURE, ['Sun'], '08:00', '09:30', salem)];
+    const result = buildTimetables(input(sections, ['A'], { prefs: withChoices([{ code: 'A', name: 'د. نورة', pick: 'only' }]) }));
+    assert.deepEqual(result.suggestions.map((s) => ids(s.sections)), ['01']);
+  });
+
+  test('"only" with nothing that fits says so', () => {
+    const closed = [
+      sec('A', '01', LECTURE, ['Sun'], '08:00', '09:30', salem),
+      sec('A', '02', LECTURE, ['Mon'], '08:00', '09:30', { ...noura, status: 'closed' }),
+    ];
+    const only = withChoices([{ code: 'A', name: 'د. نورة', pick: 'only' }]);
+    assert.deepEqual(buildTimetables(input(closed, ['A'], { prefs: only })).problems, [
+      { kind: 'noOption', code: 'A', reason: 'lecturer' },
+    ]);
+    // Locked to another instructor's section.
+    const open = closed.map((s): Course => ({ ...s, status: 'open' }));
+    assert.deepEqual(buildTimetables(input(open, ['A'], { prefs: only, locked: ['A-01'] })).problems, [
+      { kind: 'noOption', code: 'A', reason: 'lecturer' },
+    ]);
+    // Every section closed: closed is the reason, not the instructor.
+    const allClosed = closed.map((s): Course => ({ ...s, status: 'closed' }));
+    assert.deepEqual(buildTimetables(input(allClosed, ['A'], { prefs: only })).problems, [
+      { kind: 'noOption', code: 'A', reason: 'closed' },
+    ]);
+  });
+
+  test('two courses kept apart by an "only" instructor: says so', () => {
+    const sections = [
+      sec('A', '01', LECTURE, ['Sun'], '08:00', '09:30', salem),
+      sec('A', '02', LECTURE, ['Mon'], '08:00', '09:30', noura),
+      sec('B', '01', LECTURE, ['Mon'], '08:00', '09:30'),
+    ];
+    const result = buildTimetables(input(sections, ['A', 'B'], { prefs: withChoices([{ code: 'A', name: 'د. نورة', pick: 'only' }]) }));
+    assert.deepEqual(result.problems, [{ kind: 'pair', a: 'A', b: 'B', reason: 'time', unless: ['lecturer'], all: false }]);
   });
 });

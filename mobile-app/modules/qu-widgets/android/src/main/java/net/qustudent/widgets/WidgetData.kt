@@ -31,6 +31,10 @@ data class Lecture(
   val bg: Long,
   val text: Long,
   val bar: Long,
+  /** A lab or tutorial (عملي), not a lecture */
+  val lab: Boolean = false,
+  /** The final exam period number from the portal ("2"); car screens only */
+  val exam: String? = null,
 )
 
 data class WTask(
@@ -45,6 +49,12 @@ data class WTask(
   val repeat: String,
   /** A repeating task ticked on the widget: the app will move it to its next date. */
   val movedOn: Boolean = false,
+  /** Notes (only the first tasks carry them); car screens only */
+  val notes: String? = null,
+  /** "quiz" or "homework", guessed from the title by the app; car screens only */
+  val kind: String? = null,
+  /** Added from Blackboard */
+  val bb: Boolean = false,
 )
 
 data class NoClass(val from: String, val to: String?)
@@ -55,6 +65,8 @@ data class Snapshot(
   val lectures: List<Lecture>,
   val noClass: List<NoClass>,
   val tasks: List<WTask>,
+  /** What only the car screens read (src/lib/carData.ts, car/CarModel.kt) */
+  val car: net.qustudent.widgets.car.CarData? = null,
 )
 
 private fun colorOf(hex: String?, fallback: Long): Long {
@@ -179,6 +191,8 @@ object WidgetStore {
           bg = colorOf(l.str("bg"), 0xFFE5E9F2),
           text = colorOf(l.str("text"), 0xFF334155),
           bar = colorOf(l.str("bar"), 0xFF64748B),
+          lab = l.optBoolean("lab"),
+          exam = l.str("exam"),
         )
       }
     }
@@ -204,6 +218,9 @@ object WidgetStore {
           done = t.optBoolean("done"),
           completedAt = t.str("completedAt"),
           repeat = t.str("repeat") ?: "none",
+          notes = t.str("notes"),
+          kind = t.str("kind"),
+          bb = t.optBoolean("bb"),
         )
       }
     }
@@ -213,6 +230,7 @@ object WidgetStore {
       lectures = lectures.sortedBy { it.start },
       noClass = noClass,
       tasks = tasks,
+      car = o.optJSONObject("car")?.let { net.qustudent.widgets.car.CarData.parse(it) },
     )
   }
 }

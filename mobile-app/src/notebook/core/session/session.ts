@@ -31,6 +31,7 @@ import {
 } from '../model/index.ts';
 import type { Asset, AssetKind, DocState, Id, IndexCover, Notebook, Page, Patch, PendingImport, Recording } from '../model/index.ts';
 import { coverOfPage, entryFromNotebook } from '../library/derive.ts';
+import { countedPages } from '../pages/autoPage.ts';
 import * as ds from './docState.ts';
 import type { Edit } from './docState.ts';
 import { createAutosave } from './autosave.ts';
@@ -297,6 +298,9 @@ function createSession(
       coverCache = { pid: first, cover: coverOf(nb, page) };
     }
     const e = entryFromNotebook(state.notebook, coverCache?.cover ?? coverOf(nb, undefined));
+    // The empty next page the editor keeps at the end is not a page of the student's yet.
+    const lastId = nb.pageIds[nb.pageIds.length - 1];
+    e.pageCount = countedPages(nb.pageIds.length, lastId ? state.pages.get(lastId) : undefined);
     if (readOnly) e.readOnly = true;
     return e;
   };

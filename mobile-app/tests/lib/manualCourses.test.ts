@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+  carryChoices,
   courseFromDraft,
   draftFromCourse,
   emptyDraft,
@@ -172,5 +173,39 @@ describe('ids and imports', () => {
       after.map((c) => c.id),
       ['CS101-01-0', 'NEW-01-2', 'manual-x'],
     );
+  });
+});
+
+describe('carryChoices', () => {
+  const sec = (id: string, code: string, section: string, activity?: string): Course => ({ ...imported(id, code), section, activity });
+
+  test('keeps a choice whose id is still offered', () => {
+    const before = [sec('CS101-01-0', 'CS101', '01')];
+    assert.deepEqual(carryChoices(before, ['CS101-01-0'], before), { ids: ['CS101-01-0'], lost: [] });
+  });
+
+  test('finds a section again when the portal numbers its rows differently', () => {
+    const before = [sec('MATH.204-1642-40', 'MATH.204', '1642', 'نظري'), sec('MATH.204-1643-41', 'MATH.204', '1643', 'تدريب')];
+    const after = [sec('MATH 204-1643-7', 'MATH 204', '1643', 'تدريب'), sec('MATH 204-1642-6', 'MATH 204', '1642', 'نظري')];
+    const r = carryChoices(before, ['MATH.204-1642-40', 'MATH.204-1643-41'], after);
+    assert.deepEqual(r.ids, ['MATH 204-1642-6', 'MATH 204-1643-7']);
+    assert.deepEqual(r.lost, []);
+  });
+
+  test('prefers the same activity when a section number repeats', () => {
+    const before = [sec('PHYS-10-1', 'PHYS422', '10', 'عملي')];
+    const after = [sec('PHYS-10-5', 'PHYS 422', '10', 'نظري'), sec('PHYS-10-6', 'PHYS 422', '10', 'عملي')];
+    assert.deepEqual(carryChoices(before, ['PHYS-10-1'], after).ids, ['PHYS-10-6']);
+  });
+
+  test('reports sections the new import no longer offers', () => {
+    const gone = sec('IC103-2269-3', 'IC 103', '2269');
+    const r = carryChoices([gone], ['IC103-2269-3'], [sec('IC103-2270-3', 'IC 103', '2270')]);
+    assert.deepEqual(r, { ids: [], lost: [gone] });
+  });
+
+  test('drops ids it never knew and repeats', () => {
+    const before = [sec('A-01-0', 'A100', '01')];
+    assert.deepEqual(carryChoices(before, ['A-01-0', 'A-01-0', 'ghost'], before), { ids: ['A-01-0'], lost: [] });
   });
 });

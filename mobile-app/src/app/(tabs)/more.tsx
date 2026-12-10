@@ -1,17 +1,18 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import type { ReactNode } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { useRef, type ComponentRef, type ReactNode } from 'react';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { shareText } from '../../../modules/text-share';
+import { shareText, type ShareAnchor } from '../../../modules/text-share';
 
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { Logo } from '@/components/Logo';
 import { SafeAreaView } from '@/components/SafeAreaView';
-import { Button, ScreenHeader } from '@/components/ui';
+import { AppSwitch, Button, ScreenHeader } from '@/components/ui';
 import { arabicDate } from '@/lib/export/dates';
+import { blackboardEnabled } from '@/lib/features';
 import { tr } from '@/lib/i18n';
 import { useIsTablet } from '@/lib/layout';
 import { ensureReminderPermission } from '@/lib/reminders';
@@ -48,14 +49,17 @@ export default function MoreScreen() {
   const { importedAt, clearAll, settings, setSettings } = useAppData();
   const tablet = useIsTablet();
 
-  /** Turning the after-lecture question on needs notifications; without them it stays off. */
-  const setLectureFollowUp = async (on: boolean) => {
+  /**
+   * Turning a lecture notification on (the after-lecture question, the before-lecture alert) needs
+   * notifications; without them it stays off.
+   */
+  const setLectureNotification = async (key: 'lectureFollowUp' | 'lectureAlert', on: boolean) => {
     if (!on) {
-      setSettings({ lectureFollowUp: false });
+      setSettings({ [key]: false });
       return;
     }
     if (await ensureReminderPermission()) {
-      setSettings({ lectureFollowUp: true });
+      setSettings({ [key]: true });
       return;
     }
     Alert.alert(
@@ -64,15 +68,31 @@ export default function MoreScreen() {
         'اسمح لـ QU Student بإرسال الإشعارات من إعدادات الجهاز، ثم فعّل هذا الخيار مرة أخرى.',
         'Allow QU Student to send notifications in the device settings, then turn this on again.',
       ),
+      // Named buttons: without them iOS shows its own English "OK".
+      [
+        { text: tr('حسناً', 'OK'), style: 'cancel' },
+        { text: tr('الإعدادات', 'Settings'), onPress: () => void Linking.openSettings() },
+      ],
     );
   };
 
   const confirmClear = () => {
-    const run = () => clearAll();
-    // Notebooks live in their own files and are never touched by this (NB-84). Said wherever
-    // notebooks can exist (the iOS and Android apps): even while the Home cell is hidden, a PDF
-    // opened with the app becomes a notebook. The web app has none, so it reads as before.
-    const kept = notebookSupported ? ` ${tr('لا تُحذف المذكرات.', 'Notebooks are kept.')}` : '';
+    // Says it worked: before, the dialog closed and nothing on this screen changed.
+    const done = tr('حُذف جدولك ودرجاتك وغيابك.', 'Your timetable, grades and absences were deleted.');
+    const run = () => {
+      clearAll();
+      if (Platform.OS === 'web') {
+        if (typeof window !== 'undefined') window.alert(done);
+      } else {
+        Alert.alert(tr('حُذفت البيانات', 'Data deleted'), done, [{ text: tr('حسناً', 'OK') }]);
+      }
+    };
+    // Tasks are their own store and stay. Notebooks live in their own files and are never touched
+    // by this (NB-84); said wherever notebooks can exist (the iOS and Android apps): even while the
+    // Home cell is hidden, a PDF opened with the app becomes a notebook. The web app has none.
+    const kept = notebookSupported
+      ? ` ${tr('تبقى مهامك ومذكراتك.', 'Your tasks and notebooks are kept.')}`
+      : ` ${tr('تبقى مهامك.', 'Your tasks are kept.')}`;
     if (Platform.OS === 'web') {
       // Alert buttons aren't supported on web
       if (
@@ -115,7 +135,7 @@ export default function MoreScreen() {
         </View>
 
         <Group title={tr('أدوات', 'Tools')}>
-          {Platform.OS === 'web' ? null : (
+          {!blackboardEnabled() ? null : (
             <Item
               icon="university"
               title={tr('ربط Blackboard', 'Connect Blackboard')}
@@ -123,12 +143,6 @@ export default function MoreScreen() {
               onPress={() => router.push('/blackboard')}
             />
           )}
-          <Item
-            icon="sliders"
-            title={tr('اقترح لي جدولاً', 'Suggest a timetable')}
-            subtitle={tr('أفضل الجداول بلا تعارض حسب تفضيلاتك', 'The best clash-free timetables for you')}
-            onPress={() => router.push('/builder')}
-          />
           <Item
             icon="fileText"
             title={tr('ملخص الجدول', 'Timetable summary')}
@@ -189,7 +203,19 @@ export default function MoreScreen() {
                   'A notification when a lecture ends: anything to add to your tasks? Not on holidays.',
                 )}
                 value={settings.lectureFollowUp}
-                onChange={(on) => void setLectureFollowUp(on)}
+                onChange={(on) => void setLectureNotification('lectureFollowUp', on)}
+              />
+            )}
+            {Platform.OS === 'web' ? null : (
+              <ToggleItem
+                icon="clock"
+                title={tr('نبّهني قبل كل محاضرة', 'Alert me before every lecture')}
+                subtitle={tr(
+                  'قبلها بـ15 دقيقة، مع القاعة وزر الملاحة. يظهر في السيارة أيضاً. لا يصل في الإجازات.',
+                  '15 minutes before, with the room and a Navigate button. Shows in the car too. Not on holidays.',
+                )}
+                value={settings.lectureAlert}
+                onChange={(on) => void setLectureNotification('lectureAlert', on)}
               />
             )}
           </Group>
@@ -216,7 +242,9 @@ export default function MoreScreen() {
           <Item
             icon="share"
             title={tr('شارك التطبيق مع زملائك', 'Share the app with classmates')}
+            subtitle={tr('أرسل رابط التطبيق في واتساب أو تيليجرام', 'Send the app link on WhatsApp or Telegram')}
             onPress={() => shareText(shareMessage()).catch(() => {})}
+            onPressAt={(anchor) => shareText(shareMessage(), anchor).catch(() => {})}
           />
           <Item
             icon="lock"
@@ -287,7 +315,7 @@ function ToggleItem({
           </AppText>
         ) : null}
       </View>
-      <Switch
+      <AppSwitch
         value={value}
         onValueChange={onChange}
         trackColor={{ true: colors.accent, false: '#CBD5E1' }}
@@ -304,17 +332,27 @@ function Item({
   title,
   subtitle,
   onPress,
+  onPressAt,
   danger,
 }: {
   icon: IconName;
   title: string;
   subtitle?: string;
   onPress: () => void;
+  /** iOS: called instead of onPress with the row's frame, for a share popover that points at it. */
+  onPressAt?: (anchor: ShareAnchor) => void;
   danger?: boolean;
 }) {
+  const ref = useRef<ComponentRef<typeof Pressable>>(null);
+  const press = () => {
+    const node = ref.current;
+    if (!onPressAt || Platform.OS !== 'ios' || !node) return onPress();
+    node.measureInWindow((x, y, width, height) => onPressAt({ x, y, width, height }));
+  };
   return (
     <Pressable
-      onPress={onPress}
+      ref={ref}
+      onPress={press}
       accessibilityRole="button"
       style={({ pressed }) => [
         styles.item,

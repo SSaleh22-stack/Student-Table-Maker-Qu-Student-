@@ -6,6 +6,12 @@
  * printer, the screenshot) live in folders this app may not share from — Expo Go on Android
  * refuses them — so we take their bytes as base64 and write our own copy.
  */
+import {
+  IBMPlexSansArabic_400Regular,
+  IBMPlexSansArabic_600SemiBold,
+  IBMPlexSansArabic_700Bold,
+} from '@expo-google-fonts/ibm-plex-sans-arabic';
+import { Asset } from 'expo-asset';
 import { File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -21,9 +27,30 @@ export interface ExportFile {
   data: string | Uint8Array;
 }
 
+/** Where on screen the next share sheet comes from (window points): the button that was tapped. */
+export interface ShareAnchor {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+let anchor: ShareAnchor | undefined;
+
+/**
+ * Sets the button the next share sheet points at. On an iPad the sheet is a popover; without an
+ * anchor it pointed at the bottom middle of the screen instead of the tapped row.
+ */
+/** The row set by setShareAnchor (for the text share, which doesn't go through expo-sharing). */
+export const getShareAnchor = (): ShareAnchor | undefined => anchor;
+
+export const setShareAnchor = (a: ShareAnchor | undefined) => {
+  anchor = a;
+};
+
 const share = async (uri: string, mimeType: string, uti: string | undefined, title: string) => {
   if (!(await Sharing.isAvailableAsync())) throw new Error('sharing unavailable');
-  await Sharing.shareAsync(uri, { mimeType, UTI: uti, dialogTitle: title });
+  await Sharing.shareAsync(uri, { mimeType, UTI: uti, dialogTitle: title, anchor });
 };
 
 /** Writes base64 bytes to our cache folder under `name` and shares that file. */
@@ -41,8 +68,44 @@ export async function shareFile({ name, mimeType, uti, data }: ExportFile): Prom
   await share(file.uri, mimeType, uti, name);
 }
 
+let fontCss: Promise<string> | null = null;
+
+/**
+ * The app's own Arabic font as @font-face rules with the font files inside them. The page used to
+ * load it from Google Fonts; when that was not ready (or offline) the PDF fell back to a system
+ * font. Read once per app run.
+ */
+const embeddedFontCss = (): Promise<string> =>
+  (fontCss ??= (async () => {
+    const faces = await Promise.all(
+      (
+        [
+          [IBMPlexSansArabic_400Regular, 400],
+          [IBMPlexSansArabic_600SemiBold, 600],
+          [IBMPlexSansArabic_700Bold, 700],
+        ] as const
+      ).map(async ([module, weight]) => {
+        const asset = Asset.fromModule(module);
+        await asset.downloadAsync();
+        const data = await new File(asset.localUri ?? asset.uri).base64();
+        return `@font-face{font-family:'IBM Plex Sans Arabic';font-weight:${weight};src:url(data:font/ttf;base64,${data}) format('truetype');}`;
+      }),
+    );
+    return faces.join('');
+  })().catch(() => {
+    fontCss = null;
+    return '';
+  }));
+
+/** The export page with the app's font inside it, and no Google Fonts request. */
+const withAppFont = async (html: string): Promise<string> => {
+  const css = await embeddedFontCss();
+  if (!css) return html;
+  return html.replace(/<link[^>]*fonts\.(googleapis|gstatic)\.com[^>]*>\s*/g, '').replace('<style>', `<style>${css}`);
+};
+
 export async function sharePdf(html: string, name: string): Promise<void> {
-  const { base64 } = await Print.printToFileAsync({ html, width: PAGE.width, height: PAGE.height, base64: true });
+  const { base64 } = await Print.printToFileAsync({ html: await withAppFont(html), width: PAGE.width, height: PAGE.height, base64: true });
   if (!base64) throw new Error('empty pdf');
   await shareBase64(base64, name, 'application/pdf', 'com.adobe.pdf');
 }
@@ -53,7 +116,7 @@ export async function sharePdf(html: string, name: string): Promise<void> {
  */
 export async function printHtml(html: string): Promise<void> {
   try {
-    await Print.printAsync({ html, width: PAGE.width, height: PAGE.height });
+    await Print.printAsync({ html: await withAppFont(html), width: PAGE.width, height: PAGE.height });
   } catch (e) {
     if (isPrintCancelled(e)) return;
     throw e;

@@ -61,6 +61,11 @@ const TICK = { short: 9, mid: 15, long: 22 } as const;
 const HANDLE_ZONE = 48;
 /** The round turn handles drawn at both ends (px). */
 const HANDLE_SIZE = 26;
+/** Room one centimetre number takes beside its tick (up to three digits at 11 pt). */
+const LABEL_ROOM = 22;
+/** Whether a number on the ruler stays clear of the round turn handles at both ends. */
+const clearOfHandles = (l: { x: number }) =>
+  l.x - 3 >= 8 + HANDLE_SIZE + 2 && l.x - 3 + LABEL_ROOM <= RULER_LENGTH - HANDLE_SIZE - 8 - 2;
 
 // ===== first-use hint (a tiny store, so the effect that starts it sets no React state)
 
@@ -402,7 +407,9 @@ export function RulerOverlay({ visible, hintTop = 12 }: RulerOverlayProps) {
           <Svg width={RULER_LENGTH} height={RULER_WIDTH} style={StyleSheet.absoluteFill} pointerEvents="none">
             <Path d={d} stroke={nbColors.muted} strokeWidth={1.2} />
           </Svg>
-          {labels.map((l) => (
+          {/* A number that would sit under a turn handle is left out (the tick stays), so "0" and the
+              last number are never half hidden. */}
+          {labels.filter(clearOfHandles).map((l) => (
             <Text key={l.x} style={[styles.label, physicalLeft(l.x - 3)]} pointerEvents="none">
               {l.text}
             </Text>

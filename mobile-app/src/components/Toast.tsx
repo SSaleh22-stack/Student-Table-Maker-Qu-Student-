@@ -15,7 +15,7 @@ import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { tr } from '@/lib/i18n';
 import { sides, useScreenInsets } from '@/lib/insets';
-import { row } from '@/lib/rtl';
+import { isRTL, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 
 export interface ToastData {
@@ -36,20 +36,27 @@ export interface ToastData {
  * - `position`: "top" on phones and iPad, so it never covers the course cards being tapped; it is
  *   placed from the top of the screen, so render it outside any safe-area padding.
  * - `inset`: gap to each side (bigger on iPad, so the message stays a readable width).
+ * - `startInset`: a different gap on the reading-start side (right in Arabic), to keep the message
+ *   clear of what sits there (the iPad timetable's title and course panel).
  */
 export function Toast({
   toast,
   onDismiss,
   inset = 16,
+  startInset,
   position = 'bottom',
 }: {
   toast: ToastData;
   onDismiss: () => void;
   inset?: number;
+  startInset?: number;
   position?: 'top' | 'bottom';
 }) {
   const insets = useScreenInsets();
   const atTop = position === 'top';
+  const start = startInset ?? inset;
+  const left = Math.max(isRTL ? inset : start, insets.left + 8);
+  const right = Math.max(isRTL ? start : inset, insets.right + 8);
   const x = useSharedValue(0);
   const y = useSharedValue(0);
 
@@ -97,7 +104,7 @@ export function Toast({
     <Animated.View
       key={toast.id}
       entering={(atTop ? FadeInUp : FadeInDown).duration(180)}
-      style={[styles.place, sides(Math.max(inset, insets.left + 8), Math.max(inset, insets.right + 8)), atTop ? { top: insets.top + 6 } : { bottom: 12 }]}>
+      style={[styles.place, sides(left, right), atTop ? { top: insets.top + 6 } : { bottom: 12 }]}>
       <GestureDetector gesture={pan}>
         <Animated.View
           style={[styles.toast, { flexDirection: row }, style]}

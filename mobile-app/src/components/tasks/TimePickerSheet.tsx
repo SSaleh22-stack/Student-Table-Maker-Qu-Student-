@@ -19,7 +19,7 @@ import { AppText } from '@/components/AppText';
 import { Button, Chip } from '@/components/ui';
 import { PickerSheet } from '@/components/tasks/PickerSheet';
 import { tr } from '@/lib/i18n';
-import { row } from '@/lib/rtl';
+import { leftToRightRow, row } from '@/lib/rtl';
 import { dateKey, formatTime, todayKey } from '@/lib/tasks';
 import { colors } from '@/lib/theme';
 
@@ -163,22 +163,26 @@ export function TimeWheels({
   return (
     <View style={styles.wheels}>
       <View style={styles.band} pointerEvents="none" />
+      {/* Read like the time it sets ("8:30 م"): hour then minute, left to right in both languages,
+          and AM/PM after them in reading order (on the left in Arabic, the right in English). */}
       <View style={[styles.wheelRow, { flexDirection: row }]}>
-        <Wheel
-          items={HOURS.map(String)}
-          index={HOURS.indexOf(parts.hour)}
-          onChange={(i) => onChange({ hour: HOURS[i] })}
-          label={tr('الساعة', 'Hour')}
-        />
-        <AppText size={22} weight="semibold" style={styles.colon}>
-          :
-        </AppText>
-        <Wheel
-          items={minutes.map(pad2)}
-          index={Math.max(0, minutes.indexOf(parts.minute))}
-          onChange={(i) => onChange({ minute: minutes[i] })}
-          label={tr('الدقيقة', 'Minute')}
-        />
+        <View style={[styles.clock, { flexDirection: leftToRightRow() }]}>
+          <Wheel
+            items={HOURS.map(String)}
+            index={HOURS.indexOf(parts.hour)}
+            onChange={(i) => onChange({ hour: HOURS[i] })}
+            label={tr('الساعة', 'Hour')}
+          />
+          <AppText size={22} weight="semibold" style={styles.colon}>
+            :
+          </AppText>
+          <Wheel
+            items={minutes.map(pad2)}
+            index={Math.max(0, minutes.indexOf(parts.minute))}
+            onChange={(i) => onChange({ minute: minutes[i] })}
+            label={tr('الدقيقة', 'Minute')}
+          />
+        </View>
         <Wheel
           items={amPm}
           index={parts.pm ? 1 : 0}
@@ -212,6 +216,11 @@ function Wheel({
   // It expires on its own in case the wheel was already there and no event comes, and each
   // scroll step on the way extends it.
   const target = useRef<{ i: number; until: number } | null>(null);
+  // On iOS and Android a wheel only takes a scroll as the student's choice once they have dragged
+  // it. While the sheet opens the ScrollView can report a scroll at the very top (before it lands
+  // on its starting row), which used to pick the first item: 1 instead of 8. The web has no drag
+  // event for a mouse wheel, so it relies on `target` alone.
+  const dragged = useRef(Platform.OS === 'web');
   const aim = (i: number) => {
     target.current = { i, until: nowMs() + 600 };
     ref.current?.scrollTo({ y: i * ITEM, animated: true });
@@ -233,6 +242,7 @@ function Wheel({
   const clamp = (i: number) => Math.min(items.length - 1, Math.max(0, i));
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!dragged.current) return;
     const y = e.nativeEvent.contentOffset.y;
     const i = clamp(Math.round(y / ITEM));
     const t = target.current;
@@ -272,8 +282,15 @@ function Wheel({
         decelerationRate="fast"
         scrollEventThrottle={16}
         onScroll={onScroll}
+        onScrollBeginDrag={() => {
+          dragged.current = true;
+          target.current = null;
+        }}
         contentOffset={{ x: 0, y: index * ITEM }}
-        onLayout={() => ref.current?.scrollTo({ y: shown.current * ITEM, animated: false })}
+        onLayout={() => {
+          target.current = { i: shown.current, until: nowMs() + 600 };
+          ref.current?.scrollTo({ y: shown.current * ITEM, animated: false });
+        }}
         contentContainerStyle={{ paddingVertical: PAD }}
         nestedScrollEnabled>
         {items.map((item, i) => {
@@ -313,6 +330,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   wheelRow: { height: ITEM * VISIBLE, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  clock: { alignItems: 'center', gap: 4 },
   wheel: { width: 76, height: ITEM * VISIBLE },
   colon: { width: 16, textAlign: 'center' },
   item: { height: ITEM, alignItems: 'center', justifyContent: 'center' },

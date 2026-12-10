@@ -34,7 +34,18 @@ const whenLabel = (at: Date, now: Date) => {
   return key === todayKey(now) ? time : `${formatTaskDate(key, now)} ${time}`;
 };
 
-export function TasksSummary({ tasks, now, tablet }: { tasks: Task[]; now: Date; tablet?: boolean }) {
+export function TasksSummary({
+  tasks,
+  now,
+  tablet,
+  remindersOff,
+}: {
+  tasks: Task[];
+  now: Date;
+  tablet?: boolean;
+  /** Notifications are off: say so instead of a "next reminder" that will never ring. */
+  remindersOff?: boolean;
+}) {
   const t = (phone: number, tab: number) => (tablet ? tab : phone);
   const today = todayKey(now);
   // A repeating task ticked off today has already moved to its next date; it still counts as done today.
@@ -44,8 +55,9 @@ export function TasksSummary({ tasks, now, tablet }: { tasks: Task[]; now: Date;
   const share = total ? done / total : 0;
   const next = nextReminder(tasks, now);
 
+  // The card says «مهام اليوم» above, so no noun here (it would need مهمة / مهمتان / مهام by count)
   const headline = total
-    ? tr(`${done} من ${total} مهام منجزة`, `${done} of ${total} tasks done`)
+    ? tr(`أنجزت ${done} من ${total}`, `${done} of ${total} done`)
     : tr('لا مهام مجدولة اليوم', 'Nothing scheduled today');
 
   return (
@@ -55,7 +67,11 @@ export function TasksSummary({ tasks, now, tablet }: { tasks: Task[]; now: Date;
       accessibilityLabel={[
         tr('مهام اليوم', "Today's tasks"),
         headline,
-        next ? tr(`التذكير التالي ${whenLabel(next, now)}`, `Next reminder ${whenLabel(next, now)}`) : '',
+        next
+          ? remindersOff
+            ? tr('التذكيرات مغلقة', 'Reminders are off')
+            : tr(`التذكير التالي ${whenLabel(next, now)}`, `Next reminder ${whenLabel(next, now)}`)
+          : '',
       ]
         .filter(Boolean)
         .join('، ')}
@@ -74,9 +90,11 @@ export function TasksSummary({ tasks, now, tablet }: { tasks: Task[]; now: Date;
         </View>
         {next ? (
           <View style={[styles.next, { flexDirection: row }]}>
-            <Icon name="bell" size={t(14, 16)} color="#FFFFFF" strokeWidth={2.2} />
+            <Icon name={remindersOff ? 'alert' : 'bell'} size={t(14, 16)} color="#FFFFFF" strokeWidth={2.2} />
             <AppText size={t(11.5, 13)} weight="semibold" color="#FFFFFF" numberOfLines={1}>
-              {tr(`التالي ${whenLabel(next, now)}`, `Next ${whenLabel(next, now)}`)}
+              {remindersOff
+                ? tr('التذكيرات مغلقة', 'Reminders are off')
+                : tr(`التالي ${whenLabel(next, now)}`, `Next ${whenLabel(next, now)}`)}
             </AppText>
           </View>
         ) : null}

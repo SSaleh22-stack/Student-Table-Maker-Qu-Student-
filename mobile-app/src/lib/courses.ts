@@ -81,14 +81,42 @@ const PALETTE: CourseTheme[] = [
   { bg: '#E5E9F2', text: '#334155', border: '#C9D1E0', bar: '#64748B' },
 ];
 
-/** The same course code always gets the same color. */
-export const getCourseTheme = (code: string): CourseTheme => {
+/** The color a code gets on its own (the same code always gets the same one). */
+const ownThemeIndex = (code: string): number => {
   let hash = 0;
   for (let i = 0; i < code.length; i++) {
     hash = code.charCodeAt(i) + ((hash << 5) - hash);
   }
-  return PALETTE[Math.abs(hash) % PALETTE.length];
+  return Math.abs(hash) % PALETTE.length;
 };
+
+/**
+ * Colors for the courses in the timetable, in the order they were added: each keeps its own color
+ * unless an earlier one has it, then takes the next free one. So two courses in the timetable never
+ * share a color while there are enough (10), and adding a course never recolors the others.
+ */
+export const assignCourseThemes = (codes: readonly string[]): Map<string, CourseTheme> => {
+  const out = new Map<string, CourseTheme>();
+  const used = new Set<number>();
+  for (const code of codes) {
+    if (out.has(code)) continue;
+    let i = ownThemeIndex(code);
+    if (used.size < PALETTE.length) while (used.has(i)) i = (i + 1) % PALETTE.length;
+    used.add(i);
+    out.set(code, PALETTE[i]);
+  }
+  return out;
+};
+
+let timetableThemes = new Map<string, CourseTheme>();
+
+/** The timetable's courses, in the order they were added (the app store keeps this current). */
+export const setTimetableCourses = (codes: readonly string[]): void => {
+  timetableThemes = assignCourseThemes(codes);
+};
+
+/** A course's color: its timetable color when it is in the timetable, else its own. */
+export const getCourseTheme = (code: string): CourseTheme => timetableThemes.get(code) ?? PALETTE[ownThemeIndex(code)];
 
 /** 13 → 1, 0 → 12: hours on a 12-hour clock, the way students read class times. */
 export const hour12 = (hour: number): number => (hour % 12 === 0 ? 12 : hour % 12);
@@ -147,7 +175,7 @@ export const formatExam = (exam?: Exam): string | null => {
 /** A course's credit hours, counted once even when several of its sections are chosen (نظري + عملي). */
 export const courseHours = (sections: Course[]): number => Math.max(0, ...sections.map(creditHours));
 
-const ACTIVITY_EN: Record<string, string> = { نظري: 'Lecture', عملي: 'Lab', تدريب: 'Tutorial', تمارين: 'Exercises' };
+const ACTIVITY_EN: Record<string, string> = { نظري: 'Lecture', عملي: 'Lab', تدريب: 'Tutorial', تمارين: 'Exercises', مشروع: 'Project' };
 
 /** "نظري", "عملي", "تدريب"… as the portal names the section's activity (النشاط); English names in English. */
 export const activityLabel = (course: Course): string | null => {

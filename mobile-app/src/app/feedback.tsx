@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
@@ -19,7 +19,7 @@ import {
   topicPrefix,
 } from '@/lib/feedback';
 import { tr } from '@/lib/i18n';
-import { useColumnPadding, useIsTablet } from '@/lib/layout';
+import { useColumnPadding, useIsTablet, KEYBOARD_BEHAVIOR } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { alignStart, inputDir, ltr, padEnd, padStart, row } from '@/lib/rtl';
 import { colors, fonts } from '@/lib/theme';
@@ -101,7 +101,7 @@ export default function FeedbackScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={KEYBOARD_BEHAVIOR}>
         <ScrollView
           contentContainerStyle={[styles.content, tablet && styles.contentTablet, tablet && column]}
           keyboardShouldPersistTaps="handled">

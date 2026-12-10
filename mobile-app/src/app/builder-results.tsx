@@ -24,15 +24,15 @@ import {
 import { builderRequest } from '@/lib/builder/settings';
 import { activityLabel, dayName, formatSchedule, fromMinutes, getCourseTheme, hoursLabel, listSep, time12 } from '@/lib/courses';
 import { isEnglish, tr } from '@/lib/i18n';
-import { useColumnPadding } from '@/lib/layout';
+import { useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
-import { row } from '@/lib/rtl';
+import { isRTL, ltr, row } from '@/lib/rtl';
 import { colors, shadow } from '@/lib/theme';
 import { useAppData } from '@/store/AppData';
+import { displayCode } from '@/lib/courseCode';
 
 /** Suggestions shown for each order. */
 const SHOWN = 50;
-const MAX_W = 760;
 
 /** "يوم واحد", "يومان", "3 أيام", "11 يوماً" */
 const daysLabel = (n: number) => {
@@ -63,7 +63,8 @@ const timetablesLabel = (n: number) => {
 };
 
 export default function BuilderResultsScreen() {
-  const column = useColumnPadding(MAX_W, 16);
+  // On an iPad the screen uses the whole width, with a little more room at the sides.
+  const tablet = useIsTablet();
   const { chosen, groups, replaceTimetable } = useAppData();
   const [request] = useState(builderRequest);
   const [result, setResult] = useState<BuildResult | null>(null);
@@ -124,7 +125,7 @@ export default function BuilderResultsScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={[styles.content, column]}>
+      <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet]}>
         <ScreenHeader
           title={tr('الجداول المقترحة', 'Suggested timetables')}
           subtitle={
@@ -277,7 +278,7 @@ function WhyTags({ suggestion, prefs }: { suggestion: Suggestion; prefs: Builder
   if (stats.liked > 0) tags.push({ label: tr('فيه مدرّس تفضّله', 'Has an instructor you prefer'), tone: 'ok' });
   if (stats.avoided > 0) tags.push({ label: tr('فيه مدرّس تتجنّبه', 'Has an instructor you avoid'), tone: 'warn' });
   if (stats.closed > 0) tags.push({ label: tr(`شعب مغلقة: ${stats.closed}`, `Closed sections: ${stats.closed}`), tone: 'danger' });
-  if (left.length > 0) tags.push({ label: tr(`بدون: ${left.join(listSep())}`, `Without: ${left.join(listSep())}`), tone: 'warn' });
+  if (left.length > 0) tags.push({ label: tr(`بدون: ${left.map((c) => ltr(displayCode(c))).join(listSep())}`, `Without: ${left.map(displayCode).join(listSep())}`), tone: 'warn' });
   return (
     <View style={{ flexDirection: row, flexWrap: 'wrap', gap: 6 }}>
       {tags.map((t) => (
@@ -336,7 +337,7 @@ function Sections({ suggestion, names }: { suggestion: Suggestion; names: Map<st
           </AppText>
           {suggestion.left.map((code) => (
             <AppText key={code} size={12} color={colors.muted} style={{ marginTop: 2 }}>
-              {code} · {names.get(code) ?? ''}
+              {displayCode(code)} · {names.get(code) ?? ''}
             </AppText>
           ))}
         </View>
@@ -349,33 +350,41 @@ function Sections({ suggestion, names }: { suggestion: Suggestion; names: Map<st
 const CHANGE: Record<Narrowing, () => string> = {
   busy: () => tr('غيّرت الأوقات التي لا تناسبك', 'change your busy times'),
   locked: () => tr('ألغيت قفل الشعب', 'unlock sections'),
+  lecturer: () => tr('غيّرت المدرّس الذي اخترته «فقط»', 'change the instructor you marked “Only”'),
   closed: () => tr('سمحت بالشعب المغلقة', 'allow closed sections'),
 };
 
 const problemText = (p: Problem): string => {
+  /** A code inside an Arabic line, isolated so it keeps its own left-to-right order. */
+  const ar = (code: string) => ltr(displayCode(code));
   switch (p.kind) {
     case 'noOption':
       return p.reason === 'closed'
-        ? tr(`${p.code}: كل شعبه مغلقة. اسمح بالشعب المغلقة إن أردتها.`, `${p.code}: every section is closed. Allow closed sections if you want them.`)
+        ? tr(`${ar(p.code)}: كل شعبه مغلقة. اسمح بالشعب المغلقة إن أردتها.`, `${displayCode(p.code)}: every section is closed. Allow closed sections if you want them.`)
         : p.reason === 'locked'
           ? tr(
-              `${p.code}: الشعب المقفلة لا تجتمع معاً (العملي والتدريب يتبعان النظري المكتوب فوقهما).`,
-              `${p.code}: the locked sections don’t go together (labs and tutorials go with the lecture listed above them).`,
+              `${ar(p.code)}: الشعب المقفلة لا تجتمع معاً (العملي والتدريب يتبعان النظري المكتوب فوقهما).`,
+              `${displayCode(p.code)}: the locked sections don’t go together (labs and tutorials go with the lecture listed above them).`,
             )
-          : p.reason === 'busy'
-            ? tr(`${p.code}: كل شعبه في أوقات قلت إنها لا تناسبك.`, `${p.code}: every section is at a time you said doesn’t work.`)
-            : tr(`${p.code}: لا توجد له شعب.`, `${p.code}: it has no sections.`);
+          : p.reason === 'lecturer'
+            ? tr(
+                `${ar(p.code)}: لا توجد شعبة تناسبك عند المدرّس الذي اخترته «فقط».`,
+                `${displayCode(p.code)}: the instructor you marked “Only” has no section that fits your other choices.`,
+              )
+            : p.reason === 'busy'
+              ? tr(`${ar(p.code)}: كل شعبه في أوقات قلت إنها لا تناسبك.`, `${displayCode(p.code)}: every section is at a time you said doesn’t work.`)
+              : tr(`${ar(p.code)}: لا توجد له شعب.`, `${displayCode(p.code)}: it has no sections.`);
     case 'pair': {
       if (p.unless.length > 0) {
         const changes = p.unless.map((n) => CHANGE[n]());
         return tr(
-          `${p.a} و${p.b}: لا يجتمعان إلا إذا ${changes.join(p.all ? ' و' : ' أو ')}.`,
-          `${p.a} and ${p.b}: they only fit together if you ${changes.join(p.all ? ' and ' : ' or ')}.`,
+          `${ar(p.a)} و${ar(p.b)}: لا يجتمعان إلا إذا ${changes.join(p.all ? ' و' : ' أو ')}.`,
+          `${displayCode(p.a)} and ${displayCode(p.b)}: they only fit together if you ${changes.join(p.all ? ' and ' : ' or ')}.`,
         );
       }
       return p.reason === 'time'
-        ? tr(`${p.a} و${p.b}: محاضراتهما تتعارض دائماً.`, `${p.a} and ${p.b}: their classes always clash.`)
-        : tr(`${p.a} و${p.b}: اختباراهما النهائيان في الفترة نفسها.`, `${p.a} and ${p.b}: their finals are in the same exam period.`);
+        ? tr(`${ar(p.a)} و${ar(p.b)}: محاضراتهما تتعارض دائماً.`, `${displayCode(p.a)} and ${displayCode(p.b)}: their classes always clash.`)
+        : tr(`${ar(p.a)} و${ar(p.b)}: اختباراهما النهائيان في الفترة نفسها.`, `${displayCode(p.a)} and ${displayCode(p.b)}: their finals are in the same exam period.`);
     }
     case 'mustHours':
       return tr(
@@ -399,7 +408,8 @@ function Problems({ problems, hasSuggestions }: { problems: Problem[]; hasSugges
       </View>
       {problems.map((p, i) => (
         <AppText key={i} size={12.5} color={colors.text}>
-          • {problemText(p)}
+          {/* A right-to-left mark first: an Arabic line that opens with a course code was laid out left to right on Android. */}
+          {isRTL ? '\u200F' : ''}• {problemText(p)}
         </AppText>
       ))}
       <AppText size={12.5} color={colors.muted}>
@@ -425,7 +435,8 @@ function Note({ icon, text }: { icon: IconName; text: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 12, paddingBottom: 24 },
-  column: { width: '100%', maxWidth: MAX_W, alignSelf: 'center' },
+  column: { width: '100%' },
+  contentTablet: { paddingHorizontal: 24 },
   pageBtn: {
     width: 44,
     height: 44,

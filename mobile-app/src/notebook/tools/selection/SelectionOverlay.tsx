@@ -102,6 +102,8 @@ export interface LassoPath {
   pageId: Id;
   /** Flat x, y page points. */
   pts: number[];
+  /** A box (drawn closed and tinted); false for a freeform loop, drawn open like ink until the pen lifts. */
+  closed: boolean;
 }
 
 /** The lasso being drawn (null when none). A new object per change. */
@@ -501,7 +503,9 @@ export function SelectionOverlay({ session, hand }: SelectionOverlayProps) {
       const y = o.y + o.k * lasso.pts[i + 1];
       d += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
     }
-    return `${d}Z`;
+    // A freeform loop follows the pen: no line back to where it began (which made it fan out from
+    // a fixed point) and no fill. It is closed when the pen lifts (selectByLasso).
+    return lasso.closed ? `${d}Z` : d;
   })();
 
   const kind = active ? handleKind(active) : null;
@@ -515,7 +519,16 @@ export function SelectionOverlay({ session, hand }: SelectionOverlayProps) {
     <View ref={rootRef} collapsable={false} pointerEvents="box-none" style={StyleSheet.absoluteFill} onLayout={onLayout}>
       {lassoD ? (
         <Svg pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Path d={lassoD} fill={nbColors.accent} fillOpacity={0.06} stroke={nbColors.accent} strokeWidth={1.5} strokeDasharray="6 5" strokeLinejoin="round" />
+          <Path
+            d={lassoD}
+            fill={lasso?.closed ? nbColors.accent : 'none'}
+            fillOpacity={0.06}
+            stroke={nbColors.accent}
+            strokeWidth={1.5}
+            strokeDasharray="6 5"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
         </Svg>
       ) : null}
       {frame && page && !session.readOnly ? <DragPreview session={session} page={page} items={items} /> : null}

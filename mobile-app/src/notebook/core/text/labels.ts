@@ -205,3 +205,18 @@ export function daysLeft(deletedAt: string | number | Date, now: number, lang: L
   const r = n % 100;
   return r >= 3 && r <= 10 ? `يتبقى ${n} أيام` : `يتبقى ${n} يوماً`;
 }
+
+/**
+ * The title of a duplicated notebook. Arabic puts "نسخة من" first, so a copy of an English-titled
+ * notebook still reads right to left ("نسخة من Biology notes", not "Biology notes (نسخة)"); a copy of
+ * a copy counts up ("نسخة 2 من Biology notes"). English: "Biology notes (copy)", then "(copy 2)".
+ */
+export function copyTitle(title: string, lang: LabelLang): string {
+  const t = title.trim();
+  if (lang === 'ar') {
+    const m = /^نسخة(?: (\d+))? من (.+)$/.exec(t);
+    return m ? `نسخة ${(m[1] ? Number(m[1]) : 1) + 1} من ${m[2]}` : `نسخة من ${t}`;
+  }
+  const m = /^(.+) \(copy(?: (\d+))?\)$/.exec(t);
+  return m ? `${m[1]} (copy ${(m[2] ? Number(m[2]) : 1) + 1})` : `${t} (copy)`;
+}

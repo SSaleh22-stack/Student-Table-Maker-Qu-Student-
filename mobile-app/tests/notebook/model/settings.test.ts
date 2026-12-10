@@ -134,7 +134,8 @@ describe('readSettings', () => {
     assert.equal(s.sort, 'name');
     assert.deepEqual(s.backup, { enabled: true, wifiOnly: true, lastBackupAt: '2026-11-20T08:00:00.000Z', lastCount: 3 });
     assert.deepEqual(s.tours, { library: 'done', setup: 'unseen', editor: 'unseen' });
-    assert.deepEqual(s.calc, { open: true, docked: true, float: { x: 24, y: 120 } });
+    // A phone's calculator opens as the bottom sheet unless the student docks it.
+    assert.deepEqual(s.calc, { open: true, docked: false, float: { x: 24, y: 120 } });
   });
 
   test('the select tool kind: box by default and for saves from before it; freeform is kept', () => {

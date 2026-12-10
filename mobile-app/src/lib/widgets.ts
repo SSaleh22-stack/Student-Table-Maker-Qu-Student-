@@ -9,11 +9,13 @@
  */
 import { noClassRanges, type NoClassRange } from '@/lib/calendar/classDays';
 import type { CalendarSection } from '@/lib/calendar/parse';
-import { activityLabel, fromMinutes, getCourseTheme } from '@/lib/courses';
+import { buildCarData, guessTaskKind, type AbsenceSettings, type CarData, type NotebookInfo, type TaskKind } from '@/lib/carData';
+import { activityLabel, courseWeeklyHours, fromMinutes, getCourseTheme, groupCourses } from '@/lib/courses';
 import type { Lang } from '@/lib/i18n';
 import { blocksOf } from '@/lib/schedule';
 import { dateKey, type Task } from '@/lib/tasks';
 import type { Course } from '@/lib/types';
+import { displayCode } from '@/lib/courseCode';
 
 export interface WidgetLecture {
   code: string;
@@ -32,6 +34,10 @@ export interface WidgetLecture {
   bg: string;
   text: string;
   bar: string;
+  /** A lab or tutorial (عملي), not a lecture: the car shows a flask next to it. */
+  lab?: boolean;
+  /** The final exam period number from the portal ("2"); the portal gives no date. Car screens only. */
+  exam?: string;
 }
 
 export interface WidgetTask {
@@ -45,6 +51,12 @@ export interface WidgetTask {
   done: boolean;
   completedAt?: string;
   repeat: Task['repeat'];
+  /** The task's notes, shortened; the car shows them while parked. */
+  notes?: string;
+  /** Homework or quiz, guessed from the title (lib/carData.ts) */
+  kind?: TaskKind;
+  /** Added from Blackboard */
+  bb?: boolean;
 }
 
 export interface WidgetSnapshot {
@@ -56,7 +68,17 @@ export interface WidgetSnapshot {
   /** Holidays and the weeks after classes end (academic calendar): no lectures on these days. */
   noClass: NoClassRange[];
   tasks: WidgetTask[];
+  /** What only the car screens read (lib/carData.ts) */
+  car?: CarData;
 }
+
+/** Notes beyond this are cut: the car shows them on one screen. */
+const MAX_NOTES = 1500;
+/**
+ * Only the first tasks in the widget order (overdue and today first) carry their notes: those are the
+ * ones the car lists, and the widgets read the whole snapshot every time they draw.
+ */
+const NOTES_FOR_FIRST = 30;
 
 /**
  * Open tasks kept in the snapshot, in the widget's order. Well above any real list, so the counts
@@ -64,16 +86,19 @@ export interface WidgetSnapshot {
  */
 const MAX_OPEN_TASKS = 500;
 
-const toWidgetTask = (t: Task): WidgetTask => ({
+const toWidgetTask = (t: Task, withNotes: boolean): WidgetTask => ({
   id: t.id,
   title: t.title,
   date: t.date,
   time: t.time,
-  code: t.courseCode,
+  code: t.courseCode ? displayCode(t.courseCode) : t.courseCode,
   bar: t.courseCode ? getCourseTheme(t.courseCode).bar : undefined,
   done: t.done,
   completedAt: t.completedAt,
   repeat: t.repeat,
+  ...(withNotes && t.notes?.trim() ? { notes: t.notes.trim().slice(0, MAX_NOTES) } : {}),
+  ...(guessTaskKind(t.title) ? { kind: guessTaskKind(t.title) } : {}),
+  ...(t.source === 'blackboard' ? { bb: true } : {}),
 });
 
 /**
@@ -98,6 +123,8 @@ export function buildWidgetSnapshot(p: {
   chosen: readonly Course[];
   tasks: readonly Task[];
   calendar: readonly CalendarSection[];
+  /** For the car screens; without it the snapshot has no `car`. */
+  car?: { absence: AbsenceSettings; notebooks: readonly NotebookInfo[]; lectureAlert: boolean };
   now?: Date;
 }): WidgetSnapshot {
   const now = p.now ?? new Date();
@@ -107,7 +134,7 @@ export function buildWidgetSnapshot(p: {
       .filter((b) => b.end > b.start)
       .map(
         (b): WidgetLecture => ({
-          code: course.code,
+          code: displayCode(course.code),
           name: course.name || course.code,
           section: course.section ?? '',
           kind: activityLabel(course) ?? '',
@@ -119,6 +146,8 @@ export function buildWidgetSnapshot(p: {
           bg: theme.bg,
           text: theme.text,
           bar: theme.bar,
+          ...(course.classType === 'practical' ? { lab: true } : {}),
+          ...(course.finalExam?.date ? { exam: course.finalExam.date } : {}),
         }),
       );
   });
@@ -133,6 +162,18 @@ export function buildWidgetSnapshot(p: {
     hasTimetable: p.chosen.length > 0,
     lectures,
     noClass: noClassRanges(p.calendar),
-    tasks: open.map(toWidgetTask),
+    tasks: open.map((t, i) => toWidgetTask(t, i < NOTES_FOR_FIRST)),
+    ...(p.car
+      ? {
+          car: buildCarData({
+            courses: groupCourses([...p.chosen]).map((g) => ({ code: g.code, hoursPerWeek: courseWeeklyHours(g.sections) })),
+            calendar: p.calendar,
+            absence: p.car.absence,
+            notebooks: p.car.notebooks,
+            lectureAlert: p.car.lectureAlert,
+            now,
+          }),
+        }
+      : {}),
   };
 }

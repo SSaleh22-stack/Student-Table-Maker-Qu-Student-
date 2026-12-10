@@ -22,6 +22,7 @@ import { row } from '@/lib/rtl';
 import { sectionsClash } from '@/lib/schedule';
 import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { codeAndSection } from '@/lib/courseCode';
 
 interface SectionDetailsProps {
   /** The section to show; kept while the card fades out. */
@@ -105,7 +106,7 @@ function Details({
         <View style={[styles.clash, { flexDirection: row }]}>
           <Icon name="alert" size={16} color={colors.clash} />
           <AppText size={13} weight="semibold" color={colors.clash} style={{ flex: 1 }}>
-            {tr('تتعارض مع', 'Clashes with')} {clashes.map((c) => `${c.code} · ${tr('الشعبة', 'section')} ${c.section}`).join(tr('، ', ', '))}
+            {tr('تتعارض مع', 'Clashes with')} {clashes.map((c) => codeAndSection(c, tr('الشعبة', 'section'))).join(tr('، ', ', '))}
           </AppText>
         </View>
       ) : null}

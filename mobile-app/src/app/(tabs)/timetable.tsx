@@ -17,12 +17,15 @@ import { WeekGrid } from '@/components/WeekGrid';
 import { isEnglish, tr } from '@/lib/i18n';
 import { padSides } from '@/lib/insets';
 import { activityLabel, courseHours, coursesLabel, groupCourses, hoursLabel, slotsOf, wrongPairText } from '@/lib/courses';
-import { pushToEnd, row } from '@/lib/rtl';
+import { fromEnd, pushToEnd, row } from '@/lib/rtl';
 import { clashPairs, conflictCodes, examClashes, findClash, gridHours } from '@/lib/schedule';
 import { newWrongPairs } from '@/lib/sectionLinks';
 import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { BetaBadge } from '@/notebook/ui/BetaBadge';
 import { useAppData } from '@/store/AppData';
+import { codeAndSection, displayCode } from '@/lib/courseCode';
+import { KEYBOARD_BEHAVIOR } from '@/lib/layout';
 
 /** Day names row above the timetable (phone). */
 const GRID_HEAD = 22;
@@ -30,6 +33,10 @@ const MIN_HOUR = 18;
 const MAX_HOUR = 64;
 /** iPad (or any screen at least this big): course list and timetable side by side. */
 const WIDE_MIN_W = 700;
+/** Room for the gaps and the "جدولي" title beside the iPad course panel, which a toast keeps clear of. */
+const WIDE_TITLE_ROOM = 250;
+/** The narrowest the iPad toast may get beside the title before it moves to the bottom. */
+const WIDE_TOAST_MIN_W = 380;
 const WIDE_MIN_H = 500;
 /** Any window held sideways at least this wide is too short for the stacked phone layout. */
 const WIDE_MIN_W_SIDEWAYS = 640;
@@ -46,7 +53,7 @@ const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(mi
 /** "CS101 · الشعبة 51 (عملي)" */
 const sectionName = (s: Course) => {
   const a = activityLabel(s);
-  return `${s.code} · ${tr('الشعبة', 'section')} ${s.section}${a ? ` (${a})` : ''}`;
+  return `${codeAndSection(s, tr('الشعبة', 'section'))}${a ? ` (${a})` : ''}`;
 };
 
 export default function TimetableScreen() {
@@ -137,7 +144,7 @@ export default function TimetableScreen() {
     showToast({
       text: tr(`أُضيفت ${sectionName(section)}`, `Added ${sectionName(section)}`),
       detail: clash
-        ? tr(`تتعارض مع ${clash.code} · الشعبة ${clash.section}`, `Clashes with ${clash.code} · section ${clash.section}`)
+        ? `${tr('تتعارض مع', 'Clashes with')} ${codeAndSection(clash, tr('الشعبة', 'section'))}`
         : wrong
           ? wrongPairText(wrong)
           : undefined,
@@ -163,7 +170,7 @@ export default function TimetableScreen() {
     removeManualCourse(section.id);
     if (lastAdded === section.id) setLastAdded(null);
     showToast({
-      text: tr(`حُذف ${section.code} · ${section.name}`, `Deleted ${section.code} · ${section.name}`),
+      text: tr(`حُذف ${displayCode(section.code)} · ${section.name}`, `Deleted ${displayCode(section.code)} · ${section.name}`),
       tone: 'ok',
       undo: () => addManualCourse(section),
     });
@@ -217,18 +224,20 @@ export default function TimetableScreen() {
       <View style={[styles.noTime, { flexDirection: row }]}>
         <Icon name="clock" size={14} color={colors.muted} />
         <AppText size={11.5} color={colors.muted} style={{ flex: 1 }} numberOfLines={1}>
-          {tr('بدون وقت:', 'No time:')} {noTime.map((c) => c.code).join(tr('، ', ', '))} · {tr('في الملخص فقط', 'in the summary only')}
+          {tr('بدون وقت:', 'No time:')} {noTime.map((c) => displayCode(c.code)).join(tr('، ', ', '))} · {tr('في الملخص فقط', 'in the summary only')}
         </AppText>
       </View>
     ) : null;
 
   // Both layouts share one outer tree (the body, then the toast and the details card), so folding,
   // unfolding or resizing a split only swaps the body: an open details card stays open.
+  // iPad: the course list on the start side (right in Arabic), the timetable fills the rest.
+  // A phone held sideways gets a narrower list, so the 5-day timetable keeps its room.
+  const panelW = Math.round(clamp(winW * (tablet ? 0.36 : 0.4), tablet ? 300 : 260, 400));
+  // Where the toast may start on a wide screen: past the panel and the timetable's title.
+  const wideToastStart = panelW + WIDE_TITLE_ROOM;
   let body: ReactNode;
   if (wide) {
-    // iPad: the course list on the start side (right in Arabic), the timetable fills the rest.
-    // A phone held sideways gets a narrower list, so the 5-day timetable keeps its room.
-    const panelW = Math.round(clamp(winW * (tablet ? 0.36 : 0.4), tablet ? 300 : 260, 400));
     const wideHour = wideGrid.h
       ? clamp(Math.floor((wideGrid.h - WIDE_GRID_HEAD) / hourCount), MIN_HOUR, WIDE_MAX_HOUR)
       : 40;
@@ -271,7 +280,7 @@ export default function TimetableScreen() {
     const phoneHour = phoneGridH ? clamp(Math.floor((phoneGridH - GRID_HEAD) / hourCount), MIN_HOUR, MAX_HOUR) : 30;
     body = (
       <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={KEYBOARD_BEHAVIOR}>
           <View style={styles.top}>
             <TimetableHeader {...totals} />
             <StatTiles {...totals} />
@@ -327,10 +336,19 @@ export default function TimetableScreen() {
   return (
     <View style={styles.screen}>
       {body}
-      {/* At the top, over the header, so it never covers the section cards (on iPad too, where
-          the eye already is). Kept to a readable width on big screens. */}
+      {/* At the top, over the header, so it never covers the section cards. On an iPad it sits over
+          the empty top of the timetable column only, clear of the title and the course panel's
+          buttons (they stay tappable); when that strip is too narrow it goes to the bottom. */}
       {toast ? (
-        <Toast toast={toast} onDismiss={dismissToast} inset={wide ? Math.max(16, (winW - 560) / 2) : 16} position="top" />
+        wide ? (
+          wideToastStart + WIDE_TOAST_MIN_W + 16 <= winW ? (
+            <Toast toast={toast} onDismiss={dismissToast} inset={16} startInset={wideToastStart} position="top" />
+          ) : (
+            <Toast toast={toast} onDismiss={dismissToast} inset={Math.max(16, (winW - 560) / 2)} position="bottom" />
+          )
+        ) : (
+          <Toast toast={toast} onDismiss={dismissToast} inset={16} position="top" />
+        )
       ) : null}
       {details}
     </View>
@@ -386,6 +404,8 @@ function TimetableHeader({
       short: tr('اقتراح', 'Suggest'),
       title: tr('اقترح لي جدولاً', 'Suggest a timetable'),
       subtitle: tr('أفضل الجداول بلا تعارض حسب تفضيلاتك', 'The best clash-free timetables for you'),
+      // Only here (not on Home or More) while it is in beta.
+      beta: true,
       run: () => router.push('/builder'),
     },
     {
@@ -469,16 +489,21 @@ function TimetableHeader({
         // iPad: every action as a button with its name, beside the title.
         <View style={[{ flexDirection: row, gap: 8 }, buttonsBelow ? { width: '100%' } : pushToEnd]}>
           {actions.map((a) => (
-            <Button
-              key={a.key}
-              label={a.short}
-              // Sharing a narrow row, the buttons keep their names and drop the icons (which would be squeezed).
-              icon={buttonsBelow && headerW / actions.length < BUTTON_WITH_ICON_MIN_W ? undefined : a.icon}
-              variant={a.key === 'import' ? 'primary' : a.danger ? 'danger' : 'outline'}
-              disabled={a.disabled}
-              onPress={a.run}
-              style={buttonsBelow ? { flex: 1 } : undefined}
-            />
+            <View key={a.key} style={buttonsBelow ? { flex: 1 } : undefined}>
+              <Button
+                label={a.short}
+                // Sharing a narrow row, the buttons keep their names and drop the icons (which would be squeezed).
+                icon={buttonsBelow && headerW / actions.length < BUTTON_WITH_ICON_MIN_W ? undefined : a.icon}
+                variant={a.key === 'import' ? 'primary' : a.danger ? 'danger' : 'outline'}
+                disabled={a.disabled}
+                onPress={a.run}
+              />
+              {a.beta ? (
+                <View pointerEvents="none" style={[styles.betaCorner, fromEnd(-8)]}>
+                  <BetaBadge size={10} />
+                </View>
+              ) : null}
+            </View>
           ))}
         </View>
       ) : (
@@ -515,6 +540,8 @@ interface TimetableAction {
   subtitle: string;
   danger?: boolean;
   disabled?: boolean;
+  /** Shows the 'تجريبي' / 'Beta' tag */
+  beta?: boolean;
   run: () => void;
 }
 
@@ -587,9 +614,12 @@ function ActionsSheet({
                 <Icon name={a.icon} size={21} color={a.danger ? colors.danger : colors.accentDark} />
               </View>
               <View style={{ flex: 1 }}>
-                <AppText size={15.5} weight="bold" color={a.danger ? colors.danger : colors.text}>
-                  {a.title}
-                </AppText>
+                <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
+                  <AppText size={15.5} weight="bold" color={a.danger ? colors.danger : colors.text} style={{ flexShrink: 1 }}>
+                    {a.title}
+                  </AppText>
+                  {a.beta ? <BetaBadge size={11} /> : null}
+                </View>
                 <AppText size={12.5} color={colors.muted}>
                   {a.subtitle}
                 </AppText>
@@ -860,6 +890,7 @@ const styles = StyleSheet.create({
   },
   sheetGrab: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: '#CBD5E1', marginTop: 10 },
   sheetRow: { alignItems: 'center', gap: 13, paddingVertical: 12 },
+  betaCorner: { position: 'absolute', top: -9 },
   sheetDivider: { borderTopWidth: 1, borderTopColor: colors.divider },
   sheetIcon: {
     width: 44,

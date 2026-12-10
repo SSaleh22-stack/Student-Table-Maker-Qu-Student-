@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { Button, CodeBadge, Tag } from '@/components/ui';
+import { codeAndSection } from '@/lib/courseCode';
 import { coursesLabel, getCourseTheme, groupCourses, hasSchedule, sectionsLabel } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
 import { row } from '@/lib/rtl';
@@ -16,8 +17,11 @@ export function ImportedSheet({
   onDone,
   onAgain,
   againLabel,
+  lost = [],
 }: {
   courses: Course[];
+  /** Sections of the timetable the new import no longer offers (they were taken off it). */
+  lost?: Course[];
   /** A short window (phone on its side): the whole sheet scrolls, so the list and buttons stay reachable. */
   short: boolean;
   onDone: () => void;
@@ -41,6 +45,17 @@ export function ImportedSheet({
         <AppText size={13} color={colors.muted} align="center">
           {coursesLabel(groups.length)} · {courses.length} {tr('شعبة', 'sections')}
         </AppText>
+        {lost.length > 0 ? (
+          <View style={[styles.lost, { flexDirection: row }]}>
+            <Icon name="alert" size={16} color={colors.danger} />
+            <AppText size={12.5} color={colors.danger} style={{ flex: 1 }}>
+              {tr(
+                `لم تعد هذه الشعب من جدولك في البوابة، فأُزيلت منه: ${lost.map((c) => codeAndSection(c)).join('، ')}`,
+                `These sections from your timetable are no longer on the portal, so they were taken off it: ${lost.map((c) => codeAndSection(c)).join(', ')}`,
+              )}
+            </AppText>
+          </View>
+        ) : null}
         <List style={styles.list} {...(short ? {} : { contentContainerStyle: { paddingVertical: 2 } })}>
           {groups.map((g) => {
             const theme = getCourseTheme(g.code);
@@ -114,6 +129,14 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderBottomWidth: 1,
     borderBottomColor: colors.divider,
+  },
+  lost: {
+    marginTop: 12,
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: colors.dangerSoft,
+    alignItems: 'flex-start',
   },
   info: {
     marginTop: 12,

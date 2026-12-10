@@ -1,5 +1,5 @@
 import { type Href, router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
@@ -7,7 +7,7 @@ import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { tr } from '@/lib/i18n';
 import { useIsTablet } from '@/lib/layout';
-import { ltr, row } from '@/lib/rtl';
+import { isRTL, ltr, row } from '@/lib/rtl';
 import { showNotebookOnHome } from '@/notebook/flags';
 
 /** Dark teal card: light text and see-through white boxes on it. */
@@ -98,6 +98,9 @@ const slides = (tablet: boolean): Slide[] => [
 /** Time each announcement stays before moving to the next. */
 const SLIDE_MS = 4000;
 
+/** A sideways move at least this long is a swipe to another announcement, not a tap on this one. */
+const SWIPE_MIN = 24;
+
 /**
  * "إعلانات" on the home page: announcements that move to the next one by themselves.
  * `list` (iPad home) shows every announcement at once as rows instead, filling the height it
@@ -107,6 +110,8 @@ export function Announcements({ list = false }: { list?: boolean }) {
   const tablet = useIsTablet();
   const [index, setIndex] = useState(0);
   const SLIDES = slides(tablet);
+  /** Where the finger went down on the slide, to tell a swipe from a tap */
+  const touchX = useRef<number | null>(null);
 
   // A fresh timer for every slide, so tapping a dot also restarts the count.
   useEffect(() => {
@@ -150,10 +155,23 @@ export function Announcements({ list = false }: { list?: boolean }) {
           style={StyleSheet.absoluteFill}
           accessibilityLiveRegion="polite">
           <Pressable
-            onPress={open}
-            disabled={!open}
+            onPressIn={(e) => {
+              touchX.current = e.nativeEvent.pageX;
+            }}
+            onPress={(e) => {
+              const dx = touchX.current === null ? 0 : e.nativeEvent.pageX - touchX.current;
+              touchX.current = null;
+              if (Math.abs(dx) >= SWIPE_MIN) {
+                // A swipe shows the next announcement (it comes in from the reading end) or the one before;
+                // it used to count as a tap and open the link under the finger.
+                const forward = isRTL ? dx > 0 : dx < 0;
+                setIndex((i) => (i + (forward ? 1 : SLIDES.length - 1)) % SLIDES.length);
+                return;
+              }
+              open?.();
+            }}
             accessibilityRole={open ? 'link' : undefined}
-            style={({ pressed }) => [styles.slide, { flexDirection: row }, pressed && { opacity: 0.85 }]}>
+            style={({ pressed }) => [styles.slide, { flexDirection: row }, pressed && open && { opacity: 0.85 }]}>
             <View style={[styles.icon, tablet && styles.iconTablet]}>
               <Icon name={slide.icon} size={tablet ? 26 : 22} color={DARK.title} />
             </View>
