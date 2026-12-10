@@ -229,7 +229,8 @@
         {
           "icon": "./assets/images/android-icon-monochrome.png",
           "color": "#0E7490",
-          "enableRemoteNotifications": false
+          "enableRemoteNotifications": true,
+          "mode": "production"
         }
       ],
       [

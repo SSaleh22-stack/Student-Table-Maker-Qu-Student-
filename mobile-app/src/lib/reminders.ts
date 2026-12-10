@@ -15,6 +15,7 @@ import { AppState, Linking, Platform } from 'react-native';
 import { tr } from '@/lib/i18n';
 import { buildingQuery, isLectureAlert, NAVIGATE_ACTION } from '@/lib/lectureAlerts';
 import { isLectureFollowUp, LECTURE_SLOTS } from '@/lib/lectureFollowUps';
+import { isSectionWatchData } from '@/lib/sectionAlerts';
 import {
   cleanCustomReminder,
   daysAheadWords,
@@ -399,6 +400,21 @@ export function setupReminders(handlers: {
         setTimeout(() => {
           try {
             router.push({ pathname: '/task', params: { course: data.courseCode } });
+          } catch {
+            // No navigator yet; the app simply opens where it was.
+          }
+        }, 0);
+      }
+      safely(() => Notifications.clearLastNotificationResponseAsync());
+      return;
+    }
+    // "فُتحت شعبة في …" (sectionAlerts.ts): a tap opens the timetable, or the import screen to sign in again.
+    if (isSectionWatchData(data)) {
+      if (actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+        setTimeout(() => {
+          try {
+            if (data.signIn) router.push('/import');
+            else router.navigate('/timetable');
           } catch {
             // No navigator yet; the app simply opens where it was.
           }

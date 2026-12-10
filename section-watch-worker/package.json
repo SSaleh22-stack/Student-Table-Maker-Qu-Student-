@@ -1,0 +1,16 @@
+{
+  "name": "qu-student-section-watch",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --experimental-strip-types --test"
+  },
+  "dependencies": {
+    "linkedom": "^0.18.15"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  }
+}

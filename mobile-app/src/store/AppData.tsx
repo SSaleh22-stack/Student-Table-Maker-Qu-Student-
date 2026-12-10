@@ -8,6 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { groupCourses, setTimetableCourses, type CourseGroup } from '@/lib/courses';
 import type { GPAScale, GradeLetter } from '@/lib/gpa';
 import { carryChoices, isManualCourse, MANUAL_PREFIX, mergeImport } from '@/lib/manualCourses';
+import { keepWatches, MAX_WATCHED, sameTarget, withStatuses, type Watch, type WatchEvent } from '@/lib/sectionWatch';
 import type { Course } from '@/lib/types';
 
 const STORAGE_KEY = 'qu-student:v1';
@@ -77,6 +78,11 @@ interface Persisted {
   gpa: GpaInputs;
   absence: AbsenceInputs;
   settings: AppSettings;
+  /**
+   * The bells: a course or one section, and what the student wants to hear about it (a section
+   * opened, closed, was added or removed, or changed). lib/sectionWatch.ts, components/SectionWatcher.tsx
+   */
+  watches: Watch[];
 }
 
 /** Keeps the chosen ids that still match a section, without duplicates. */
@@ -92,6 +98,7 @@ const initialState: Persisted = {
   gpa: { scale: 5, prevGpa: '', prevHours: '', grades: {}, manual: [] },
   absence: { studyWeeks: 15, maxPercent: 25, absent: {}, weeklyOverride: {}, manual: [] },
   settings: { showTodayCard: false, lectureFollowUp: false, lectureAlert: false },
+  watches: [],
 };
 
 interface AppDataValue extends Persisted {
@@ -126,6 +133,13 @@ interface AppDataValue extends Persisted {
   addManualAbsence: (course: { code: string; name: string; hoursPerWeek: number }) => string;
   removeManualAbsence: (id: string) => void;
   setSettings: (patch: Partial<AppSettings>) => void;
+  /**
+   * Starts, changes or (with no events) stops a watch on a course or one section (`section` = its
+   * watchKey). Returns false when a new watch would pass MAX_WATCHED.
+   */
+  setWatch: (target: { code: string; section?: string }, events: readonly WatchEvent[]) => boolean;
+  /** Saves the open / closed state the offered courses page shows now (the watcher's last read). */
+  applyStatuses: (now: Course[]) => void;
   clearAll: () => void;
 }
 
@@ -176,6 +190,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
               : [],
           },
           settings: { ...initialState.settings, ...saved.settings },
+          // Older saves kept `watched`: course codes, each meaning "tell me when a section opens".
+          watches: keepWatches(saved.watches ?? (saved as { watched?: unknown }).watched, courses),
         });
       })
       .catch(() => {
@@ -204,6 +220,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         ...prev,
         courses: all,
         chosenIds: carryChoices(prev.courses, prev.chosenIds, all).ids,
+        // A watched course the new import no longer offers stops being watched.
+        watches: keepWatches(prev.watches, all),
         importedAt: new Date().toISOString(),
       };
     });
@@ -342,6 +360,30 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
   }, []);
 
+  const setWatch = useCallback((target: { code: string; section?: string }, events: readonly WatchEvent[]) => {
+    const now = latest.current.watches;
+    const exists = now.some((w) => sameTarget(w, target));
+    if (events.length > 0 && !exists && now.length >= MAX_WATCHED) return false;
+    const watch: Watch = target.section
+      ? { code: target.code, section: target.section, events: [...events] }
+      : { code: target.code, events: [...events] };
+    setState((prev) => {
+      const at = prev.watches.findIndex((w) => sameTarget(w, target));
+      if (events.length === 0) return at < 0 ? prev : { ...prev, watches: prev.watches.filter((_, i) => i !== at) };
+      // An existing watch keeps its place; a new one goes last.
+      const watches = at < 0 ? [...prev.watches, watch] : prev.watches.map((w, i) => (i === at ? watch : w));
+      return { ...prev, watches: watches.slice(0, MAX_WATCHED) };
+    });
+    return true;
+  }, []);
+
+  const applyStatuses = useCallback((now: Course[]) => {
+    setState((prev) => {
+      const courses = withStatuses(prev.courses, now);
+      return courses === prev.courses ? prev : { ...prev, courses };
+    });
+  }, []);
+
   // Settings are preferences, not data: deleting the data keeps them.
   const clearAll = useCallback(() => setState((prev) => ({ ...initialState, settings: prev.settings })), []);
 
@@ -380,6 +422,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     addManualGpa,
     removeManualGpa,
     setSettings,
+    setWatch,
+    applyStatuses,
     clearAll,
   };
 
