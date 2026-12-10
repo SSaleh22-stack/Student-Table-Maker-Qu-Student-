@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["PortalSessionModule"]
+  },
+  "android": {
+    "modules": ["net.qustudent.portalsession.PortalSessionModule"]
+  }
+}

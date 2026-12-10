@@ -18,6 +18,7 @@ import { BlackboardSync } from '@/components/BlackboardSync';
 import { IntroAnimation } from '@/components/IntroAnimation';
 import { LectureAlerts } from '@/components/LectureAlerts';
 import { LectureFollowUps } from '@/components/LectureFollowUps';
+import { SectionWatcher } from '@/components/SectionWatcher';
 import { SharedImportWatcher } from '@/components/SharedImportWatcher';
 import { UpdateGate } from '@/components/UpdateGate';
 import { WidgetSync } from '@/components/WidgetSync';
@@ -109,6 +110,8 @@ export default function RootLayout() {
               <WidgetSync />
               <BlackboardSync />
               <SharedImportWatcher />
+              {/* Re-reads the offered courses while a course is watched (the bell on the course list). */}
+              <SectionWatcher />
               <StatusBar style="dark" />
               {/* Changing the language remounts every screen so text and layout direction update. */}
               <View key={lang} style={{ flex: 1 }}>

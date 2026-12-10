@@ -5,6 +5,7 @@ import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { LectureLink } from '@/components/LectureLink';
 import { Tag } from '@/components/ui';
+import { SectionBell, WatchBell } from '@/components/WatchBell';
 import { tr } from '@/lib/i18n';
 import {
   activityLabel,
@@ -249,6 +250,10 @@ export function CourseDock({
                 · {hint}
               </AppText>
             ) : null}
+            {/* Fixed height: the bell is no taller than the line. */}
+            <View style={pushToEnd}>
+              <WatchBell code={active.code} name={active.name} size={24} />
+            </View>
           </View>
           <ScrollView
             ref={cardsRef}
@@ -356,11 +361,10 @@ function SectionCard({
             minimumFontScale={0.8}>
             {tr('الشعبة', 'Sec.')} {section.section}
           </AppText>
-          {badge ? (
-            <View style={[pushToEnd, { flexShrink: 0 }]}>
-              <Tag label={badge.label} tone={badge.tone} />
-            </View>
-          ) : null}
+          <View style={[pushToEnd, styles.cardTopEnd, { flexDirection: row }]}>
+            <SectionBell section={section} size={20} />
+            {badge ? <Tag label={badge.label} tone={badge.tone} /> : null}
+          </View>
         </View>
         {/* Two things per line, so every detail fits the card: days + time, then type + instructor. */}
         {slots.length > 0 ? (
@@ -461,6 +465,7 @@ function MeetingLine({ days, start, end }: { days: string; start: string; end: s
 }
 
 const styles = StyleSheet.create({
+  cardTopEnd: { flexShrink: 0, alignItems: 'center', gap: 4 },
   dock: { gap: 6 },
   searchBtn: {
     width: 34,

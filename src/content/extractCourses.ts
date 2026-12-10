@@ -3,7 +3,7 @@
  * This file contains the DOM scraping logic with configurable selectors
  */
 
-import { Course, TimeSlot } from '../types';
+import type { Course, TimeSlot } from '../types';
 
 /**
  * Configuration for DOM selectors for QU student portal
