@@ -10,3 +10,6 @@ dist/
 *.zip
 *.aab
 private-samples/
+
+# QA reports with screenshots from testing: they stay on this computer (the repo is public)
+qa-report-*.html
