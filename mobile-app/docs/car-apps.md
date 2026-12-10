@@ -37,9 +37,9 @@ once CarPlay is on). Android may deliver it a few minutes late when the phone do
 
 ## Turning it on or off
 
-**Right now both are off** (held back from the release after 1.0.4): `app.json` has
-`["./plugins/withCarApps", { "androidAuto": false }]`. To release them, put back the settings below,
-and the CarPlay paragraph under "CarPlay" step 4 into the App Review notes in `store.config.json`.
+**Right now both are on** (since 10 December 2026, with the redesign), and the CarPlay paragraph is in
+the App Review notes in `store.config.json`. The first build with them is Android 1.0.5 (versionCode 28).
+To leave them out of a release, set `"androidAuto": false` and drop `carPlayEntitlement`.
 
 Turned on, `app.json` has:
 
@@ -89,8 +89,11 @@ apps), so test in a car through the Play internal testing track.
 - **Ship it as its own release.** Google reviews Android Auto by hand and holds *every* update of the
   app until that review passes. If it is turned down, set `androidAuto` (or just `carNotebooks`) to
   `false` and ship the update without it.
-- In Play Console, add **Android Auto** under *Advanced settings › Form factors* and accept the
-  Android Auto terms. Google's car review starts only after this.
+- In Play Console, check *Test and release › Advanced settings › Form factors*. Older guides say to add
+  **Android Auto** there; in December 2026 the list offered only Android TV, Wear OS, Android Automotive
+  OS and Play Games on PC (Automotive OS is a different platform: don't add it), and the car build went
+  for review without it, since an earlier build with the car service had already been through Google's
+  Android Auto check.
 - Upload the build to the **closed testing** track first. That gets the car review without touching
   production.
 - Review notes to paste:

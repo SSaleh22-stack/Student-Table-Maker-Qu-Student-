@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Plex; font-weight: 400; src: url("../../mobile-app/node_modules/@expo-google-fonts/ibm-plex-sans-arabic/400Regular/IBMPlexSansArabic_400Regular.ttf"); }
+@font-face { font-family: Plex; font-weight: 600; src: url("../../mobile-app/node_modules/@expo-google-fonts/ibm-plex-sans-arabic/600SemiBold/IBMPlexSansArabic_600SemiBold.ttf"); }
+@font-face { font-family: Plex; font-weight: 700; src: url("../../mobile-app/node_modules/@expo-google-fonts/ibm-plex-sans-arabic/700Bold/IBMPlexSansArabic_700Bold.ttf"); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 1350px; }
+body { font-family: Plex, sans-serif; background: linear-gradient(160deg, #134E63 0%, #0E6A80 45%, #0E7490 75%, #1490A8 100%); color: #fff; position: relative; overflow: hidden; }
+.top { height: 470px; background: transparent; padding: 72px 80px 0; color: #fff; position: relative; overflow: hidden; }
+.top::before { content: ""; position: absolute; width: 520px; height: 520px; border-radius: 50%; background: rgba(255,255,255,.07); left: -140px; top: -180px; }
+.top::after { content: ""; position: absolute; width: 300px; height: 300px; border-radius: 50%; background: rgba(255,255,255,.06); left: 200px; top: 150px; }
+.brand { display: flex; align-items: center; gap: 22px; position: relative; z-index: 1; }
+.brand img { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 10px 30px rgba(0,0,0,.22); }
+.brand .name { font-size: 40px; font-weight: 700; direction: ltr; }
+.pill { position: absolute; left: 80px; top: 92px; z-index: 1; background: rgba(255,255,255,.16); border: 1.5px solid rgba(255,255,255,.35); padding: 10px 26px; border-radius: 999px; font-size: 26px; font-weight: 600; }
+h1 { position: relative; z-index: 1; margin-top: 54px; font-size: 92px; font-weight: 700; line-height: 1.15; }
+h1 .v { direction: ltr; unicode-bidi: isolate; color: #7FD3E3; }
+.sub { position: relative; z-index: 1; margin-top: 10px; font-size: 32px; font-weight: 400; opacity: .9; }
+.list { position: absolute; top: 410px; left: 64px; right: 64px; display: grid; gap: 22px; }
+.item { background: rgba(255,255,255,.09); border: 1.5px solid rgba(255,255,255,.16); border-radius: 28px; padding: 30px 32px; display: flex; align-items: center; gap: 26px; }
+.ic { flex: 0 0 76px; height: 76px; border-radius: 22px; background: rgba(127,211,227,.18); display: flex; align-items: center; justify-content: center; }
+.ic svg { width: 40px; height: 40px; stroke: #9FE3F0; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.t { font-size: 33px; font-weight: 700; line-height: 1.3; }
+.d { font-size: 24px; color: rgba(255,255,255,.78); line-height: 1.45; margin-top: 2px; }
+.lat { direction: ltr; unicode-bidi: isolate; }
+.foot { position: absolute; bottom: 0; left: 0; right: 0; height: 118px; background: rgba(0,0,0,.18); display: flex; align-items: center; justify-content: space-between; padding: 0 70px; border-top: 1px solid rgba(255,255,255,.14); }
+.foot .a { font-size: 27px; font-weight: 700; color: #7FD3E3; }
+.foot .b { font-size: 27px; font-weight: 600; color: #fff; direction: ltr; display: flex; gap: 26px; align-items: center; }
+.foot .b span { color: rgba(255,255,255,.5); font-weight: 400; }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="brand"><img src="icon.png" alt=""><div class="name">QU Student</div></div>
+  <div class="pill">تحديث جديد</div>
+  <h1>الإصدار <span class="v">1.0.5</span></h1>
+  <div class="sub">جاهز لواجهة البوابة الجديدة، مع تحسينات كثيرة</div>
+</div>
+<div class="list">
+  <div class="item">
+    <div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></div>
+    <div><div class="t">الاستيراد يدعم البوابة الجديدة</div><div class="d">استورد مقرراتك المطروحة بضغطة، ويبقى جدولك كما هو.</div></div>
+  </div>
+  <div class="item">
+    <div class="ic"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8"/><path d="M8 12h2M14 12h2M8 16h2M14 16h2"/></svg></div>
+    <div><div class="t">أضف مقرراتك يدوياً في حاسبة المعدل</div><div class="d">احسب معدلك حتى للمقررات التي ليست في جدولك.</div></div>
+  </div>
+  <div class="item">
+    <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></div>
+    <div><div class="t">جديد: الاستيراد من إضافة <span class="lat">Safari</span></div><div class="d">افتح المقررات المطروحة في <span class="lat">Safari</span> وأرسلها للتطبيق بضغطة، على الآيفون والآيباد.</div></div>
+  </div>
+  <div class="item">
+    <div class="ic"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg></div>
+    <div><div class="t">تجربة أفضل على أندرويد</div><div class="d">لوحة المفاتيح لا تغطي الحقول، والنصوص تظهر كاملة، والحاسبة تتسع في الشاشة.</div></div>
+  </div>
+  <div class="item">
+    <div class="ic"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></div>
+    <div><div class="t">وإصلاحات كثيرة</div><div class="d">في الجدول والمهام والمذكرات واقتراح الجداول.</div></div>
+  </div>
+</div>
+<div class="foot">
+  <div class="a">حدّث التطبيق الآن</div>
+  <div class="b">App Store <span>·</span> Google Play <span>·</span> @QUStud</div>
+</div>
+</body>
+</html>

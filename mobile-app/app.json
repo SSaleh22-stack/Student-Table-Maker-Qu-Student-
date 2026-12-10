@@ -268,7 +268,9 @@
       [
         "./plugins/withCarApps",
         {
-          "androidAuto": false
+          "androidAuto": true,
+          "carNotebooks": true,
+          "carPlayEntitlement": "com.apple.developer.carplay-driving-task"
         }
       ],
       "expo-secure-store",
