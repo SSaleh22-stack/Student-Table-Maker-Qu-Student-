@@ -211,9 +211,13 @@ export default function RestoreScreen() {
       </View>
     );
   } else if (list.kind === 'error') {
-    const needsSignIn = (drive || backup.status.provider === 'onedrive') && (list.error === 'signed-out' || list.error === 'revoked');
+    const onedrive = backup.status.provider === 'onedrive';
+    const needsSignIn = (drive || onedrive) && (list.error === 'signed-out' || list.error === 'revoked');
+    // The chosen provider's account and cloud (iCloud never signs in here: it has its own help text).
+    const account = onedrive ? 'Microsoft' : 'Google';
+    const cloud = onedrive ? 'OneDrive' : 'Google Drive';
     const text = needsSignIn
-      ? tr('سجّل الدخول إلى Google لعرض نسخك الاحتياطية في Google Drive', 'Sign in to Google to see your backups in Google Drive')
+      ? tr(`سجّل الدخول إلى ${account} لعرض نسخك الاحتياطية في ${cloud}`, `Sign in to ${account} to see your backups in ${cloud}`)
       : list.error === 'icloud-off'
         ? icloudHelp()
         : backupErrorMessage(list.error, list.detail);

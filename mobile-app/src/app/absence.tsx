@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
+import { appAlert } from '@/components/AppAlert';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -39,6 +40,16 @@ const LEVEL = {
 const ORDER = { exceeded: 0, danger: 1, warning: 2, safe: 3 } as const;
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+/** «3 ساعات», «15 ساعة», «ساعتان»…; a fraction such as 3.8 keeps «ساعة». */
+const hoursAr = (n: number) => {
+  const shown = fmt(n);
+  if (shown.includes('.')) return `${shown} ساعة`;
+  const whole = Number(shown);
+  if (whole === 1) return 'ساعة واحدة';
+  if (whole === 2) return 'ساعتان';
+  if (whole >= 3 && whole <= 10) return `${whole} ساعات`;
+  return `${whole} ساعة`;
+};
 
 /** Most at risk first; courses without weekly hours last. */
 const byRisk = (a: { result: AbsenceResult | null }, b: { result: AbsenceResult | null }) => {
@@ -57,7 +68,7 @@ function confirmRemove(name: string, remove: () => void) {
     if (typeof window !== 'undefined' && window.confirm(`${title}\n${message}`)) remove();
     return;
   }
-  Alert.alert(title, message, [
+  appAlert(title, message, [
     { text: tr('إلغاء', 'Cancel'), style: 'cancel' },
     { text: tr('حذف', 'Delete'), style: 'destructive', onPress: remove },
   ]);
@@ -367,18 +378,21 @@ function CourseCard({
             <AppText size={12} weight="bold">
               {fmt(absent)}
             </AppText>{' '}
-            {tr(`من ${fmt(result.totalHours)} ساعة`, `of ${fmt(result.totalHours)} hours`)} · {ltr(`${fmt(result.absencePercent)}%`)}
+            {tr(`من ${hoursAr(result.totalHours)}`, `of ${fmt(result.totalHours)} hours`)} · {ltr(`${fmt(result.absencePercent)}%`)}
           </AppText>
           <AppText size={12} color={colors.muted}>
-            {result.canStillAttend ? (
+            {!result.canStillAttend ? (
+              tr('تجاوزت الحد المسموح', 'You passed the allowed limit')
+            ) : result.hoursRemaining < 0.05 ? (
+              // Exactly at the limit is still allowed (deprivation starts above it), but nothing is left.
+              tr('وصلت إلى الحد المسموح، وأي غياب آخر يتجاوزه', 'You reached the limit; any more absence passes it')
+            ) : (
               <>
                 {tr('متبقٍ لك', 'You have')}{' '}
                 <AppText size={12} weight="bold">
-                  {fmt(result.hoursRemaining)} {tr('ساعة', 'hours left')}
+                  {tr(hoursAr(result.hoursRemaining), `${fmt(result.hoursRemaining)} hours left`)}
                 </AppText>
               </>
-            ) : (
-              tr('تجاوزت الحد المسموح', 'You passed the allowed limit')
             )}
             {` · ${fmt(perWeek)} ${tr('س/أسبوع', 'h/week')} × ${studyWeeks}`}
           </AppText>

@@ -6,21 +6,9 @@
  */
 import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-  type ScrollViewInstance,
-  type StyleProp,
-  type TextInputInstance,
-  type ViewStyle,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance, type StyleProp, type TextInputInstance, type ViewStyle } from 'react-native';
 
+import { appAlert } from '@/components/AppAlert';
 import { AppText } from '@/components/AppText';
 import { ClassTimeSheet } from '@/components/ClassTimeSheet';
 import { Icon } from '@/components/Icon';
@@ -80,7 +68,7 @@ function confirmDelete(c: Course, run: () => void) {
     if (typeof window !== 'undefined' && window.confirm(`${title}\n${message}`)) run();
     return;
   }
-  Alert.alert(title, message, [
+  appAlert(title, message, [
     { text: tr('إلغاء', 'Cancel'), style: 'cancel' },
     { text: tr('حذف', 'Delete'), style: 'destructive', onPress: run },
   ]);

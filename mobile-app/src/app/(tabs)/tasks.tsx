@@ -1,8 +1,9 @@
 import * as Haptics from 'expo-haptics';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { appAlert } from '@/components/AppAlert';
 import { TasksTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
@@ -64,7 +65,7 @@ const sectionShowsDate = (section: TaskSection, task: Task, now: Date) =>
 
 const openTask = (id?: string) => (id ? router.push({ pathname: '/task', params: { id } }) : router.push('/task'));
 
-/** "حذف 3 من المهام؟" with Cancel / Delete (window.confirm on web, where Alert has no buttons). */
+/** "حذف 3 من المهام؟" with Cancel / Delete (window.confirm on web, where alerts have no buttons). */
 function confirmDeleteMany(count: number, run: () => void) {
   const title =
     count === 1 ? tr('حذف المهمة؟', 'Delete this task?') : tr(`حذف ${ltr(count)} من المهام؟`, `Delete ${count} tasks?`);
@@ -76,7 +77,7 @@ function confirmDeleteMany(count: number, run: () => void) {
     if (typeof window !== 'undefined' && window.confirm(`${title}\n${message}`)) run();
     return;
   }
-  Alert.alert(title, message, [
+  appAlert(title, message, [
     { text: tr('إلغاء', 'Cancel'), style: 'cancel' },
     { text: tr('حذف', 'Delete'), style: 'destructive', onPress: run },
   ]);

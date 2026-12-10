@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { appAlert } from '@/components/AppAlert';
 import { AppText } from '@/components/AppText';
 import { ClashNotes } from '@/components/ClashNotes';
 import { CourseDock } from '@/components/CourseDock';
@@ -50,6 +51,21 @@ const TOAST_MS = 5000;
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
+/** Whether the keyboard is up (on iOS from the moment it starts to rise, so the layout moves with it). */
+function useKeyboardShown() {
+  const [shown, setShown] = useState(() => Keyboard.isVisible());
+  useEffect(() => {
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () => setShown(true));
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setShown(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return shown;
+}
+
 /** "CS101 · الشعبة 51 (عملي)" */
 const sectionName = (s: Course) => {
   const a = activityLabel(s);
@@ -80,6 +96,7 @@ export default function TimetableScreen() {
   const [activeCode, setActiveCode] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [phoneGridH, setPhoneGridH] = useState(0);
+  const keyboardShown = useKeyboardShown();
 
   // Time clashes and exam-period clashes both count as a conflict (tile, chips, course list).
   const clashCodes = useMemo(() => conflictCodes(chosen), [chosen]);
@@ -183,6 +200,9 @@ export default function TimetableScreen() {
   };
 
   const openDetail = (section: Course) => {
+    // The course search keeps its focus when only its keyboard is closed (Back on Android); closing
+    // the sheet would then focus it again and bring the keyboard back up.
+    Keyboard.dismiss();
     setDetail(section);
     setDetailOpen(true);
   };
@@ -208,8 +228,12 @@ export default function TimetableScreen() {
     />
   );
 
+  // iPad: the course list on the start side (right in Arabic), the timetable fills the rest.
+  // A phone held sideways gets a narrower list, so the 5-day timetable keeps its room.
+  const panelW = Math.round(clamp(winW * (tablet ? 0.36 : 0.4), tablet ? 300 : 260, 400));
+
   if (!ready) return <View style={styles.screen} />;
-  if (groups.length === 0) return <EmptyTimetable />;
+  if (groups.length === 0) return <EmptyTimetable wide={wide} tablet={tablet} panelW={panelW} />;
 
   const totals = {
     courses: chosenCourses.length,
@@ -231,9 +255,6 @@ export default function TimetableScreen() {
 
   // Both layouts share one outer tree (the body, then the toast and the details card), so folding,
   // unfolding or resizing a split only swaps the body: an open details card stays open.
-  // iPad: the course list on the start side (right in Arabic), the timetable fills the rest.
-  // A phone held sideways gets a narrower list, so the 5-day timetable keeps its room.
-  const panelW = Math.round(clamp(winW * (tablet ? 0.36 : 0.4), tablet ? 300 : 260, 400));
   // Where the toast may start on a wide screen: past the panel and the timetable's title.
   const wideToastStart = panelW + WIDE_TITLE_ROOM;
   let body: ReactNode;
@@ -286,25 +307,35 @@ export default function TimetableScreen() {
             <StatTiles {...totals} />
           </View>
 
-          <Card style={styles.phoneCard}>
-            <View style={{ flex: 1 }} onLayout={(e) => setPhoneGridH(Math.round(e.nativeEvent.layout.height))}>
-              <WeekGrid
-                chosen={chosen}
-                lastAddedId={lastAdded}
-                flash={flash}
-                onPressBlock={openDetail}
-                hourHeight={phoneHour}
-                compact
-                preview={preview}
-                onPressPreview={(section) => {
-                  setActiveCode(section.code);
-                  choose(section);
-                }}
-              />
-            </View>
-            <ClashNotes pairs={pairs} exams={exams} />
-            {noTimeNote}
-          </Card>
+          {keyboardShown ? (
+            // The search's keyboard leaves no room for the timetable: squeezed into a strip, it was
+            // drawn on behind the search box and the course cards. It comes back when the keyboard
+            // closes; meanwhile the empty space keeps the course cards just above the keyboard.
+            <View style={{ flex: 1 }} />
+          ) : (
+            <Card style={styles.phoneCard}>
+              {/* Clipped, so a short space (a split screen) never lets the hours spill over the cards. */}
+              <View
+                style={{ flex: 1, overflow: 'hidden' }}
+                onLayout={(e) => setPhoneGridH(Math.round(e.nativeEvent.layout.height))}>
+                <WeekGrid
+                  chosen={chosen}
+                  lastAddedId={lastAdded}
+                  flash={flash}
+                  onPressBlock={openDetail}
+                  hourHeight={phoneHour}
+                  compact
+                  preview={preview}
+                  onPressPreview={(section) => {
+                    setActiveCode(section.code);
+                    choose(section);
+                  }}
+                />
+              </View>
+              <ClashNotes pairs={pairs} exams={exams} />
+              {noTimeNote}
+            </Card>
+          )}
 
           <View style={styles.dock}>
             <CourseDock
@@ -509,7 +540,11 @@ function TimetableHeader({
       ) : (
         // Phone: one "options" button that opens a sheet listing the actions with a description.
         <Pressable
-          onPress={() => setMenuOpen(true)}
+          onPress={() => {
+            // As with the details sheet: closing the sheet must not focus the course search again.
+            Keyboard.dismiss();
+            setMenuOpen(true);
+          }}
           accessibilityRole="button"
           accessibilityLabel={tr('خيارات الجدول', 'Timetable options')}
           hitSlop={4}
@@ -556,7 +591,7 @@ function confirmClearTimetable(clear: () => void) {
     if (typeof window !== 'undefined' && window.confirm(`${title}\n${message}`)) clear();
     return;
   }
-  Alert.alert(title, message, [
+  appAlert(title, message, [
     { text: tr('إلغاء', 'Cancel'), style: 'cancel' },
     { text: tr('حذف', 'Delete'), style: 'destructive', onPress: clear },
   ]);
@@ -752,7 +787,89 @@ function Total({ value, unit, a11y, large }: { value: number; unit: string; a11y
   );
 }
 
-function EmptyTimetable() {
+/** No courses yet: an empty timetable with the ways to add courses. */
+function EmptyTimetable({ wide, tablet, panelW }: { wide: boolean; tablet: boolean; panelW: number }) {
+  const [grid, setGrid] = useState({ w: 0, h: 0 });
+
+  const importButton = (
+    <Button label={tr('استيراد من البوابة', 'Import from the portal')} icon="download" onPress={() => router.push('/import')} />
+  );
+  const addButton = (
+    <Button
+      label={tr('إضافة مقرر يدوياً', 'Add a course by hand')}
+      icon="plus"
+      variant="outline"
+      onPress={() => router.push('/add-course')}
+    />
+  );
+  const message = (
+    <>
+      <View style={styles.emptyIcon}>
+        <Icon name="calendarPlus" size={28} color={colors.accent} />
+      </View>
+      <AppText weight="bold" size={17} align="center" style={{ marginTop: 8 }}>
+        {tr('جدولك فارغ', 'Your timetable is empty')}
+      </AppText>
+      <AppText size={13} color={colors.muted} align="center">
+        {tr('استورد المقررات من البوابة أو أضفها يدوياً لتبدأ', 'Import your courses from the portal, or add them by hand, to start')}
+      </AppText>
+    </>
+  );
+
+  if (wide) {
+    // iPad (and a phone held sideways): the split of a filled timetable. The ways to add courses sit
+    // where the course list will be, and the timetable gets the rest of the screen at full height,
+    // instead of the phone's column stretched across the iPad (the grid was a thin strip).
+    const { from, to } = gridHours([]);
+    const hour = grid.h ? clamp(Math.floor((grid.h - WIDE_GRID_HEAD) / Math.max(1, to - from)), MIN_HOUR, WIDE_MAX_HOUR) : 40;
+    return (
+      <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+        <View style={[styles.wide, { flexDirection: row }, !tablet && styles.wideShort]}>
+          <View
+            style={[styles.widePanel, shadow, { width: panelW }, !tablet && { paddingTop: 10, paddingHorizontal: 12 }]}>
+            <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
+              <View>
+                <AppText weight="bold" size={16}>
+                  {tr('المقررات المطروحة', 'Offered courses')}
+                </AppText>
+                <AppText size={12} color={colors.muted}>
+                  {tr('لا توجد مقررات بعد', 'No courses yet')}
+                </AppText>
+              </View>
+              {importButton}
+              {addButton}
+              <View style={styles.stepsBox}>
+                <ImportSteps />
+              </View>
+            </ScrollView>
+          </View>
+          <View style={[styles.wideMain, !tablet && { gap: 8 }]}>
+            <View style={[styles.header, { flexDirection: row }]}>
+              <Logo size={tablet ? 46 : 30} />
+              {/* A little side room: a tighter box cuts off the dots under the final ي on Android. */}
+              <AppText weight="bold" size={tablet ? 24 : 18} style={{ paddingHorizontal: 2 }}>
+                {tr('جدولي', 'My timetable')}
+              </AppText>
+            </View>
+            <Card style={[styles.wideCard, !tablet && { padding: 10 }]}>
+              <View
+                style={{ flex: 1, overflow: 'hidden' }}
+                onLayout={(e) => {
+                  const { width, height } = e.nativeEvent.layout;
+                  setGrid({ w: Math.round(width), h: Math.round(height) });
+                }}>
+                <WeekGrid chosen={[]} hourHeight={hour} compact={hour < 34} large={grid.w >= LARGE_GRID_W} />
+                <View style={[styles.emptyCenter, { top: WIDE_GRID_HEAD }]} pointerEvents="none">
+                  <View style={styles.emptyBubble}>{message}</View>
+                </View>
+              </View>
+            </Card>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <View style={[styles.top, { gap: 12 }]}>
@@ -770,47 +887,43 @@ function EmptyTimetable() {
         <Card style={styles.gridCard}>
           <WeekGrid chosen={[]} hourHeight={24} />
           <View style={styles.emptyOverlay} pointerEvents="none">
-            <View style={styles.emptyIcon}>
-              <Icon name="calendarPlus" size={28} color={colors.accent} />
-            </View>
-            <AppText weight="bold" size={17} align="center" style={{ marginTop: 8 }}>
-              {tr('جدولك فارغ', 'Your timetable is empty')}
-            </AppText>
-            <AppText size={13} color={colors.muted} align="center">
-              {tr('استورد المقررات من البوابة أو أضفها يدوياً لتبدأ', 'Import your courses from the portal, or add them by hand, to start')}
-            </AppText>
+            {message}
           </View>
         </Card>
-        <Button label={tr('استيراد من البوابة', 'Import from the portal')} icon="download" onPress={() => router.push('/import')} />
-        <Button
-          label={tr('إضافة مقرر يدوياً', 'Add a course by hand')}
-          icon="plus"
-          variant="outline"
-          onPress={() => router.push('/add-course')}
-        />
+        {importButton}
+        {addButton}
         <Card>
-          <AppText weight="bold" size={15} style={{ marginBottom: 8 }}>
-            {tr('كيف يعمل الاستيراد؟', 'How does importing work?')}
-          </AppText>
-          {[
-            tr('سجّل دخولك في MyQU من داخل التطبيق.', 'Sign in to MyQU inside the app.'),
-            tr('افتح صفحة «المقررات المطروحة وفق الخطة».', 'Open the “Offered courses by plan” page.'),
-            tr('اضغط «استخراج المقررات» ثم اختر شعبك.', 'Tap “Extract courses”, then pick your sections.'),
-          ].map((text, i) => (
-            <View key={i} style={{ flexDirection: row, gap: 10, alignItems: 'flex-start', marginTop: i ? 8 : 0 }}>
-              <View style={styles.stepNum}>
-                <AppText size={12} weight="bold" color="#FFFFFF" align="center">
-                  {i + 1}
-                </AppText>
-              </View>
-              <AppText size={13} color="#3D4A5C" style={{ flex: 1 }}>
-                {text}
-              </AppText>
-            </View>
-          ))}
+          <ImportSteps />
         </Card>
       </View>
     </SafeAreaView>
+  );
+}
+
+/** "How does importing work?" and its three numbered steps. */
+function ImportSteps() {
+  return (
+    <>
+      <AppText weight="bold" size={15} style={{ marginBottom: 8 }}>
+        {tr('كيف يعمل الاستيراد؟', 'How does importing work?')}
+      </AppText>
+      {[
+        tr('سجّل دخولك في MyQU من داخل التطبيق.', 'Sign in to MyQU inside the app.'),
+        tr('افتح صفحة «المقررات المطروحة وفق الخطة».', 'Open the “Offered courses by plan” page.'),
+        tr('اضغط «استخراج المقررات» ثم اختر شعبك.', 'Tap “Extract courses”, then pick your sections.'),
+      ].map((text, i) => (
+        <View key={i} style={{ flexDirection: row, gap: 10, alignItems: 'flex-start', marginTop: i ? 8 : 0 }}>
+          <View style={styles.stepNum}>
+            <AppText size={12} weight="bold" color="#FFFFFF" align="center">
+              {i + 1}
+            </AppText>
+          </View>
+          <AppText size={13} color="#3D4A5C" style={{ flex: 1 }}>
+            {text}
+          </AppText>
+        </View>
+      ))}
+    </>
   );
 }
 
@@ -919,6 +1032,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  /** iPad: the empty message centred over the timetable's hours. */
+  emptyCenter: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', padding: 16 },
+  emptyBubble: {
+    alignItems: 'center',
+    maxWidth: 380,
+    paddingHorizontal: 24,
+    paddingVertical: 18,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  /** The import steps inside the white iPad panel, set apart from it. */
+  stepsBox: { padding: 14, borderRadius: 16, backgroundColor: colors.bg },
   emptyIcon: {
     width: 56,
     height: 56,

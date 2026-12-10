@@ -1,6 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
+import { sectionsLabel } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
 import { goBack } from '@/lib/nav';
 import { useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
@@ -552,7 +553,7 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
               </View>
               <View style={{ flex: 1 }}>
                 <AppText weight="bold" size={16}>
-                  {tr(`وجدنا ${found} شعبة في هذه الصفحة`, `Found ${found} sections on this page`)}
+                  {tr(`وجدنا ${sectionsLabel(found)} في هذه الصفحة`, `Found ${found} sections on this page`)}
                 </AppText>
                 <AppText size={12} color={colors.muted}>
                   {tr('الرمز والاسم والشعبة والأوقات والمدرّس وفترة الاختبار', 'Code, name, section, times, instructor and exam period')}

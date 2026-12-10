@@ -104,6 +104,11 @@ export interface BarLengthOptions {
   button?: number;
   /** Length of the record slot along the bar (default 44; a running recording is wider). */
   recordSlot?: number;
+  /**
+   * Undo and redo are on the bar (default true). A phone bar drops them while a recording's pill makes
+   * it too long (MovableToolbar dropUndoToFit); the two- and three-finger taps still undo and redo.
+   */
+  undo?: boolean;
 }
 
 export interface FrameOptions {
@@ -151,13 +156,15 @@ export function barThickness(button: number = BAR.button): number {
  * - full: grip, 9 tools (pen … calculator), separator, 5 colors, separator, undo, redo, separator, record
  * - medium: grip, 9 tools, separator, undo, redo, separator, record
  * - compact: grip, pen, highlighter, eraser, lasso, more, separator, undo, redo, separator, record
+ * Without undo (o.undo false), undo, redo and one separator are left out.
  */
 export function barLength(layout: BarLayout, o: BarLengthOptions = {}): number {
   const button = o.button ?? (layout === 'compact' ? BAR.compactButton : BAR.button);
   const record = o.recordSlot ?? BAR.record;
-  const buttons = layout === 'compact' ? 7 : 11;
+  const undo = o.undo !== false;
+  const buttons = (layout === 'compact' ? 7 : 11) - (undo ? 0 : 2);
   const swatches = layout === 'full' ? 5 : 0;
-  const separators = layout === 'full' ? 3 : 2;
+  const separators = (layout === 'full' ? 3 : 2) - (undo ? 0 : 1);
   const items = 1 + buttons + swatches + separators + 1;
   return (
     2 * BAR.padMain + BAR.grip + buttons * button + swatches * BAR.swatch + separators * BAR.separator + record + (items - 1) * BAR.gap
@@ -181,10 +188,10 @@ export function chooseBarLayout(available: number, phone: boolean, o: { recordSl
 }
 
 /** The largest whole button size (BAR.minButton … the layout's default) whose bar fits; minButton if none does. */
-export function fitButtonSize(available: number, layout: BarLayout, o: { recordSlot?: number } = {}): number {
+export function fitButtonSize(available: number, layout: BarLayout, o: { recordSlot?: number; undo?: boolean } = {}): number {
   const top = layout === 'compact' ? BAR.compactButton : BAR.button;
   for (let b = top; b > BAR.minButton; b--) {
-    if (barLength(layout, { button: b, recordSlot: o.recordSlot }) <= available) return b;
+    if (barLength(layout, { button: b, recordSlot: o.recordSlot, undo: o.undo }) <= available) return b;
   }
   return BAR.minButton;
 }

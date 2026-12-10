@@ -11,11 +11,15 @@
  *   unmount or when id changes (the registry keeps it 5 s, so a remount gets the same object).
  * - useSessionSnapshot(s | null), usePage(s | null, pageId | null): the session's cached snapshot
  *   and one page (usePage loads the page when it is not in memory).
+ * - usePageIsBlank(s | null, pageId | null): whether that page is an empty paper page (the uncounted
+ *   page at the end, core/pages/autoPage.ts); re-renders only when that answer changes, not on every
+ *   stroke on the page.
  * - useNotebookClipboard(): the current ClipboardData or null.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import type { Id, NotebookSettings, Page } from '@/notebook/core/model';
+import { isBlankPaperPage } from '@/notebook/core/pages/autoPage';
 import type { ClipboardData, NotebookSession, SessionSnapshot } from '@/notebook/core/session/types';
 import { notebookSupported } from '@/notebook/flags';
 
@@ -115,6 +119,20 @@ export function usePage(s: NotebookSession | null, pageId: Id | null): Page | un
     if (s && pageId && !s.getPage(pageId)) s.loadPage(pageId).catch(() => {});
   }, [s, pageId, page]);
   return page;
+}
+
+export function usePageIsBlank(s: NotebookSession | null, pageId: Id | null): boolean {
+  const subscribe = useCallback((cb: () => void) => (s && pageId ? s.subscribePage(pageId, cb) : noopUnsubscribe), [s, pageId]);
+  const get = useCallback(() => {
+    const p = s && pageId ? s.getPage(pageId) : undefined;
+    return !!p && isBlankPaperPage(p);
+  }, [s, pageId]);
+  const blank = useSyncExternalStore(subscribe, get, get);
+  useEffect(() => {
+    // loadPage notifies the page's listeners when it lands (until then the page counts as not blank).
+    if (s && pageId && !s.getPage(pageId)) s.loadPage(pageId).catch(() => {});
+  }, [s, pageId]);
+  return blank;
 }
 
 export function useNotebookClipboard(): ClipboardData | null {

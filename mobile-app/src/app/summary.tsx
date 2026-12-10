@@ -7,7 +7,17 @@ import { SectionClashNotes } from '@/components/ClashNotes';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { Button, Card, IconButton, ScreenHeader } from '@/components/ui';
 import { tr } from '@/lib/i18n';
-import { activityLabel, courseHours, creditHours, formatExam, formatSchedule, getCourseTheme, groupCourses, hoursLabel } from '@/lib/courses';
+import {
+  activityLabel,
+  courseHours,
+  creditHours,
+  formatExam,
+  formatMeetingLines,
+  getCourseTheme,
+  groupCourses,
+  hoursLabel,
+  sectionRooms,
+} from '@/lib/courses';
 import { row } from '@/lib/rtl';
 import { clashPairs, conflictCodes, examClashes } from '@/lib/schedule';
 import { goBack } from '@/lib/nav';
@@ -44,6 +54,11 @@ export default function SummaryScreen() {
             chosen.map((c, i) => {
               const theme = getCourseTheme(c.code);
               const exam = formatExam(c.finalExam);
+              // A section that meets in more than one room (a lecture in 201 ب, its other meeting in
+              // 204 أ) shows each meeting with its room; a single room goes beside the instructor.
+              const rooms = sectionRooms(c);
+              const roomPerMeeting = rooms.length > 1;
+              const footer = [roomPerMeeting ? null : rooms[0], c.instructor].filter(Boolean).join(' · ');
               return (
                 <View key={c.id} style={[styles.row, { flexDirection: row }, i > 0 && styles.divider]}>
                   <View style={[styles.bar, { backgroundColor: theme.bar }]} />
@@ -54,11 +69,17 @@ export default function SummaryScreen() {
                     <AppText size={11.5} color={colors.muted}>
                       {tr('الشعبة', 'Section')} {c.section}
                       {activityLabel(c) ? ` (${activityLabel(c)})` : ''}
-                      {creditHours(c) ? ` · ${hoursLabel(creditHours(c))}` : ''} · {formatSchedule(c)}
+                      {creditHours(c) ? ` · ${hoursLabel(creditHours(c))}` : ''}
                     </AppText>
-                    {c.location || c.instructor ? (
+                    {/* One line per meeting, with ص/م: a 7:00 class can be in the morning or the evening. */}
+                    {formatMeetingLines(c, roomPerMeeting).map((line, j) => (
+                      <AppText key={j} size={11.5} color={colors.muted}>
+                        {line}
+                      </AppText>
+                    ))}
+                    {footer ? (
                       <AppText size={11.5} color={colors.muted} numberOfLines={1}>
-                        {[c.location, c.instructor].filter(Boolean).join(' · ')}
+                        {footer}
                       </AppText>
                     ) : null}
                     <SectionClashNotes section={c} pairs={pairs} exams={exams} />

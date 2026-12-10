@@ -23,7 +23,7 @@ import { AppText } from '@/components/AppText';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { tr, useLang } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
-import { folderInfos } from '@/notebook/core/library/derive';
+import { folderInfos, orderCourseFolders } from '@/notebook/core/library/derive';
 import { decodeLoc, encodeLoc, type CourseFolder, type IndexEntry, type IndexFile, type LocationKey } from '@/notebook/core/model';
 import { isolate } from '@/notebook/core/text/bidi';
 import { countLabel } from '@/notebook/core/text/labels';
@@ -80,11 +80,12 @@ export default function SectionScreen() {
   const entries: IndexEntry[] = place ? store.list(place, sort) : [];
   const sel = useNotebookSelection(entries.map((e) => e.id));
 
+  // The same order as the library's 'موادي' row (folders with notebooks first), so its first cards
+  // are this list's first cards.
   const courses = useMemo<CourseFolder[]>(() => {
-    const list = store.courseFolders.slice();
-    if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'ar', { sensitivity: 'base', numeric: true }));
-    return list;
-  }, [store.courseFolders, sort]);
+    const f: IndexFile = { version: 1, entries: store.entries, folders: store.folders, courseNames: {}, purged: [] };
+    return orderCourseFolders(store.courseFolders, f, sort);
+  }, [store.courseFolders, store.entries, store.folders, sort]);
 
   const folders = useMemo(() => {
     const f: IndexFile = { version: 1, entries: store.entries, folders: store.folders, courseNames: {}, purged: [] };

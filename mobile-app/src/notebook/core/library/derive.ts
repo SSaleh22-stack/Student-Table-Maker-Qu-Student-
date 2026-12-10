@@ -6,7 +6,9 @@
  *   ORPHANS (inTimetable false), named from courseNames (else the code). Nothing moves on its own.
  * - Where a notebook lives: a user folder wins over a course code (locationOf). A folderId whose
  *   folder no longer exists counts as unfiled.
- * - sections(): courses, then my folders, then unfiled notebooks, each cut to 4 with a total.
+ * - sections(): courses, then my folders, then unfiled notebooks, each cut to 4 with a total. Course
+ *   folders with notebooks come first (orderCourseFolders), so the 4 on the library's main screen are
+ *   the ones with notes, not empty timetable courses.
  * - Trash: deleted notebooks stay 30 days (trashExpired / trashDaysLeft).
  */
 import { deepEqual } from '../model/index.ts';
@@ -153,6 +155,34 @@ export function courseFolders(chosen: readonly { code: string; name: string }[],
   return [...out, ...orphans];
 }
 
+/**
+ * Course folders in the order the library shows them (its 'موادي' row and the full list): folders with
+ * notebooks first, then the empty ones. With notebooks: newest edit first ('name' sort: by name);
+ * empty: as courseFolders gave them, the timetable order ('name' sort: by name). Without this, a
+ * timetable of empty courses filled the 4 cards on the main screen and hid the folder that held the
+ * notes (an orphan 'لم تعد في جدولك' folder comes last in courseFolders). Ties keep the given order.
+ */
+export function orderCourseFolders<T extends Pick<CourseFolder, 'code' | 'name' | 'count'>>(courses: readonly T[], f: IndexFile, sort: SortKey): T[] {
+  const last = new Map<string, number>();
+  for (const e of live(f)) {
+    const loc = entryLocation(e, f.folders);
+    if (loc.kind !== 'course') continue;
+    const t = time(e.updatedAt);
+    if (t > (last.get(loc.code) ?? -1)) last.set(loc.code, t);
+  }
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name, 'ar', { sensitivity: 'base', numeric: true });
+  const at = new Map(courses.map((c, i) => [c, i]));
+  const given = (a: T, b: T) => (at.get(a) ?? 0) - (at.get(b) ?? 0);
+  return courses.slice().sort((a, b) => {
+    const fa = a.count > 0 ? 0 : 1;
+    const fb = b.count > 0 ? 0 : 1;
+    if (fa !== fb) return fa - fb;
+    if (sort === 'name') return byName(a, b) || given(a, b);
+    if (fa === 0) return (last.get(b.code) ?? 0) - (last.get(a.code) ?? 0) || given(a, b);
+    return given(a, b);
+  });
+}
+
 /** Records the names of the chosen courses in courseNames. Returns f itself when nothing changed. */
 export function updateCourseNames(f: IndexFile, chosen: readonly { code: string; name: string }[]): IndexFile {
   let names: Record<string, string> | null = null;
@@ -264,8 +294,7 @@ export function sections(
     if (loc.kind === 'course') hitCourses.add(loc.code);
     if (loc.kind === 'folder') hitFolders.add(loc.id);
   }
-  let courseList = courses.slice();
-  if (sort === 'name') courseList.sort((a, b) => a.name.localeCompare(b.name, 'ar', { sensitivity: 'base', numeric: true }));
+  let courseList = orderCourseFolders(courses, f, sort);
   let folderList = folderInfos(f, sort);
   if (tokens.length) {
     courseList = courseList.filter((c) => hitCourses.has(c.code) || matchesTokens(tokens, [c.name, c.code]));

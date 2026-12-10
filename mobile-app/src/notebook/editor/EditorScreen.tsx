@@ -52,6 +52,7 @@ import { ContinueRecordingBanner } from '@/notebook/audio/ContinueRecordingBanne
 import { PlayerBar } from '@/notebook/audio/PlayerBar';
 import { recorder } from '@/notebook/audio/recorder';
 import { RecordButton } from '@/notebook/audio/RecordButton';
+import { useRecordingLive } from '@/notebook/audio/useRecording';
 import { RECORDINGS_BUTTON_ROOM, RECORDINGS_GAP, RecordingsButton } from '@/notebook/audio/RecordingsButton';
 import { RecordingsPanel } from '@/notebook/audio/RecordingsPanel';
 import { useEnableBackupFlow } from '@/notebook/backup/useEnableBackupFlow';
@@ -59,7 +60,7 @@ import { CALC_DOCK_WIDTH, CALC_PHONE_DOCK_FRACTION } from '@/notebook/calc/Calcu
 import { PageCanvas } from '@/notebook/canvas/PageCanvas';
 import type { CanvasInput, PageCanvasHandle } from '@/notebook/contracts/canvas';
 import { newId, type Id } from '@/notebook/core/model';
-import { autoPageAfter, needsAutoPage } from '@/notebook/core/pages/autoPage';
+import { autoPageAfter, isBlankPaperPage, needsAutoPage } from '@/notebook/core/pages/autoPage';
 import type { NotebookSession } from '@/notebook/core/session/types';
 import { BAR, FRAME, barThickness, editorFrames, type DockSpec, type Insets, type Rect } from '@/notebook/core/toolbar/dock';
 import { ExportSheet } from '@/notebook/export/ExportSheet';
@@ -281,12 +282,19 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
     [notePage],
   );
   const onZoomChange = useCallback((s: number) => setScale(s), []);
+  // The page on screen is followed by its id: a page added, duplicated or deleted before it moves it to
+  // another index without the canvas always reporting a new one (the counter said '2 / 4' while the
+  // pages panel marked page 3). The reported index is only the fallback for a page that is gone.
+  const liveIndex = page.id ? notebook.pageIds.indexOf(page.id) : -1;
+  const pageIndex = liveIndex >= 0 ? liveIndex : Math.min(page.index, Math.max(0, notebook.pageIds.length - 1));
   const currentPage = usePage(session, page.id);
   const paperColor = paperColorOf(currentPage);
 
   // ----- auto page: writing on the last paper page adds the next page
   const lastId = notebook.pageIds[notebook.pageIds.length - 1] ?? null;
   const lastPage = usePage(session, lastId);
+  /** The last page is the empty next page, which no count includes (core/pages/autoPage.ts). */
+  const lastBlank = !!lastPage && lastPage.id === lastId && isBlankPaperPage(lastPage);
   useEffect(() => {
     if (readOnly || !lastPage || lastPage.id !== lastId || !needsAutoPage(lastPage)) return;
     const ids = session.notebook.pageIds;
@@ -321,19 +329,36 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
   const barVertical = frames.pos === 'left' || frames.pos === 'right';
   const { panelOpen, openPanel, closePanel } = playback;
   const toggleRecordings = useCallback(() => (panelOpen ? closePanel() : openPanel()), [panelOpen, openPanel, closePanel]);
+  // The slot's real length along the bar: the recording pill (timer, pause, stop) is far longer than
+  // the mic the toolbar's layout assumes.
+  const [measuredSlot, setMeasuredSlot] = useState(0);
+  const onRecordSlotLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const { width, height } = e.nativeEvent.layout;
+      setMeasuredSlot(Math.ceil(barVertical ? height : width));
+    },
+    [barVertical],
+  );
   const recordSlot = useMemo(
     () => (
-      <View style={[styles.recordSlot, { flexDirection: barVertical ? 'column' : row }]}>
+      <View style={[styles.recordSlot, { flexDirection: barVertical ? 'column' : row }]} onLayout={onRecordSlotLayout}>
         <View ref={recordTarget} collapsable={false}>
           <RecordButton session={session} />
         </View>
         {recCount > 0 && !readOnly ? <RecordingsButton count={recCount} open={panelOpen} onPress={toggleRecordings} /> : null}
       </View>
     ),
-    [recordTarget, session, barVertical, recCount, readOnly, panelOpen, toggleRecordings],
+    [recordTarget, session, barVertical, recCount, readOnly, panelOpen, toggleRecordings, onRecordSlotLayout],
   );
-  /** Length of the record slot along the bar, for the toolbar's layout. */
-  const recordSlotLength = BAR.record + (recCount > 0 && !readOnly ? RECORDINGS_BUTTON_ROOM : 0);
+  /**
+   * Length of the record slot along the bar, for the toolbar's layout. On phones, while this notebook
+   * records, the measured pill: the bar then shrinks its buttons, or leaves out undo and redo, to stay
+   * on screen (it used to run past both edges of a 411 pt phone). Tablets keep the fixed length.
+   */
+  const recLive = useRecordingLive(session.id);
+  const idleSlotLength = BAR.record + (recCount > 0 && !readOnly ? RECORDINGS_BUTTON_ROOM : 0);
+  const phoneRecording = compact && recLive && !readOnly;
+  const recordSlotLength = phoneRecording ? Math.max(idleSlotLength, measuredSlot) : idleSlotLength;
 
   // ----- header actions
   const [exportOpen, setExportOpen] = useState(false);
@@ -432,7 +457,13 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
         </View>
       ) : null}
 
-      <PageCounter index={page.index} count={notebook.pageIds.length} onPress={onPages} style={[styles.abs, { bottom: footerBottom }, counterPlace]} />
+      <PageCounter
+        index={pageIndex}
+        count={notebook.pageIds.length}
+        lastBlank={lastBlank}
+        onPress={onPages}
+        style={[styles.abs, { bottom: footerBottom }, counterPlace]}
+      />
       <ZoomPill scale={scale} onReset={() => canvasRef.current?.zoomTo(1)} style={[styles.abs, { bottom: footerBottom }, zoomPlace]} />
 
       {panelsReady ? (
@@ -487,6 +518,7 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
             onToggleCalc={onToggleCalc}
             recordSlot={recordSlot}
             recordSlotLength={recordSlotLength}
+            dropUndoToFit={phoneRecording}
             onImage={editorTools.openImage}
             paperColor={paperColor}
             compact={compact}
@@ -516,7 +548,7 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
         readOnly={readOnly}
       />
       {panelsReady ? (
-        <ExportSheet visible={exportOpen} session={session} currentIndex={page.index} onClose={() => setExportOpen(false)} />
+        <ExportSheet visible={exportOpen} session={session} currentIndex={pageIndex} onClose={() => setExportOpen(false)} />
       ) : null}
       {panelsReady ? <SetupModal onDone={onSetupDone} enableBackup={backupFlow.start} backupUi={backupFlow.ui} isTablet={!compact} /> : null}
       {panelsReady && !readOnly ? (

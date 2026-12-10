@@ -16,7 +16,7 @@ import {
   courseHours,
   coursesLabel,
   dayName,
-  formatTimeRange,
+  formatTimeRangeWithPeriod,
   getCourseTheme,
   groupCourses,
   hoursLabel,
@@ -362,7 +362,7 @@ export default function HomeScreen() {
                         {next.meeting.course.name}
                       </AppText>
                       <AppText size={t(13, 16)} color={ON_TEAL.soft}>
-                        {formatTimeRange(next.meeting.startTime, next.meeting.endTime)}
+                        {formatTimeRangeWithPeriod(next.meeting.startTime, next.meeting.endTime)}
                         {next.meeting.location ? ` · ${next.meeting.location}` : ''}
                       </AppText>
                     </View>

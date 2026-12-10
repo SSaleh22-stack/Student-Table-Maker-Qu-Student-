@@ -10,8 +10,9 @@ import * as Clipboard from 'expo-clipboard';
 import { Redirect } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
+import { appAlert } from '@/components/AppAlert';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -71,7 +72,7 @@ const errorText = (e: SyncError | 'host' | 'invalid'): string => {
  */
 const askAiConsent = (): Promise<boolean> =>
   new Promise((resolve) => {
-    Alert.alert(
+    appAlert(
       tr('السماح بفحص الرسائل غير الواضحة بالذكاء الاصطناعي؟', 'Let AI check unclear emails?'),
       tr(
         'عندما لا يعرف التطبيق وحده هل في رسالة من Blackboard أو من منسوبي الجامعة واجب أو اختبار، يرسل عنوانها ونصها إلى Claude، وهو ذكاء اصطناعي من شركة Anthropic، ليجد المهمة وموعدها. تُحذف الروابط وعناوين البريد وأرقام الهواتف قبل الإرسال، ولا تُرسل باقي رسائلك، ولا يحفظ خادمنا شيئًا منها. يمكنك تغيير هذا في أي وقت من صفحة Blackboard.',

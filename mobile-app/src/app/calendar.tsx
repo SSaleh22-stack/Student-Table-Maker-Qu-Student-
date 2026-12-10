@@ -400,8 +400,11 @@ function EventRow({ event }: { event: CalendarEvent }) {
           {event.title}
         </AppText>
         <AppText size={12} color={colors.muted}>
-          {wd(event.start.weekday)} {event.start.hijri ? `${ltr(event.start.hijri)}${tr('هـ', ' AH')}` : ''}
-          {event.end ? ` ${tr('حتى', 'to')} ${wd(event.end.weekday)} ${arabicDate(dateOf(event.end.iso))}` : ''}
+          {/* A range is written in one calendar: it used to start in Hijri and end in Gregorian
+              («الأحد 1448/07/18هـ حتى الخميس 7 يناير 2027»). A single day keeps its Hijri date. */}
+          {event.end
+            ? `${wd(event.start.weekday)} ${arabicDate(start)} ${tr('حتى', 'to')} ${wd(event.end.weekday)} ${arabicDate(dateOf(event.end.iso))}`
+            : `${wd(event.start.weekday)} ${event.start.hijri ? `${ltr(event.start.hijri)}${tr('هـ', ' AH')}` : arabicDate(start)}`}
         </AppText>
         <View style={[{ flexDirection: row, gap: 6, flexWrap: 'wrap', marginTop: 2 }]}>
           {timing === 'now' ? <Tag label={tr('جارٍ الآن', 'Now')} tone="accent" /> : null}

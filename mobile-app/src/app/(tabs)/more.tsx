@@ -2,10 +2,11 @@ import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useRef, type ComponentRef, type ReactNode } from 'react';
-import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { shareText, type ShareAnchor } from '../../../modules/text-share';
 
+import { appAlert } from '@/components/AppAlert';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { Logo } from '@/components/Logo';
@@ -20,7 +21,9 @@ import { row } from '@/lib/rtl';
 import { formatTime } from '@/lib/tasks';
 import { colors } from '@/lib/theme';
 import { notebookSupported } from '@/notebook/flags';
+import { getNotebooksStore } from '@/notebook/store/hooks';
 import { useAppData } from '@/store/AppData';
+import { useTasks } from '@/store/Tasks';
 
 const SITE_URL = 'https://qustudent.net';
 const PRIVACY_URL = `${SITE_URL}/privacy.html`;
@@ -41,12 +44,14 @@ const formatDate = (iso?: string) => {
   if (!iso) return tr('لم تستورد بعد', 'Not imported yet');
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return tr('آخر استيراد: —', 'Last import: —');
-  const time = formatTime(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`);
+  // A no-break space keeps «ص»/«م» with the time: it used to wrap onto a line of its own.
+  const time = formatTime(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`).replace(/ (ص|م|AM|PM)$/, '\u00A0$1');
   return tr(`آخر استيراد: ${arabicDate(d)}، ${time}`, `Last import: ${arabicDate(d)}, ${time}`);
 };
 
 export default function MoreScreen() {
   const { importedAt, clearAll, settings, setSettings } = useAppData();
+  const { tasks, deleteTasks } = useTasks();
   const tablet = useIsTablet();
 
   /**
@@ -62,7 +67,7 @@ export default function MoreScreen() {
       setSettings({ [key]: true });
       return;
     }
-    Alert.alert(
+    appAlert(
       tr('الإشعارات غير مسموحة', 'Notifications are off'),
       tr(
         'اسمح لـ QU Student بإرسال الإشعارات من إعدادات الجهاز، ثم فعّل هذا الخيار مرة أخرى.',
@@ -78,42 +83,75 @@ export default function MoreScreen() {
 
   const confirmClear = () => {
     // Says it worked: before, the dialog closed and nothing on this screen changed.
-    const done = tr('حُذف جدولك ودرجاتك وغيابك.', 'Your timetable, grades and absences were deleted.');
-    const run = () => {
-      clearAll();
+    const doneTimetable = tr('حُذف جدولك ودرجاتك وغيابك.', 'Your timetable, grades and absences were deleted.');
+    const doneAll = notebookSupported
+      ? tr(
+          'حُذف جدولك ودرجاتك وغيابك ومهامك، وانتقلت مذكراتك إلى «المحذوفة مؤخراً».',
+          'Your timetable, grades, absences and tasks were deleted, and your notebooks moved to Recently deleted.',
+        )
+      : tr('حُذف جدولك ودرجاتك وغيابك ومهامك.', 'Your timetable, grades, absences and tasks were deleted.');
+    const notice = (text: string) => {
       if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined') window.alert(done);
+        if (typeof window !== 'undefined') window.alert(text);
       } else {
-        Alert.alert(tr('حُذفت البيانات', 'Data deleted'), done, [{ text: tr('حسناً', 'OK') }]);
+        appAlert(tr('حُذفت البيانات', 'Data deleted'), text, [{ text: tr('حسناً', 'OK') }]);
       }
     };
-    // Tasks are their own store and stay. Notebooks live in their own files and are never touched
-    // by this (NB-84); said wherever notebooks can exist (the iOS and Android apps): even while the
-    // Home cell is hidden, a PDF opened with the app becomes a notebook. The web app has none.
-    const kept = notebookSupported
-      ? ` ${tr('تبقى مهامك ومذكراتك.', 'Your tasks and notebooks are kept.')}`
-      : ` ${tr('تبقى مهامك.', 'Your tasks are kept.')}`;
+    const clearTimetable = () => {
+      clearAll();
+      notice(doneTimetable);
+    };
+    // «حذف كل شيء» also deletes the tasks (with their reminders) and moves every notebook to
+    // Recently deleted, where it can still be brought back for 30 days. The name «حذف كل البيانات»
+    // used to promise this while keeping both.
+    const clearEverything = () => {
+      clearAll();
+      deleteTasks(tasks.map((t) => t.id));
+      const nb = notebookSupported ? getNotebooksStore() : null;
+      if (nb) {
+        for (const e of nb.entries) if (!e.deletedAt) void nb.trashNotebook(e.id);
+      }
+      notice(doneAll);
+    };
     if (Platform.OS === 'web') {
-      // Alert buttons aren't supported on web
+      // Alert buttons aren't supported on web: the timetable only, as before.
       if (
         typeof window !== 'undefined' &&
         window.confirm(
           tr(
-            'حذف كل البيانات؟ سيُحذف جدولك ودرجاتك وغيابك من هذا الجهاز.',
-            'Delete all data? Your timetable, grades and absences will be removed from this device.',
-          ) + kept,
+            'حذف بيانات الجدول؟ سيُحذف جدولك ودرجاتك وغيابك من هذا الجهاز. تبقى مهامك.',
+            'Delete timetable data? Your timetable, grades and absences will be removed from this device. Your tasks are kept.',
+          ),
         )
       )
-        run();
+        clearTimetable();
       return;
     }
-    Alert.alert(
-      tr('حذف كل البيانات؟', 'Delete all data?'),
-      tr('سيُحذف جدولك ودرجاتك وغيابك من هذا الجهاز.', 'Your timetable, grades and absences will be removed from this device.') + kept,
+    const whatAll = notebookSupported
+      ? tr('«حذف كل شيء» يحذف أيضاً مهامك وتذكيراتها، وينقل مذكراتك إلى «المحذوفة مؤخراً».', '“Delete everything” also deletes your tasks and their reminders, and moves your notebooks to Recently deleted.')
+      : tr('«حذف كل شيء» يحذف أيضاً مهامك وتذكيراتها.', '“Delete everything” also deletes your tasks and their reminders.');
+    appAlert(
+      tr('حذف البيانات؟', 'Delete data?'),
+      `${tr('«حذف الجدول والدرجات» يحذف جدولك ودرجاتك وغيابك من هذا الجهاز.', '“Delete timetable and grades” removes your timetable, grades and absences from this device.')}\n${whatAll}`,
       [
-      { text: tr('إلغاء', 'Cancel'), style: 'cancel' },
-      { text: tr('حذف', 'Delete'), style: 'destructive', onPress: run },
-    ]);
+        { text: tr('إلغاء', 'Cancel'), style: 'cancel' },
+        { text: tr('حذف الجدول والدرجات', 'Delete timetable and grades'), style: 'destructive', onPress: clearTimetable },
+        {
+          text: tr('حذف كل شيء', 'Delete everything'),
+          style: 'destructive',
+          // A second, explicit step: tasks can't be brought back.
+          onPress: () =>
+            appAlert(
+              tr('حذف كل شيء؟', 'Delete everything?'),
+              tr('لا يمكن استعادة المهام بعد حذفها.', 'Deleted tasks can’t be brought back.'),
+              [
+                { text: tr('إلغاء', 'Cancel'), style: 'cancel' },
+                { text: tr('حذف كل شيء', 'Delete everything'), style: 'destructive', onPress: clearEverything },
+              ],
+            ),
+        },
+      ],
+    );
   };
 
   return (

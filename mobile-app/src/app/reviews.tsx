@@ -9,7 +9,7 @@ import { WebFrame, type WebFrameHandle } from '@/components/WebFrame';
 import { tr } from '@/lib/i18n';
 import { useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
-import { allowImportFrame } from '@/lib/portal/portal';
+import { allowImportFrame, OPEN_EVALUATIONS_SCRIPT } from '@/lib/portal/portal';
 import { REVIEW_AUTOFILL_BUNDLE } from '@/lib/portal/reviewAutofill.generated';
 import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
@@ -20,9 +20,12 @@ const PORTAL_URL = 'https://stu-gate.qu.edu.sa/';
 /** The extension's auto-fill script, run on every portal page (it only acts on evaluation pages). */
 const AUTOFILL_SCRIPT = `(function(){ try { ${REVIEW_AUTOFILL_BUNDLE} } catch (e) {} })(); true;`;
 
+/** On every page: first the way to the evaluation list (once per visit), then the auto-fill. */
+const PORTAL_SCRIPT = `${OPEN_EVALUATIONS_SCRIPT}\n${AUTOFILL_SCRIPT}`;
+
 const steps = () => [
   tr('اضغط «فتح صفحة التقييم» وسجّل دخولك في بوابة الطالب.', 'Tap “Open the evaluation page” and sign in to the student portal.'),
-  tr('افتح صفحة تقييم المقرر الذي تريد تقييمه.', 'Open the evaluation page of the course you want to rate.'),
+  tr('نفتح لك قائمة «تقييم المقررات» بعد دخولك، فاختر المقرر الذي تريد تقييمه.', 'Once you are signed in we open the “تقييم المقررات” list: pick the course you want to rate.'),
   tr(
     'فوق الأسئلة سيظهر زر «ملء التقييم تلقائياً» ومعه قائمة «نوع الملء»، فاختر منها إجابتك المفضلة:',
     'Above the questions, a “ملء التقييم تلقائياً” (Auto fill) button appears with a “نوع الملء” (Fill type) list. Pick your answer from it:',
@@ -128,6 +131,7 @@ function InfoView({ onOpen }: { onOpen: () => void }) {
 function PortalView({ onClose }: { onClose: () => void }) {
   const frame = useRef<WebFrameHandle>(null);
   const [url, setUrl] = useState(PORTAL_URL);
+  const [hintOpen, setHintOpen] = useState(true);
   const host = useMemo(() => {
     try {
       return new URL(url).hostname;
@@ -157,17 +161,22 @@ function PortalView({ onClose }: { onClose: () => void }) {
         <WebFrame
           ref={frame}
           uri={PORTAL_URL}
-          injectedJavaScript={AUTOFILL_SCRIPT}
+          injectedJavaScript={PORTAL_SCRIPT}
           onNavigation={(s) => setUrl(s.url)}
           allowUrl={allowImportFrame}
         />
       </View>
-      <View style={[styles.hint, { flexDirection: row }]}>
-        <Icon name="info" size={14} color={colors.accentDark} />
-        <AppText size={12} color={colors.text} style={{ flex: 1 }}>
-          {tr('في صفحة تقييم المقرر سيظهر زر «ملء التقييم تلقائياً» فوق الأسئلة.', 'On a course’s evaluation page, a “ملء التقييم تلقائياً” (Auto fill) button appears above the questions.')}
-        </AppText>
-      </View>
+      {/* The tip takes a strip under the page; it can be closed for more room (the portal's menu and
+          the fill button sat at the very bottom of the shortened page). */}
+      {hintOpen ? (
+        <View style={[styles.hint, { flexDirection: row }]}>
+          <Icon name="info" size={14} color={colors.accentDark} />
+          <AppText size={12} color={colors.text} style={{ flex: 1 }}>
+            {tr('في صفحة تقييم المقرر سيظهر زر «ملء التقييم تلقائياً» فوق الأسئلة.', 'On a course’s evaluation page, a “ملء التقييم تلقائياً” (Auto fill) button appears above the questions.')}
+          </AppText>
+          <IconButton icon="x" label={tr('إخفاء التلميح', 'Hide the tip')} tone="muted" size={28} onPress={() => setHintOpen(false)} />
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }

@@ -1,4 +1,5 @@
-// TextShare (Android): shares several files in one share sheet (ACTION_SEND_MULTIPLE).
+// TextShare (Android): shares several files in one share sheet (ACTION_SEND_MULTIPLE), opens a file
+// in the app that views it (ACTION_VIEW) and saves images to the gallery (MediaStore, no permission).
 // The content:// URIs come from expo-sharing's FileProvider ("<package>.SharingFileProvider", which
 // covers the app's cache and files folders), so this module declares no provider of its own.
 

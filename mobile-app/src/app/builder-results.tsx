@@ -4,8 +4,9 @@
  */
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { appAlert } from '@/components/AppAlert';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -43,12 +44,20 @@ const daysLabel = (n: number) => {
   return `${n} يوماً`;
 };
 
+/** «دقيقة واحدة», «دقيقتان», «10 دقائق», «30 دقيقة» (3–10 take the plural). */
+const minutesAr = (n: number) => {
+  if (n === 1) return 'دقيقة واحدة';
+  if (n === 2) return 'دقيقتان';
+  if (n >= 3 && n <= 10) return `${n} دقائق`;
+  return `${n} دقيقة`;
+};
+
 /** 90 → "ساعة واحدة و30 دقيقة" / "1 h 30 min" */
 const duration = (minutes: number) => {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   if (isEnglish()) return [h ? `${h} h` : null, m ? `${m} min` : null].filter(Boolean).join(' ');
-  return [h ? hoursLabel(h) : null, m ? `${m} دقيقة` : null].filter(Boolean).join(' و');
+  return [h ? hoursLabel(h) : null, m ? minutesAr(m) : null].filter(Boolean).join(' و');
 };
 
 const clock = (minutes: number) => time12(fromMinutes(minutes));
@@ -110,14 +119,14 @@ export default function BuilderResultsScreen() {
     }
     const title = tr('استبدال جدولك الحالي؟', 'Replace your current timetable?');
     const message = tr(
-      'ستحل شعب هذا الجدول محل الشعب الموجودة في جدولك الآن.',
-      'This timetable’s sections will replace the ones in your timetable now.',
+      'ستحل شعب هذا الجدول محل شعب البوابة في جدولك الآن. المقررات التي أضفتها يدوياً تبقى.',
+      'This timetable’s sections will replace the portal sections in your timetable now. Courses you added by hand stay.',
     );
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm(`${title}\n${message}`)) run();
       return;
     }
-    Alert.alert(title, message, [
+    appAlert(title, message, [
       { text: tr('إلغاء', 'Cancel'), style: 'cancel' },
       { text: tr('استبدال', 'Replace'), onPress: run },
     ]);

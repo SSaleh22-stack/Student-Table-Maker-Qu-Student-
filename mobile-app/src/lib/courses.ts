@@ -141,6 +141,40 @@ export const formatTimeRangeShort = (start: string, end: string): string => {
   return ltr(`${short(start)}–${short(end)}`);
 };
 
+/** "09:00" → "ص", "19:00" → "م" ("AM" / "PM" in English); empty for a time that can't be read. */
+export const dayPeriod = (time: string): string => {
+  const h = Number(time.split(':')[0]);
+  if (!Number.isFinite(h)) return '';
+  return h % 24 < 12 ? tr('ص', 'AM') : tr('م', 'PM');
+};
+
+/** Keeps ص/م (AM/PM) on the same line as its time. */
+const NBSP = '\u00A0';
+
+/**
+ * A time range with the time of day. Some classes meet in the evening (7:00–7:50 PM), so a time
+ * standing on its own could be morning or evening. The period comes once when both ends share it
+ * ("7:00–7:50 م") and after each end when they don't ("11:00 ص–12:15 م"). In Arabic each time is
+ * its own left-to-right run with the period after it in reading order (to its left, as it is
+ * written in Arabic); a no-break space keeps the period on the time's line.
+ */
+const rangeWithPeriod = (start: string, end: string, clock: (t: string) => string): string => {
+  const a = dayPeriod(start);
+  const b = dayPeriod(end);
+  if (!a || !b) return ltr(`${clock(start)}–${clock(end)}`);
+  if (isEnglish()) return ltr(a === b ? `${clock(start)}–${clock(end)}${NBSP}${b}` : `${clock(start)}${NBSP}${a}–${clock(end)}${NBSP}${b}`);
+  return a === b
+    ? `${ltr(`${clock(start)}–${clock(end)}`)}${NBSP}${b}`
+    : `${ltr(clock(start))}${NBSP}${a}–${ltr(clock(end))}${NBSP}${b}`;
+};
+
+/** formatTimeRange with ص/م (AM/PM): "7:00–7:50 م", for text that shows a class time on its own. */
+export const formatTimeRangeWithPeriod = (start: string, end: string): string => rangeWithPeriod(start, end, time12);
+
+/** formatTimeRangeShort with ص/م (AM/PM): "7–7:50 م", for small cards that have the room. */
+export const formatTimeRangeShortWithPeriod = (start: string, end: string): string =>
+  rangeWithPeriod(start, end, (t) => time12(t).replace(/:00$/, ''));
+
 /** "الأحد، الثلاثاء · 8:00–9:30" for each slot, joined. */
 export const formatSchedule = (course: Course): string => {
   const slots = slotsOf(course);
@@ -156,6 +190,31 @@ export const formatScheduleLines = (course: Course): string[] => {
   const slots = slotsOf(course);
   if (slots.length === 0) return [tr('بدون وقت محدد', 'No set time')];
   return slots.map((s) => `${formatDays(s.days)} · ${formatTimeRange(s.startTime, s.endTime).replace('–', '⁠–⁠')}`);
+};
+
+/**
+ * Every room a section meets in, each once. The portal gives one per meeting time when they differ
+ * (a lecture in 201 ب, its other meeting in 204 أ); the section's own room covers the rest.
+ */
+export const sectionRooms = (course: Course): string[] => {
+  const rooms = [...new Set(slotsOf(course).map((s) => s.location ?? course.location).filter((r): r is string => !!r))];
+  if (rooms.length === 0 && course.location) rooms.push(course.location);
+  return rooms;
+};
+
+/**
+ * One line per meeting with ص/م (AM/PM): "الأحد · 7:00–7:50 م". With `rooms`, each line ends with
+ * the room of that meeting, for a section that meets in more than one. Like formatScheduleLines, a
+ * time range never breaks across lines.
+ */
+export const formatMeetingLines = (course: Course, rooms = false): string[] => {
+  const slots = slotsOf(course);
+  if (slots.length === 0) return [tr('بدون وقت محدد', 'No set time')];
+  return slots.map((s) =>
+    [formatDays(s.days), formatTimeRangeWithPeriod(s.startTime, s.endTime).replace(/–/g, '⁠–⁠'), rooms ? (s.location ?? course.location) : null]
+      .filter(Boolean)
+      .join(' · '),
+  );
 };
 
 /** "ح ث · 8:00" */

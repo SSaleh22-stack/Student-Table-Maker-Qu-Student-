@@ -2,6 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -13,7 +14,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 
-import { shareText as openShareSheet } from '../../modules/text-share';
+import { canOpenFiles, shareText as openShareSheet } from '../../modules/text-share';
 
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
@@ -27,7 +28,17 @@ import { courseHours, coursesLabel, groupCourses, hoursLabel } from '@/lib/cours
 import { addDays, arabicDate, sundayOf } from '@/lib/export/dates';
 import { buildScheduleHtml } from '@/lib/export/html';
 import { buildIcs } from '@/lib/export/ics';
-import { getShareAnchor, printHtml, setShareAnchor, shareFile, shareImage, sharePdf } from '@/lib/export/save';
+import {
+  canSaveImage,
+  getShareAnchor,
+  openOrShareFile,
+  printHtml,
+  saveImage,
+  setShareAnchor,
+  shareFile,
+  shareImage,
+  sharePdf,
+} from '@/lib/export/save';
 import { buildScheduleText, buildSectionNumbers } from '@/lib/export/text';
 import { buildXlsx } from '@/lib/export/xlsx';
 import { goBack } from '@/lib/nav';
@@ -39,6 +50,25 @@ type Option = 'image' | 'pdf' | 'print' | 'calendar' | 'excel' | 'text' | 'numbe
 
 const FILE_BASE = 'qu-schedule';
 const REMINDER_MINUTES = 15;
+
+/**
+ * Android: save the image to the gallery or share it. Its share sheet has no "save to gallery", so
+ * "صورة" asks first. Resolves null when the dialog is closed.
+ */
+const askSaveOrShare = () =>
+  new Promise<'save' | 'share' | null>((resolve) =>
+    // Android places the last button as the main one, the first one apart from the other two.
+    Alert.alert(
+      tr('صورة الجدول', 'Timetable image'),
+      tr('احفظها في معرض الصور، أو شاركها في محادثة.', 'Save it to your gallery, or share it in a chat.'),
+      [
+        { text: tr('إلغاء', 'Cancel'), style: 'cancel', onPress: () => resolve(null) },
+        { text: tr('مشاركة', 'Share'), onPress: () => resolve('share') },
+        { text: tr('حفظ في المعرض', 'Save to gallery'), onPress: () => resolve('save') },
+      ],
+      { cancelable: true, onDismiss: () => resolve(null) },
+    ),
+  );
 
 /** Export the timetable: image, PDF, print, calendar (.ics), Excel, text, section numbers. */
 export default function ExportScreen() {
@@ -109,7 +139,17 @@ export default function ExportScreen() {
 
   const exportImage = () =>
     run('image', async () => {
-      await shareImage(await captureImage(), `${FILE_BASE}.png`);
+      // iOS's share sheet has "Save Image"; on Android the image is saved by us (builds without the
+      // native function keep the share sheet).
+      const choice = canSaveImage() ? await askSaveOrShare() : 'share';
+      if (!choice) return;
+      const image = await captureImage();
+      if (choice === 'share') {
+        await shareImage(image, `${FILE_BASE}.png`);
+        return;
+      }
+      await saveImage(image, `${FILE_BASE}.png`);
+      return tr('حُفظت الصورة في ألبوم QU Student.', 'Saved to the QU Student album.');
     });
 
   const exportPdf = () =>
@@ -130,7 +170,8 @@ export default function ExportScreen() {
     run('calendar', () => {
       // Not one of the option rows: no anchor left over from an earlier row.
       setShareAnchor(undefined);
-      return shareFile({
+      // Android opens it in the calendar app (its share sheet offers none); iOS shares it.
+      return openOrShareFile({
         name: `${FILE_BASE}.ics`,
         mimeType: 'text/calendar',
         uti: 'com.apple.ical.ics',
@@ -169,6 +210,28 @@ export default function ExportScreen() {
     });
 
   const lastDay = addDays(start, weeks * 7 - 1);
+  const until = arabicDate(lastDay);
+  // How to get the file into a calendar, as each phone does it. On Android it opens in the calendar
+  // app that imports files (Samsung Calendar); the Google Calendar app imports none.
+  const calendarHint =
+    Platform.OS !== 'android'
+      ? tr(
+          `تتكرر المواعيد حتى ${until}. افتح الملف بتطبيق التقويم، أو احفظه في «الملفات» ثم افتحه واختر «إضافة الكل».`,
+          `Classes repeat until ${until}. Open the file with your calendar app, or save it to Files, open it and choose “Add All”.`,
+        )
+      : canOpenFiles()
+        ? tr(
+            `تتكرر المواعيد حتى ${until}. يُفتح الملف في تطبيق التقويم (مثل تقويم Samsung) لتحفظ المواعيد فيه. تقويم Google لا يستورد الملفات إلا من موقعه calendar.google.com.`,
+            `Classes repeat until ${until}. The file opens in your calendar app (such as Samsung Calendar) to save the classes there. Google Calendar imports files only on its website, calendar.google.com.`,
+          )
+        : // Builds without the native function: only the share sheet, which offers no calendar.
+          tr(
+            `تتكرر المواعيد حتى ${until}. احفظ الملف (في Drive مثلاً)، ثم استورده في تقويم Google من موقع calendar.google.com.`,
+            `Classes repeat until ${until}. Save the file (to Drive, for example), then import it into Google Calendar at calendar.google.com.`,
+          );
+  // "Save" only where the image can be saved: Android's share sheet has no "save to gallery".
+  const imageEnd =
+    Platform.OS !== 'android' || canSaveImage() ? tr('احفظها أو شاركها.', 'Save or share it.') : tr('شاركها.', 'Share it.');
 
   // Width inside the side insets (on iPhone Duo unfolded the status bar can sit in a side bar).
   const availW = width - insets.left - insets.right;
@@ -268,11 +331,11 @@ export default function ExportScreen() {
         <OptionCard
           icon="image"
           title={tr('صورة', 'Image')}
-          text={
+          text={`${
             wide
-              ? tr('صورة PNG للجدول كما تراها بجانبك، احفظها أو شاركها.', 'A PNG image of the timetable as you see it beside you. Save or share it.')
-              : tr('صورة PNG للجدول كما تراها بالأعلى، احفظها أو شاركها.', 'A PNG image of the timetable as you see it above. Save or share it.')
-          }
+              ? tr('صورة PNG للجدول كما تراها بجانبك،', 'A PNG image of the timetable as you see it beside you.')
+              : tr('صورة PNG للجدول كما تراها بالأعلى،', 'A PNG image of the timetable as you see it above.')
+          } ${imageEnd}`}
           busy={busy === 'image'}
           onPress={exportImage}
         />
@@ -358,10 +421,7 @@ export default function ExportScreen() {
           />
         </SettingRow>
         <AppText size={12} color={colors.muted}>
-          {tr(
-            `تتكرر المواعيد حتى ${arabicDate(lastDay)}. افتح الملف بتطبيق التقويم، أو احفظه في «الملفات» ثم افتحه واختر «إضافة الكل».`,
-            `Classes repeat until ${arabicDate(lastDay)}. Open the file with your calendar app, or save it to Files, open it and choose “Add All”.`,
-          )}
+          {calendarHint}
         </AppText>
         <Button label={tr('إنشاء ملف التقويم', 'Create calendar file')} icon="calendarPlus" onPress={exportCalendar} loading={busy === 'calendar'} />
       </Card>

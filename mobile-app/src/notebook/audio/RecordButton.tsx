@@ -3,7 +3,9 @@
  *
  * - Idle: a mic in a dangerSoft circle.
  * - Recording this notebook: a red pill with a white dot, the timer, pause and stop (Figma 10).
- *   Paused: the dot dims and pause becomes resume.
+ *   Paused: the dot dims and pause becomes resume. On phones the pill is tighter (smaller dot, gaps
+ *   and padding; the touch areas stay 44 pt through hitSlop), since the phone toolbar has to fit it
+ *   (the editor measures the slot and MovableToolbar shrinks or trims the bar around it).
  * - start() results: 'low-storage' shows LowStorageWarning (kind 'record') and 'متابعة' retries with
  *   ignoreLowStorage; 'blocked' shows RecordPermissionSheet; the rest show a toast. A successful
  *   start shows 'الشاشة تبقى مضاءة أثناء التسجيل' (Figma 10).
@@ -25,7 +27,7 @@ import { LowStorageWarning } from '@/notebook/ui/LowStorageWarning';
 import { showToast } from '@/notebook/ui/toast';
 
 import { RecordPermissionSheet } from './RecordPermissionSheet';
-import { useRecording } from './useRecording';
+import { isLiveRecording, useRecording } from './useRecording';
 
 export interface RecordButtonProps {
   session: NotebookSession;
@@ -57,7 +59,7 @@ export function RecordButton({ session, style }: RecordButtonProps) {
 
   const mine = rec.notebookId === session.id;
   const st = mine ? rec.state : 'idle';
-  const live = st === 'recording' || st === 'paused' || st === 'pausedByLeave' || st === 'stopping';
+  const live = isLiveRecording(rec, session.id);
   const waiting = busy || st === 'starting';
 
   const start = async (ignoreLowStorage: boolean) => {
@@ -124,13 +126,13 @@ export function RecordButton({ session, style }: RecordButtonProps) {
   const time = durationLabel(rec.elapsedMs);
   return (
     <View style={style}>
-      <View style={[styles.pill, { flexDirection: row }]}>
-        <View style={[styles.dot, paused && styles.dotPaused]} />
+      <View style={[styles.pill, compact && styles.pillCompact, { flexDirection: row }]}>
+        <View style={[styles.dot, compact && styles.dotCompact, paused && styles.dotPaused]} />
         <AppText
-          size={14}
+          size={compact ? 13 : 14}
           weight="bold"
           color={nbColors.white}
-          style={styles.time}
+          style={[styles.time, compact && styles.timeCompact]}
           accessibilityLabel={(paused ? tr('التسجيل متوقف مؤقتاً، ', 'Recording paused, ') : tr('يجري التسجيل، ', 'Recording, ')) + time}>
           {ltr(time)}
         </AppText>
@@ -170,8 +172,11 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: nbColors.danger,
   },
+  pillCompact: { gap: 4, paddingHorizontal: 8, minHeight: 36, paddingVertical: 6 },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: nbColors.white },
+  dotCompact: { width: 8, height: 8, borderRadius: 4 },
   dotPaused: { opacity: 0.45 },
   time: { fontVariant: ['tabular-nums'], minWidth: 40 },
+  timeCompact: { minWidth: 34 },
   small: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
 });

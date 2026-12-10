@@ -195,8 +195,15 @@ export function TimeWheels({
 }
 
 /**
- * One snapping column. It reports the row in the middle while scrolling, and scrolls itself when
- * the value changes from outside (a quick pick).
+ * One snapping column. The value changes when a row is tapped, or when a drag or fling comes to
+ * rest (the row in the middle band is taken then). It scrolls itself when the value changes from
+ * outside (a quick pick).
+ *
+ * It used to take the middle row from every scroll event once the wheel had been dragged. On the
+ * iPad the wheel's own animated scroll to a tapped row then counted as the student's choice partway
+ * (taps moved two rows: 1 → 3, so 2 could not be tapped), and the bold value could end up a row
+ * off the band (the band showed 1:50 while 2:45 was saved). Only a resting wheel picks now, and a
+ * wheel that comes to rest between rows is lined up again.
  */
 function Wheel({
   items,
@@ -210,64 +217,73 @@ function Wheel({
   label: string;
 }) {
   const ref = useRef<ScrollViewInstance>(null);
+  // The row it opens on (kept: see contentOffset below).
+  const [startIndex] = useState(index);
   // The row this wheel last showed, so its own scrolling doesn't trigger a scroll back.
   const shown = useRef(index);
-  // Row being scrolled to by code; scroll events on the way there are not the user's choice.
-  // It expires on its own in case the wheel was already there and no event comes, and each
-  // scroll step on the way extends it.
+  // Row being scrolled to by code; resting on the way there is not the student's choice. It expires
+  // on its own in case no event comes (the wheel was already there).
   const target = useRef<{ i: number; until: number } | null>(null);
-  // On iOS and Android a wheel only takes a scroll as the student's choice once they have dragged
-  // it. While the sheet opens the ScrollView can report a scroll at the very top (before it lands
-  // on its starting row), which used to pick the first item: 1 instead of 8. The web has no drag
-  // event for a mouse wheel, so it relies on `target` alone.
+  // While the sheet opens the ScrollView can report a position at the very top (before it lands on
+  // its starting row), which used to pick the first item: 1 instead of 8. Until the student has
+  // dragged it, only taps and quick picks change a wheel. The web has no drag event for a mouse
+  // wheel, so it relies on `target` alone.
   const dragged = useRef(Platform.OS === 'web');
+  // The last offset seen, and a timer that treats a lift without a fling as the wheel resting.
+  const lastY = useRef(index * ITEM);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearSettle = () => {
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = null;
+  };
+  const clamp = (i: number) => Math.min(items.length - 1, Math.max(0, i));
+
   const aim = (i: number) => {
-    target.current = { i, until: nowMs() + 600 };
+    target.current = { i, until: nowMs() + 700 };
     ref.current?.scrollTo({ y: i * ITEM, animated: true });
   };
-  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (index !== shown.current) {
       shown.current = index;
-      target.current = { i: index, until: nowMs() + 600 };
-      ref.current?.scrollTo({ y: index * ITEM, animated: true });
+      aim(index);
     }
   }, [index]);
 
-  useEffect(() => () => {
-    if (settle.current) clearTimeout(settle.current);
-  }, []);
+  useEffect(() => clearSettle, []);
 
-  const clamp = (i: number) => Math.min(items.length - 1, Math.max(0, i));
-
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (!dragged.current) return;
-    const y = e.nativeEvent.contentOffset.y;
+  /** The wheel stopped at offset y: take the middle row, and line it up if it rests between rows. */
+  const rest = (y: number) => {
+    clearSettle();
     const i = clamp(Math.round(y / ITEM));
     const t = target.current;
     if (t && nowMs() < t.until) {
+      // Our own scroll: done once it is there; anything earlier is a step on the way.
       if (Math.abs(y - t.i * ITEM) < 1) target.current = null;
-      // Still on its way (a long smooth scroll on the web takes well over the first 600 ms):
-      // give it more time with every step, so it isn't mistaken for the user's choice midway.
-      else t.until = nowMs() + 250;
       return;
     }
     target.current = null;
+    if (!dragged.current) return;
+    if (Math.abs(y - i * ITEM) > 1) aim(i);
     if (i !== shown.current) {
       shown.current = i;
       onChange(i);
     }
-    // The web has no snapToInterval momentum, so line the row up once scrolling stops.
+  };
+
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    lastY.current = e.nativeEvent.contentOffset.y;
+    // The web has no momentum events: rest once the scroll events stop.
     if (Platform.OS === 'web') {
-      if (settle.current) clearTimeout(settle.current);
-      settle.current = setTimeout(() => {
-        if (Math.abs(y - i * ITEM) > 1) ref.current?.scrollTo({ y: i * ITEM, animated: true });
-      }, 120);
+      clearSettle();
+      const y = lastY.current;
+      settle.current = setTimeout(() => rest(y), 120);
     }
   };
 
   const pick = (i: number) => {
+    clearSettle();
     shown.current = i;
     onChange(i);
     aim(i);
@@ -285,10 +301,23 @@ function Wheel({
         onScrollBeginDrag={() => {
           dragged.current = true;
           target.current = null;
+          clearSettle();
         }}
-        contentOffset={{ x: 0, y: index * ITEM }}
+        onScrollEndDrag={(e) => {
+          const y = e.nativeEvent.contentOffset.y;
+          lastY.current = y;
+          // A fling sends onMomentumScrollBegin within a moment and rests later; a plain lift rests now.
+          clearSettle();
+          settle.current = setTimeout(() => rest(y), 90);
+        }}
+        onMomentumScrollBegin={clearSettle}
+        onMomentumScrollEnd={(e) => rest(e.nativeEvent.contentOffset.y)}
+        // Only the starting row: on iOS a contentOffset that changes with every pick moved the wheel
+        // again on top of its own animated scroll, so a tap went two rows (1 → 3) and the value sat
+        // a row off the band. After the first layout the wheel scrolls itself (aim).
+        contentOffset={{ x: 0, y: startIndex * ITEM }}
         onLayout={() => {
-          target.current = { i: shown.current, until: nowMs() + 600 };
+          target.current = { i: shown.current, until: nowMs() + 700 };
           ref.current?.scrollTo({ y: shown.current * ITEM, animated: false });
         }}
         contentContainerStyle={{ paddingVertical: PAD }}
