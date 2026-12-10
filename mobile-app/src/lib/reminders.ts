@@ -10,9 +10,10 @@ import { router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance, IosAuthorizationStatus } from 'expo-notifications';
 import { useEffect, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 
 import { tr } from '@/lib/i18n';
+import { buildingQuery, isLectureAlert, NAVIGATE_ACTION } from '@/lib/lectureAlerts';
 import { isLectureFollowUp, LECTURE_SLOTS } from '@/lib/lectureFollowUps';
 import {
   cleanCustomReminder,
@@ -122,7 +123,8 @@ export async function ensureReminderPermission(): Promise<boolean> {
     if (current.granted || current.ios?.status === IosAuthorizationStatus.PROVISIONAL) return true;
     if (!current.canAskAgain) return false;
     const asked = await Notifications.requestPermissionsAsync({
-      ios: { allowAlert: true, allowBadge: false, allowSound: true },
+      // CarPlay: the before-lecture alert (lectureAlerts.ts) may show in the car.
+      ios: { allowAlert: true, allowBadge: false, allowSound: true, allowDisplayInCarPlay: true },
     });
     return asked.granted || asked.ios?.status === IosAuthorizationStatus.PROVISIONAL;
   });
@@ -401,6 +403,18 @@ export function setupReminders(handlers: {
             // No navigator yet; the app simply opens where it was.
           }
         }, 0);
+      }
+      safely(() => Notifications.clearLastNotificationResponseAsync());
+      return;
+    }
+    // "… تبدأ بعد 15 د" before a lecture (iOS; lectureAlerts.ts): Navigate opens Maps to the building.
+    if (isLectureAlert(data)) {
+      if (actionIdentifier === NAVIGATE_ACTION && data.room) {
+        const url = `maps://?daddr=${encodeURIComponent(buildingQuery(data.room))}&dirflg=d`;
+        Linking.openURL(url).catch(() => {});
+      }
+      if (actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) {
+        safely(() => Notifications.dismissNotificationAsync(notification.request.identifier));
       }
       safely(() => Notifications.clearLastNotificationResponseAsync());
       return;

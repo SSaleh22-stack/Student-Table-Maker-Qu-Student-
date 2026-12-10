@@ -216,6 +216,7 @@ import { useBackupAutoRun } from '@/notebook/backup/useBackup';
 import { pdfPathTail } from '@/notebook/core/pdf/tiles';
 import type { Id } from '@/notebook/core/model';
 import type { NotebookSession } from '@/notebook/core/session/types';
+import { useCarPages } from '@/notebook/export/carPages';
 import { useThumbnailWorker } from '@/notebook/export/thumbnails';
 import { notebookSupported } from '@/notebook/flags';
 import { cleanupIncomingLeftovers } from '@/notebook/import/incoming';
@@ -328,6 +329,8 @@ function bootOnce(): void {
 
 export function NotebookServices() {
   useThumbnailWorker();
+  // Page pictures for the Android Auto notebooks tab (Android only, once the car has shown it).
+  useCarPages();
   useBackupAutoRun();
   useDevTourReset();
   useEffect(() => {

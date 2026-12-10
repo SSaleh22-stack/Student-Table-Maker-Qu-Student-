@@ -61,6 +61,11 @@ export interface AppSettings {
    * (off unless the user turns it on; lib/lectureFollowUps.ts).
    */
   lectureFollowUp: boolean;
+  /**
+   * 15 minutes before every lecture, a notification with the room and a Navigate button, shown in the
+   * car too (Android Auto, CarPlay). Off unless the user turns it on (lib/lectureAlerts.ts).
+   */
+  lectureAlert: boolean;
 }
 
 interface Persisted {
@@ -86,7 +91,7 @@ const initialState: Persisted = {
   chosenIds: [],
   gpa: { scale: 5, prevGpa: '', prevHours: '', grades: {}, manual: [] },
   absence: { studyWeeks: 15, maxPercent: 25, absent: {}, weeklyOverride: {}, manual: [] },
-  settings: { showTodayCard: false, lectureFollowUp: false },
+  settings: { showTodayCard: false, lectureFollowUp: false, lectureAlert: false },
 };
 
 interface AppDataValue extends Persisted {

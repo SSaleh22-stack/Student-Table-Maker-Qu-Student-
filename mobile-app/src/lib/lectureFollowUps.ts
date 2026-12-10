@@ -26,8 +26,17 @@ import { displayCode } from '@/lib/courseCode';
 const PREFIX = 'lecture-';
 const CHANNEL_ID = 'lectures';
 const LOOKAHEAD_DAYS = 14;
-/** iOS shares 64 slots with the task reminders (reminders.ts keeps 44 there). */
+/**
+ * iOS shares 64 slots with the task reminders (reminders.ts keeps 44 there). The before-lecture
+ * alerts (lectureAlerts.ts) take half of these on iOS while both settings are on.
+ */
 export const LECTURE_SLOTS = Platform.OS === 'ios' ? 16 : 40;
+
+/** The slots each kind of lecture notification gets: iOS splits them when both are on. */
+export const lectureSlots = (followUp: boolean, alert: boolean): { followUp: number; alert: number } =>
+  Platform.OS === 'ios' && followUp && alert
+    ? { followUp: LECTURE_SLOTS / 2, alert: LECTURE_SLOTS / 2 }
+    : { followUp: LECTURE_SLOTS, alert: LECTURE_SLOTS };
 
 const enabled = Platform.OS !== 'web';
 
@@ -98,16 +107,20 @@ export function cancelLectureFollowUps(): Promise<void> {
 }
 
 /**
- * Schedules the after-lecture notifications for the coming days, replacing the ones scheduled
- * before. Call only while the setting is on and notifications are allowed.
+ * Schedules the after-lecture notifications for the coming days (at most `slots`), replacing the
+ * ones scheduled before. Call only while the setting is on and notifications are allowed.
  */
-export function syncLectureFollowUps(chosen: readonly Course[], calendar: readonly CalendarSection[]): Promise<void> {
+export function syncLectureFollowUps(
+  chosen: readonly Course[],
+  calendar: readonly CalendarSection[],
+  slots: number = LECTURE_SLOTS,
+): Promise<void> {
   if (!enabled) return Promise.resolve();
   return inOrder(async () => {
     await cancelAllNow();
     const ends = upcomingLectureEnds(weeklyLectures(chosen), new Date(), LOOKAHEAD_DAYS, noClassRanges(calendar)).slice(
       0,
-      LECTURE_SLOTS,
+      slots,
     );
     if (!ends.length) return;
     await ensureChannel();

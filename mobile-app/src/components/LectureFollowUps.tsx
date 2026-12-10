@@ -11,23 +11,24 @@ import { AppState, Platform } from 'react-native';
 
 import { useAcademicCalendar } from '@/lib/calendar/useAcademicCalendar';
 import { useLang } from '@/lib/i18n';
-import { cancelLectureFollowUps, syncLectureFollowUps } from '@/lib/lectureFollowUps';
+import { cancelLectureFollowUps, lectureSlots, syncLectureFollowUps } from '@/lib/lectureFollowUps';
 import type { Course } from '@/lib/types';
 import { useAppData } from '@/store/AppData';
 
 export function LectureFollowUps() {
   const { ready, settings, chosen } = useAppData();
   const on = settings.lectureFollowUp;
+  const slots = lectureSlots(on, settings.lectureAlert).followUp;
 
   useEffect(() => {
     if (ready && !on) cancelLectureFollowUps();
   }, [ready, on]);
 
   if (Platform.OS === 'web' || !ready || !on) return null;
-  return <Scheduler chosen={chosen} />;
+  return <Scheduler chosen={chosen} slots={slots} />;
 }
 
-function Scheduler({ chosen }: { chosen: Course[] }) {
+function Scheduler({ chosen, slots }: { chosen: Course[]; slots: number }) {
   // Only read while the setting is on, so the calendar page is not fetched for nothing.
   const { calendar } = useAcademicCalendar();
   const lang = useLang();
@@ -41,8 +42,8 @@ function Scheduler({ chosen }: { chosen: Course[] }) {
   }, []);
 
   useEffect(() => {
-    syncLectureFollowUps(chosen, calendar.sections);
-  }, [chosen, calendar.sections, lang, wake]);
+    syncLectureFollowUps(chosen, calendar.sections, slots);
+  }, [chosen, calendar.sections, lang, wake, slots]);
 
   return null;
 }

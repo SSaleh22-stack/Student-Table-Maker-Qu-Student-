@@ -12,6 +12,11 @@ type QuWidgetsModule = {
   setSnapshot(json: string): void;
   /** The ticks made on widgets since the last call (a JSON array), and forgets them. */
   takePendingToggles(): string;
+  /**
+   * Android: the Android Auto notebooks tab is on and the car screen has been opened on this phone,
+   * so the app should save page pictures for it (src/notebook/export/carPages.ts). Missing on iOS.
+   */
+  carNotebooksWanted?(): boolean;
 };
 
 // Missing on web, in Expo Go and in builds made before the widgets were added.
@@ -34,6 +39,15 @@ export function setWidgetSnapshot(json: string): void {
     native?.setSnapshot(json);
   } catch {
     // A widget failing to update must never break the app.
+  }
+}
+
+/** Whether to save notebook page pictures for Android Auto (see carNotebooksWanted above). */
+export function carNotebooksWanted(): boolean {
+  try {
+    return native?.carNotebooksWanted?.() === true;
+  } catch {
+    return false;
   }
 }
 

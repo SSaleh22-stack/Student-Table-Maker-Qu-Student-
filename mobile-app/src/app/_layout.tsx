@@ -15,6 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { BlackboardSync } from '@/components/BlackboardSync';
 import { IntroAnimation } from '@/components/IntroAnimation';
+import { LectureAlerts } from '@/components/LectureAlerts';
 import { LectureFollowUps } from '@/components/LectureFollowUps';
 import { SharedImportWatcher } from '@/components/SharedImportWatcher';
 import { UpdateGate } from '@/components/UpdateGate';
@@ -103,6 +104,7 @@ export default function RootLayout() {
               <NotebookServices />
               <TaskReminderActions />
               <LectureFollowUps />
+              <LectureAlerts />
               <WidgetSync />
               <BlackboardSync />
               <SharedImportWatcher />

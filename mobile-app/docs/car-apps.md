@@ -1,13 +1,38 @@
 # Android Auto and CarPlay
 
-The car screen shows **today's lectures**: the course, its time, its room, and whether it is on now, next, or over. Once today's lectures are over, it shows the next study day's lectures instead. Tapping a lecture that has a room starts navigation to its building, searched by name (`جامعة القصيم مبنى 5`). It has no tasks, typing, or long text, which keeps it within what the car platforms allow (see "Why lectures only" below).
+The car screens were redesigned in December 2026 (the Figma file "QU Student — Car screens (Android
+Auto & CarPlay)", drawn by `design-options/car-figma-plugin`). They read the same snapshot as the
+home-screen widgets (`src/lib/widgets.ts`, plus the car-only part in `src/lib/carData.ts`), so they work
+without opening the app. Holidays and the academic calendar are respected the same way.
 
-It reads the same snapshot as the home-screen widgets, so it works without opening the app. Holidays and the academic calendar are respected the same way.
+## What they show
+
+| | Android Auto | CarPlay |
+| --- | --- | --- |
+| **المحاضرات** | Today's lectures: the one on now ("الآن · المحاضرة 2 من 4", minutes left in green), then the rest of the day ("آخرها 5:15"), the next one with its countdown, free time of 30 min or more between them, and a flask or book icon for labs and lectures. Each row has the course's tile and an arrow that starts navigation. Once today's are over: the next study day. | The same, as list items (labs say عملي in the detail line). |
+| Lecture details (tap) | Time and state, room and instructor, absences (from the absence calculator, coloured by its level), tasks due for the course, the course's big tile. Navigate, and the course's tasks. | Information screen with the same items and Navigate. |
+| Exam period | During the calendar's final exams: each course with its exam period from the portal (the portal gives a period number, not a date or hall). | Same. |
+| Holiday | The holiday's name and "تعود الدراسة … · بعد 9 أيام". | Same, as the list's empty message. |
+| **المهام · N** | Overdue, today's and tomorrow's open tasks (the count is in the tab's title). A tap ticks a task off; it stays as "تمّت · اضغط مرة أخرى للتراجع" until the car screen closes. A timer icon for quizzes, a sheet for homework (guessed from the title). Tasks with notes get a button that opens the notes, shown only while parked. | Same, without the notes (CarPlay has no parked mode). |
+| **التقويم** | The academic calendar: closing soon (withdrawal, transfers…), going on now, coming up; a tap opens the event, and the final exams list each course's exam period. | Same. |
+| **المذكرات** | Only when `carNotebooks` is on (below): the notebooks changed last, read only. A notebook opens its pages, a page opens large with Previous and Next; opening works only while parked. | — (not allowed for driving-task apps) |
+
+Cars whose Android Auto is older than car API level 6 can't show tabs: they get the Lectures tab as one
+list. All text follows the app's language (Arabic or English).
+
+**Before-lecture alert** (More › Settings › "نبّهني قبل كل محاضرة", off by default): 15 minutes before
+each lecture, a notification with the time, the room and a Navigate button, on the phone and in the car.
+Android: native (`car/LectureAlerts.kt`, scheduled from the snapshot), with Android Auto's
+CarAppExtender. iOS: `src/lib/lectureAlerts.ts`, in a notification category allowed in CarPlay (iOS 18.4+,
+once CarPlay is on). Android may deliver it a few minutes late when the phone doesn't allow exact alarms.
 
 | Part | File |
 | --- | --- |
-| Android Auto service and screen | `modules/qu-widgets/android/src/main/java/net/qustudent/widgets/car/` |
+| Car data in the snapshot | `src/lib/carData.ts` (tests: `tests/lib/carData.test.ts`) |
+| Android Auto | `modules/qu-widgets/android/src/main/java/net/qustudent/widgets/car/` |
+| Notebook page pictures (Android) | `src/notebook/export/carPages.ts` → `notebooks/<id>/car/<n>.png` |
 | CarPlay scene | `modules/qu-widgets/ios/CarPlaySceneDelegate.swift` |
+| Before-lecture alert | `car/LectureAlerts.kt` (Android), `src/lib/lectureAlerts.ts` (iOS) |
 | On/off switches | `plugins/withCarApps.ts`, set in `app.json` |
 
 ## Turning it on or off
@@ -21,11 +46,17 @@ Turned on, `app.json` has:
 ```json
 ["./plugins/withCarApps", {
   "androidAuto": true,
+  "carNotebooks": true,
   "carPlayEntitlement": "com.apple.developer.carplay-driving-task"
 }]
 ```
 
-Leave out a key, or set `androidAuto` to `false`, and that platform is built exactly as before.
+- `carNotebooks` adds the Android Auto notebooks tab. Google's rules for places apps allow no pictures
+  other than icons and driving aids (quality rule IU-1), so it has its own switch: if the car review
+  objects, set it to `false` and the rest stays. The app saves page pictures only on phones where the
+  car screen has been opened with the tab on.
+- Leave out a key, or set `androidAuto` to `false`, and that platform is built exactly as before.
+
 `android/` is generated, so after changing `androidAuto` run `npx expo prebuild --platform android --no-install`
 again before a local build. It rebuilds `android/` from scratch: set `versionCode` again in
 `android/app/build.gradle` afterwards (it goes back to 1), and put back `package.json`'s `android`
@@ -50,20 +81,25 @@ and `ios` scripts, which it rewrites. EAS builds run prebuild themselves.
    ```
 5. QU Student appears in the car's app launcher.
 
+A real car only shows the app when Google Play installed it (Android Auto 18 rejects sideloaded car
+apps), so test in a car through the Play internal testing track.
+
 ### Send it to Google
 
 - **Ship it as its own release.** Google reviews Android Auto by hand and holds *every* update of the
-  app until that review passes. If it is turned down, set `androidAuto` to `false` and ship the update
-  without it.
+  app until that review passes. If it is turned down, set `androidAuto` (or just `carNotebooks`) to
+  `false` and ship the update without it.
 - In Play Console, add **Android Auto** under *Advanced settings › Form factors* and accept the
   Android Auto terms. Google's car review starts only after this.
 - Upload the build to the **closed testing** track first. That gets the car review without touching
   production.
 - Review notes to paste:
 
-  > QU Student's Android Auto screen is a place list (category POI): it lists the student's lectures
-  > for the day, with the building of each one, and tapping a lecture starts navigation to that
-  > building on the Qassim University campus. There is no typing, no long text and no media.
+  > QU Student's Android Auto screen is a place app (category POI) for university students: the
+  > Lectures tab lists the day's lectures with the building of each one, and tapping the arrow starts
+  > navigation to that building on the Qassim University campus. The Tasks and Calendar tabs show what
+  > is due today and the university's calendar dates, in short lines; there is no typing and no media.
+  > Task notes and the notebooks tab open only while parked.
   > To see it with data: open the app, go to Home › الاستيراد من البوابة, and press and hold the title
   > "استيراد المقررات" / "Import courses" for 3 seconds. This loads sample sections with rooms.
   > On Friday and Saturday (the Saudi weekend) the screen shows Sunday's lectures.
@@ -74,35 +110,39 @@ The CarPlay screen needs the entitlement Apple granted. Without it in the provis
 iPhone build cannot be signed.
 
 1. Apple granted the **driving task** category, so turned on, `app.json` has
-   `"carPlayEntitlement": "com.apple.developer.carplay-driving-task"`. Driving-task apps may use lists,
-   grids, information and point-of-interest screens. This one is a single list.
+   `"carPlayEntitlement": "com.apple.developer.carplay-driving-task"`. Driving-task apps may use tab
+   bars, lists, grids, information and point-of-interest screens, at most two screens deep (three from
+   iOS 26.4): a tab, then a details screen.
 2. EAS can't add CarPlay entitlements to the profiles it makes. In the developer website, make an
    **App Store** provisioning profile for `net.qustudent.app` and pick the CarPlay entitlement under
    *Additional Entitlements*. Then give it to EAS with `npx eas-cli credentials` (iOS › production ›
    Provisioning Profile › upload). The widget, Share and Safari extensions keep their own profiles.
-3. Build with EAS as usual. Test it on a real CarPlay car or head unit, or in Xcode's iOS Simulator
-   (I/O › External Displays › CarPlay) on a Mac.
+3. Build with EAS as usual (this machine has no Xcode, so the Swift is first compiled there). Test it
+   on a real CarPlay car or head unit, or in Xcode's iOS Simulator (I/O › External Displays › CarPlay)
+   on a Mac.
 4. Add this paragraph to the end of the App Review notes in `store.config.json` (it relies on the
    sample-sections step the notes already explain), and send them with `npx eas-cli metadata:push`
    along with the build that has CarPlay:
 
-   > CarPlay (driving task): the CarPlay screen lists the student's lectures for the day with the
-   > building of each one, and tapping a lecture opens Maps with directions to that building on campus.
-   > There is no typing, no long text and no media. With the sample sections loaded as above, it shows
-   > today's lectures; on Friday and Saturday (the Saudi weekend) it shows Sunday's.
+   > CarPlay (driving task): the Lectures tab lists the student's lectures for the day with the
+   > building of each one, and a lecture's Navigate button opens Maps with directions to that building on
+   > campus. The Tasks and Calendar tabs show what is due today and the university's calendar dates in
+   > short lines. There is no typing, no long text and no media. With the sample sections loaded as
+   > above, it shows today's lectures; on Friday and Saturday (the Saudi weekend) it shows Sunday's.
 
 **Check first in the car:** the CarPlay scene is added beside the phone's scene, which stays
 single-window (`UIApplicationSupportsMultipleScenes: false`). Confirm the CarPlay screen connects with
 that setting. If it doesn't, the setting has to be `true`, and the app must then be checked on the iPad,
 where `true` also allows several windows.
 
-## Why lectures only
+## Review risk
 
 - **Google:** the allowed Android Auto app types are media, messaging, navigation, places (POI),
   smart home (IoT) and weather. The car quality rules say an app "must not include features outside
-  the app types intended for cars". Showing lectures as places to drive to fits POI. A homework list
-  doesn't fit any type.
-- **Apple:** CarPlay apps are limited to the categories in the granted entitlement. Driving-related
-  content (where to go next) fits best. Reading homework while driving does not.
+  the app types intended for cars". Lectures as places to drive to fit POI; the Tasks, Calendar and
+  Notebooks tabs go beyond it, and the notebooks' pictures break IU-1. They were added knowing this
+  (December 2026): if the review objects, turn off `carNotebooks` first, then the car screen.
+- **Apple:** CarPlay apps are limited to the categories in the granted entitlement, for tasks that help
+  with the drive. The Tasks and Calendar tabs may be questioned the same way.
 - On iPhone, the Tasks, Timetable and Countdown **widgets** already appear on the CarPlay dashboard
   (iOS 26 and later), with or without this CarPlay screen.

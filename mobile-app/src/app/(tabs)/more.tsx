@@ -49,14 +49,17 @@ export default function MoreScreen() {
   const { importedAt, clearAll, settings, setSettings } = useAppData();
   const tablet = useIsTablet();
 
-  /** Turning the after-lecture question on needs notifications; without them it stays off. */
-  const setLectureFollowUp = async (on: boolean) => {
+  /**
+   * Turning a lecture notification on (the after-lecture question, the before-lecture alert) needs
+   * notifications; without them it stays off.
+   */
+  const setLectureNotification = async (key: 'lectureFollowUp' | 'lectureAlert', on: boolean) => {
     if (!on) {
-      setSettings({ lectureFollowUp: false });
+      setSettings({ [key]: false });
       return;
     }
     if (await ensureReminderPermission()) {
-      setSettings({ lectureFollowUp: true });
+      setSettings({ [key]: true });
       return;
     }
     Alert.alert(
@@ -200,7 +203,19 @@ export default function MoreScreen() {
                   'A notification when a lecture ends: anything to add to your tasks? Not on holidays.',
                 )}
                 value={settings.lectureFollowUp}
-                onChange={(on) => void setLectureFollowUp(on)}
+                onChange={(on) => void setLectureNotification('lectureFollowUp', on)}
+              />
+            )}
+            {Platform.OS === 'web' ? null : (
+              <ToggleItem
+                icon="clock"
+                title={tr('نبّهني قبل كل محاضرة', 'Alert me before every lecture')}
+                subtitle={tr(
+                  'قبلها بـ15 دقيقة، مع القاعة وزر الملاحة. يظهر في السيارة أيضاً. لا يصل في الإجازات.',
+                  '15 minutes before, with the room and a Navigate button. Shows in the car too. Not on holidays.',
+                )}
+                value={settings.lectureAlert}
+                onChange={(on) => void setLectureNotification('lectureAlert', on)}
               />
             )}
           </Group>

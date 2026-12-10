@@ -7,6 +7,7 @@ import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { Button, Card, IconButton, ScreenHeader, Tag } from '@/components/ui';
 import { isEnglish, tr } from '@/lib/i18n';
+import { eventKind, isExamEvent, shortEventTitle, type EventKind } from '@/lib/calendar/eventKind';
 import { CALENDAR_URL, type CalendarEvent, type CalendarSection } from '@/lib/calendar/parse';
 import { dateOf, daysFromToday, inDaysLabel, timingOf, useAcademicCalendar } from '@/lib/calendar/useAcademicCalendar';
 import { addDays, arabicDate, arabicMonth } from '@/lib/export/dates';
@@ -42,36 +43,7 @@ const subtitleOf = (title: string) =>
     .replace(/\s*—\s*المرحلة الجامعية\s*$/, '')
     .replace(/^لبرامج الدراسات العليا\s*—\s*/, '');
 
-const isExam = (e: CalendarEvent) => /اختبار|الاختبارات/.test(e.title);
-
-/**
- * The official title cut down to its first clause, without the academic year or the
- * "at the end of Thursday" note: "إجازة الخريف بنهاية دوام يوم الخميس" → "إجازة الخريف".
- * The full title stays in the "All events" list and in the screen-reader label.
- */
-const shortTitle = (title: string) => {
-  const short = title
-    .split(/[،,]/)[0]
-    .replace(/\s*من العام الجامعي\s*[\d/–-]+\s*هـ?/, '')
-    .replace(/\s*بنهاية دوام يوم\s*\S+/, '')
-    .trim();
-  return short || title;
-};
-
-type Kind = 'study' | 'deadline' | 'holiday' | 'exam' | 'reg';
-
-const kindOf = (e: CalendarEvent): Kind =>
-  e.holiday
-    ? 'holiday'
-    : isExam(e)
-      ? 'exam'
-      : /تحويل|تسجيل|تخصيص/.test(e.title)
-        ? 'reg'
-        : e.end
-          ? 'deadline'
-          : 'study';
-
-const KIND: Record<Kind, { fg: string; bg: string; bar: string }> = {
+const KIND: Record<EventKind, { fg: string; bg: string; bar: string }> = {
   study: { fg: colors.accentDark, bg: colors.accentTint, bar: colors.accent },
   deadline: { fg: colors.warning, bg: colors.warningSoft, bar: colors.warningBar },
   holiday: { fg: colors.success, bg: colors.successSoft, bar: colors.successBar },
@@ -302,8 +274,8 @@ function BreakHero({ b }: { b: Break }) {
       accessibilityLabel={`${backEvent.title}${tr('، ', ', ')}${left} ${daysNoun(left)} ${tr('حتى العودة للدراسة', 'until classes resume')}`}>
       <AppText size={12.5} weight="semibold" color={colors.success}>
         {b.started
-          ? tr(`أنت في ${shortTitle(backEvent.title)}`, `You are on ${shortTitle(backEvent.title)}`)
-          : tr(`${shortTitle(backEvent.title)} تبدأ بنهاية دوام اليوم`, `${shortTitle(backEvent.title)} starts after classes today`)}
+          ? tr(`أنت في ${shortEventTitle(backEvent.title)}`, `You are on ${shortEventTitle(backEvent.title)}`)
+          : tr(`${shortEventTitle(backEvent.title)} تبدأ بنهاية دوام اليوم`, `${shortEventTitle(backEvent.title)} starts after classes today`)}
       </AppText>
       <View style={[styles.bigRow, { flexDirection: row }]}>
         <AppText size={48} weight="bold" color={colors.success} style={styles.bigNum}>
@@ -352,7 +324,7 @@ function NextHero({ event }: { event: CalendarEvent }) {
         </AppText>
       </View>
       <AppText size={15} weight="bold" color="#FFFFFF">
-        {shortTitle(event.title)}
+        {shortEventTitle(event.title)}
       </AppText>
       <AppText size={12} color="#CFEAF0">
         {wd(event.start.weekday)} {arabicDate(dateOf(event.start.iso))}
@@ -369,8 +341,8 @@ function WindowCard({ event }: { event: CalendarEvent }) {
   const total = Math.max(1, daysFromToday(end.iso) - daysFromToday(event.start.iso) + 1);
   const used = (total - left) / total;
   const hot = left <= 3;
-  const k = KIND[kindOf(event)];
-  const closesWord = kindOf(event) === 'exam' ? tr('تنتهي', 'Ends') : tr('يُغلق', 'Closes');
+  const k = KIND[eventKind(event)];
+  const closesWord = eventKind(event) === 'exam' ? tr('تنتهي', 'Ends') : tr('يُغلق', 'Closes');
   return (
     <View
       style={styles.window}
@@ -378,7 +350,7 @@ function WindowCard({ event }: { event: CalendarEvent }) {
       accessibilityLabel={`${event.title}${tr('، ', ', ')}${closesWord} ${wd(end.weekday)} ${arabicDate(dateOf(end.iso))}${tr('، ', ', ')}${inDaysLabel(left)}`}>
       <View style={[styles.windowTop, { flexDirection: row }]}>
         <AppText size={14} weight="semibold" style={{ flex: 1 }}>
-          {shortTitle(event.title)}
+          {shortEventTitle(event.title)}
         </AppText>
         <Tag label={left <= 0 ? tr('آخر يوم', 'Last day') : inDaysLabel(left)} tone={hot ? 'danger' : 'muted'} />
       </View>
@@ -402,7 +374,7 @@ function Meter({ used, color, track }: { used: number; color: string; track: str
 function EventRow({ event }: { event: CalendarEvent }) {
   const timing = timingOf(event.start.iso, event.end?.iso);
   const start = dateOf(event.start.iso);
-  const exam = isExam(event);
+  const exam = isExamEvent(event);
   const days = daysFromToday(event.start.iso);
   return (
     <View

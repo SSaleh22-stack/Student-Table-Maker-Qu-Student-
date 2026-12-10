@@ -52,5 +52,11 @@
         <action android:name="android.intent.action.TIMEZONE_CHANGED" />
       </intent-filter>
     </receiver>
+
+    <!-- The before-lecture alert (car/LectureAlerts.kt): one alarm for the next lecture's alert. -->
+    <receiver
+      android:name="net.qustudent.widgets.car.LectureAlertReceiver"
+      android:enabled="@bool/qw_widgets_enabled"
+      android:exported="false" />
   </application>
 </manifest>

@@ -7,12 +7,14 @@
  * - The snapshot is written again when the timetable, the tasks or the language change, and on
  *   every return to the foreground (a newly saved academic calendar is picked up then).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { readSavedCalendarSections } from '@/lib/calendar/useAcademicCalendar';
+import { carNotebookKey } from '@/lib/carData';
 import { useLang } from '@/lib/i18n';
 import { buildWidgetSnapshot } from '@/lib/widgets';
+import { indexStore, loadIndex } from '@/notebook/store/indexStore';
 import { useAppData } from '@/store/AppData';
 import { useTasks } from '@/store/Tasks';
 
@@ -27,7 +29,19 @@ export function WidgetSync() {
 }
 
 function Sync() {
-  const { ready, chosen } = useAppData();
+  const { ready, chosen, absence, settings } = useAppData();
+  const lectureAlert = settings.lectureAlert;
+  // The car's notebooks tab (المذكرات) lists the notebook index. It is saved often while a notebook
+  // is written in, so the snapshot follows only what the car shows of it (carNotebookKey).
+  const notebookIndex = useSyncExternalStore(indexStore.subscribe, indexStore.getSnapshot);
+  const notebookKey = useMemo(() => carNotebookKey(notebookIndex.entries), [notebookIndex]);
+  const notebooks = useRef(notebookIndex.entries);
+  useEffect(() => {
+    notebooks.current = notebookIndex.entries;
+  });
+  useEffect(() => {
+    loadIndex();
+  }, []);
   // `saved`, not `loaded`: while the saved tasks could not be read, the widget ticks stay queued and
   // no empty list is written over the widgets.
   const { saved, tasks, applyWidgetToggles } = useTasks();
@@ -58,13 +72,14 @@ function Sync() {
     const timer = setTimeout(async () => {
       const calendar = await readSavedCalendarSections();
       if (cancelled) return;
-      setWidgetSnapshot(JSON.stringify(buildWidgetSnapshot({ lang, chosen, tasks, calendar })));
+      const car = { absence, notebooks: notebooks.current, lectureAlert };
+      setWidgetSnapshot(JSON.stringify(buildWidgetSnapshot({ lang, chosen, tasks, calendar, car })));
     }, WRITE_DELAY_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [ready, saved, chosen, tasks, lang, wake]);
+  }, [ready, saved, chosen, tasks, lang, wake, absence, notebookKey, lectureAlert]);
 
   return null;
 }
