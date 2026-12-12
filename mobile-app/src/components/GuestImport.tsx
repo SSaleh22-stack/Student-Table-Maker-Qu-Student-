@@ -35,7 +35,9 @@ import {
   type GuestStep,
 } from '@/lib/portal/guest';
 import { isManualCourse } from '@/lib/manualCourses';
-import { loadPlan, planCode, type Plan } from '@/lib/portal/plans';
+import { loadBackupCourses, loadBackupDirectory, type BackupCourses, type BackupDirectory } from '@/lib/portal/backup';
+import { durationWords, formatTaskDate, formatTime, todayKey } from '@/lib/tasks';
+import { loadPlan, normalizeName, planCode, type Plan } from '@/lib/portal/plans';
 import { row, textStart } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
@@ -51,14 +53,21 @@ const SHORT_WINDOW = 520;
 const EMPTY_PICK: GuestPick = { campus: '', degree: '', collegeId: '', major: '', term: '' };
 
 type Load<T> = { kind: 'loading' } | { kind: 'ready'; value: T } | { kind: 'error'; failure: GuestFailure };
+/** Sections from the QU Student server's backup copy (lib/portal/backup.ts), not read from QU just now */
+interface Saved {
+  savedAt: number;
+  terms: GuestOption[];
+  plan: Plan | null;
+}
 type Phase =
   | { kind: 'idle' }
   | { kind: 'loading' }
-  | { kind: 'error'; failure: GuestFailure }
+  /** QU couldn't be read; `backup`: the server's copy to offer instead (ask first) */
+  | { kind: 'error'; failure: GuestFailure; backup?: BackupCourses | null }
   | { kind: 'empty'; term: string }
   /** «اختر المقررات»: the term's offered sections, before importing */
-  | { kind: 'pick'; all: Course[]; term: string }
-  | { kind: 'done'; courses: Course[]; lost: Course[]; all: Course[]; term: string };
+  | { kind: 'pick'; all: Course[]; term: string; saved?: Saved }
+  | { kind: 'done'; courses: Course[]; lost: Course[]; all: Course[]; term: string; saved?: Saved };
 type Sheet = 'campus' | 'degree' | 'major' | 'term' | null;
 
 /** "تخصص واحد", "تخصصان", "3 تخصصات", "11 تخصصًا" (as lib/courses.ts counts sections and courses) */
@@ -70,6 +79,21 @@ const majorsLabel = (n: number): string => {
 };
 
 const failureOf = (e: unknown): GuestFailure => (e instanceof GuestError ? e.kind : 'portal');
+
+/** «قبل 3 أيام», «قبل ساعتين», «قبل أقل من ساعة» */
+const savedAgo = (savedAt: number, now = Date.now()): string => {
+  const hours = Math.floor(Math.max(0, now - savedAt) / 3600_000);
+  if (hours < 1) return tr('قبل أقل من ساعة', 'less than an hour ago');
+  const minutes = hours < 24 ? hours * 60 : Math.floor(hours / 24) * 1440;
+  return tr(`قبل ${durationWords(minutes)}`, `${durationWords(minutes)} ago`);
+};
+
+/** «الأربعاء، 9 ديسمبر، 4:10 م» («أمس، …» when recent) */
+const savedWhen = (savedAt: number): string => {
+  const d = new Date(savedAt);
+  const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return tr(`${formatTaskDate(todayKey(d))}، ${formatTime(hhmm)}`, `${formatTaskDate(todayKey(d))}, ${formatTime(hhmm)}`);
+};
 const keyOf = (p: GuestPick) => [p.campus, p.degree, p.collegeId, p.major, p.term].join('|');
 const labelOf = (list: GuestOption[] | undefined, value: string) => list?.find((o) => o.value === value)?.label ?? '';
 
@@ -108,6 +132,17 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
   const [savedCourses, setSavedCourses] = useState<Record<string, string[]>>({});
   /** The read of the picked major and term, shared by the term list and «جلب المقررات». */
   const reading = useRef<{ key: string; promise: Promise<GuestCourses> } | null>(null);
+  /** The server's backup of the campus, degree and major lists, read once when QU can't be (lib/portal/backup.ts) */
+  const backupDir = useRef<Promise<BackupDirectory | null> | null>(null);
+  const directory = () => {
+    if (!backupDir.current) {
+      backupDir.current = loadBackupDirectory().then((d) => {
+        if (!d) backupDir.current = null;
+        return d;
+      });
+    }
+    return backupDir.current;
+  };
 
   const campusLabel = labelOf(lists.kind === 'ready' ? lists.value.campuses : undefined, pick.campus);
   const listKey = `${pick.campus}|${pick.degree}`;
@@ -163,20 +198,27 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (!restored) return;
     let live = true;
-    loadGuestLists().then(
-      (value) => {
-        if (!live) return;
-        setLists({ kind: 'ready', value });
-        setPick((p) => ({
-          ...p,
-          campus: value.campuses.some((o) => o.value === p.campus) ? p.campus : value.campuses[0].value,
-          degree: value.degrees.some((o) => o.value === p.degree)
-            ? p.degree
-            : (value.degrees.find((o) => o.label.includes('بكالوريوس')) ?? value.degrees[0]).value,
-        }));
-      },
-      (e) => live && setLists({ kind: 'error', failure: failureOf(e) }),
-    );
+    // QU first; when it can't be read, the server's backup of the lists.
+    loadGuestLists()
+      .catch(async (e) => {
+        const dir = await directory();
+        if (!dir) throw e;
+        return { campuses: dir.campuses, degrees: dir.degrees };
+      })
+      .then(
+        (value) => {
+          if (!live) return;
+          setLists({ kind: 'ready', value });
+          setPick((p) => ({
+            ...p,
+            campus: value.campuses.some((o) => o.value === p.campus) ? p.campus : value.campuses[0].value,
+            degree: value.degrees.some((o) => o.value === p.degree)
+              ? p.degree
+              : (value.degrees.find((o) => o.label.includes('بكالوريوس')) ?? value.degrees[0]).value,
+          }));
+        },
+        (e) => live && setLists({ kind: 'error', failure: failureOf(e) }),
+      );
     return () => {
       live = false;
     };
@@ -187,17 +229,23 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     if (!pick.campus || !pick.degree) return;
     let live = true;
     const key = `${pick.campus}|${pick.degree}`;
-    loadGuestMajors(pick.campus, pick.degree).then(
-      (value) => {
-        if (!live) return;
-        setMajorsRead({ key, load: { kind: 'ready', value } });
-        // A major this campus and degree don't offer is dropped.
-        setPick((p) =>
-          p.major && !value.majors.some((m) => m.collegeId === p.collegeId && m.name === p.major) ? { ...p, collegeId: '', major: '', term: '' } : p,
-        );
-      },
-      (e) => live && setMajorsRead({ key, load: { kind: 'error', failure: failureOf(e) } }),
-    );
+    loadGuestMajors(pick.campus, pick.degree)
+      .catch(async (e) => {
+        const found = (await directory())?.majors[key];
+        if (!found) throw e;
+        return found;
+      })
+      .then(
+        (value) => {
+          if (!live) return;
+          setMajorsRead({ key, load: { kind: 'ready', value } });
+          // A major this campus and degree don't offer is dropped.
+          setPick((p) =>
+            p.major && !value.majors.some((m) => m.collegeId === p.collegeId && m.name === p.major) ? { ...p, collegeId: '', major: '', term: '' } : p,
+          );
+        },
+        (e) => live && setMajorsRead({ key, load: { kind: 'error', failure: failureOf(e) } }),
+      );
     return () => {
       live = false;
     };
@@ -208,14 +256,21 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     if (!pick.major) return;
     let live = true;
     const key = majorKey;
-    read(pick).then(
-      (r) => {
-        if (!live) return;
-        setTermsRead({ key, load: { kind: 'ready', value: r.terms } });
-        setPick((p) => (p.term === r.term || r.terms.some((t) => t.value === p.term) ? p : { ...p, term: r.term }));
-      },
-      (e) => live && setTermsRead({ key, load: { kind: 'error', failure: failureOf(e) } }),
-    );
+    read(pick)
+      .catch(async (e) => {
+        // QU can't be read: the terms of the server's copy (its sections are only used if the student agrees).
+        const backup = await loadBackupCourses(pick);
+        if (!backup) throw e;
+        return backup;
+      })
+      .then(
+        (r) => {
+          if (!live) return;
+          setTermsRead({ key, load: { kind: 'ready', value: r.terms } });
+          setPick((p) => (p.term === r.term || r.terms.some((t) => t.value === p.term) ? p : { ...p, term: r.term }));
+        },
+        (e) => live && setTermsRead({ key, load: { kind: 'error', failure: failureOf(e) } }),
+      );
     return () => {
       live = false;
     };
@@ -239,13 +294,34 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
   }, [majorKey, degreeLabel]);
   const plan = planRead?.key === majorKey ? planRead.plan : undefined;
 
-  const importPicked = (all: Course[], term: string, codes: string[]) => {
+  const importPicked = (all: Course[], term: string, codes: string[], saved?: Saved) => {
     const wanted = new Set(codes);
     const courses = codes.length ? all.filter((c) => wanted.has(planCode(c.code))) : all;
     const next = { ...savedCourses, [majorKey]: codes };
     setSavedCourses(next);
     AsyncStorage.setItem(COURSES_KEY, JSON.stringify(next)).catch(() => {});
-    setPhase({ kind: 'done', courses, lost: importCourses(courses), all, term });
+    setPhase({ kind: 'done', courses, lost: importCourses(courses), all, term, saved });
+  };
+
+  /** The server's copy, after the student chose it on the error screen. */
+  const takeBackup = (backup: BackupCourses) => {
+    setPick((p) => ({ ...p, term: backup.term }));
+    setPhase({ kind: 'pick', all: backup.courses, term: backup.term, saved: { savedAt: backup.savedAt, terms: backup.terms, plan: backup.plan } });
+  };
+
+  /** «تحديث» on the saved copy: QU again; true when it answered (the picker then shows QU's sections). */
+  const refreshFromQu = async (term: string): Promise<boolean> => {
+    reading.current = null;
+    try {
+      const r = await read({ ...pick, term });
+      if (!r.courses.length) return false;
+      setTermsRead({ key: majorKey, load: { kind: 'ready', value: r.terms } });
+      setPick((p) => ({ ...p, term: r.term }));
+      setPhase({ kind: 'pick', all: r.courses, term: r.term });
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const update = (change: Partial<GuestPick>) => {
@@ -272,8 +348,13 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
       setPhase({ kind: 'pick', all: r.courses, term: r.term });
     } catch (e) {
       const failure = failureOf(e);
-      if (failure === 'noMajor') setPick((cur) => ({ ...cur, collegeId: '', major: '', term: '' }));
-      setPhase({ kind: 'error', failure });
+      if (failure === 'noMajor') {
+        setPick((cur) => ({ ...cur, collegeId: '', major: '', term: '' }));
+        setPhase({ kind: 'error', failure });
+        return;
+      }
+      // QU can't be read: offer the server's copy (14 days at most), if it has one.
+      setPhase({ kind: 'error', failure, backup: await loadBackupCourses(p) });
     }
   };
 
@@ -298,19 +379,23 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     value || (load?.kind === 'loading' ? tr('جارٍ التحميل…', 'Loading…') : empty);
 
   if (phase.kind === 'pick') {
+    const saved = phase.saved;
     return (
       <PlanPicker
         major={pick.major}
-        termLabel={labelOf(termList, phase.term)}
+        termLabel={labelOf(termList, phase.term) || labelOf(saved?.terms, phase.term)}
         courses={withKept(phase.all)}
-        plan={plan}
+        plan={plan ?? saved?.plan ?? plan}
         initial={savedCourses[majorKey] ?? []}
         inTimetable={inTimetable}
+        savedAgo={saved ? savedAgo(saved.savedAt) : undefined}
+        onRefresh={saved ? () => refreshFromQu(phase.term) : undefined}
         onBack={() => setPhase({ kind: 'idle' })}
-        onImport={(codes) => importPicked(withKept(phase.all), phase.term, codes)}
+        onImport={(codes) => importPicked(withKept(phase.all), phase.term, codes, saved)}
       />
     );
   }
+  const backup = phase.kind === 'error' ? phase.backup : null;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
@@ -373,9 +458,29 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
 
         {loading ? (
           <Progress step={step} termLabel={termLabel} />
+        ) : backup ? (
+          <>
+            <Note icon="wifi" tone="danger">
+              {tr('تعذّر الوصول إلى موقع الجامعة الآن.', 'The university website can’t be reached right now.')}
+            </Note>
+            <View style={[styles.savedCard, { flexDirection: row }]}>
+              <Icon name="cloud" size={18} color={colors.accent} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <AppText size={13.5} weight="semibold">
+                  {tr('توجد نسخة محفوظة من مقررات هذا التخصص', 'There’s a saved copy of this major’s courses')}
+                </AppText>
+                <AppText size={12.5} color={colors.muted}>
+                  {tr(`آخر تحديث لها ${savedAgo(backup.savedAt)} · ${savedWhen(backup.savedAt)}`, `Last updated ${savedAgo(backup.savedAt)} · ${savedWhen(backup.savedAt)}`)}
+                </AppText>
+              </View>
+            </View>
+          </>
         ) : phase.kind === 'error' || pageFailure ? (
           <Note icon={(phase.kind === 'error' ? phase.failure : pageFailure) === 'network' ? 'wifi' : 'alert'} tone="danger">
-            {failureText(phase.kind === 'error' ? phase.failure : pageFailure!)}
+            {failureText(phase.kind === 'error' ? phase.failure : pageFailure!) +
+              ((phase.kind === 'error' ? phase.failure : pageFailure) === 'noMajor'
+                ? ''
+                : tr(' ولا توجد نسخة محفوظة لهذا التخصص من آخر 14 يومًا.', ' There’s no saved copy of this major from the last 14 days.'))}
           </Note>
         ) : phase.kind === 'empty' ? (
           <Note icon="alert" tone="warn">
@@ -395,7 +500,12 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
       </ScrollView>
 
       <View style={styles.bottom}>
-        {phase.kind === 'error' || pageFailure ? (
+        {backup ? (
+          <>
+            <Button label={tr(`استخدام نسخة ${savedAgo(backup.savedAt)}`, `Use the copy from ${savedAgo(backup.savedAt)}`)} icon="cloud" onPress={() => takeBackup(backup)} />
+            <Button label={tr('إعادة المحاولة', 'Try again')} icon="refresh" variant="outline" onPress={retry} />
+          </>
+        ) : phase.kind === 'error' || pageFailure ? (
           <Button label={tr('إعادة المحاولة', 'Try again')} icon="refresh" onPress={retry} />
         ) : otherTerm ? (
           <Button
@@ -458,12 +568,20 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
           lost={phase.lost}
           lostReason="notPicked"
           short={win.height < SHORT_WINDOW}
-          notice={tr(
-            'فترات الاختبار لا تظهر بدون تسجيل الدخول. لإضافتها، استورد مرة أخرى بتسجيل الدخول.',
-            'Exam periods don’t show without signing in. To add them, import again by signing in.',
-          )}
+          notice={
+            (phase.saved
+              ? tr(
+                  `هذه المقررات من نسخة محفوظة، آخر تحديث لها ${savedAgo(phase.saved.savedAt)}، فقد تكون حالة الشعب تغيّرت. `,
+                  `These courses come from a saved copy, last updated ${savedAgo(phase.saved.savedAt)}, so sections may have changed. `,
+                )
+              : '') +
+            tr(
+              'فترات الاختبار لا تظهر بدون تسجيل الدخول. لإضافتها، استورد مرة أخرى بتسجيل الدخول.',
+              'Exam periods don’t show without signing in. To add them, import again by signing in.',
+            )
+          }
           onDone={() => router.dismissTo('/timetable')}
-          onAgain={() => setPhase({ kind: 'pick', all: phase.all, term: phase.term })}
+          onAgain={() => setPhase({ kind: 'pick', all: phase.all, term: phase.term, saved: phase.saved })}
           againLabel={tr('تغيير المقررات', 'Change the courses')}
         />
       ) : null}
@@ -617,7 +735,11 @@ function MajorSheet({
   );
 }
 
-/** The sheet's search and list (mounted while the sheet is open, so each opening starts unfiltered). */
+/**
+ * The sheet's search and list (mounted while the sheet is open, so each opening starts unfiltered).
+ * Each college is a section that opens and closes; only the chosen major's college starts open, and
+ * a search opens every college with a match (hiding the rest).
+ */
 function MajorList({
   colleges,
   majors,
@@ -634,15 +756,25 @@ function MajorList({
   onClose: () => void;
 }) {
   const [q, setQ] = useState('');
+  const [open, setOpen] = useState<Set<string>>(() => new Set(collegeId ? [collegeId] : []));
+  const query = normalizeName(q);
   const groups = useMemo(() => {
-    const query = q.trim();
     return colleges
       .map((c) => ({
         college: c,
-        majors: majors.filter((m) => m.collegeId === c.id && (!query || c.name.includes(query) || m.name.includes(query))),
+        majors: majors.filter(
+          (m) => m.collegeId === c.id && (!query || normalizeName(c.name).includes(query) || normalizeName(m.name).includes(query)),
+        ),
       }))
       .filter((g) => g.majors.length > 0);
-  }, [colleges, majors, q]);
+  }, [colleges, majors, query]);
+  const toggle = (id: string) =>
+    setOpen((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   return (
     <>
@@ -664,31 +796,42 @@ function MajorList({
         </AppText>
       ) : (
         <View style={[styles.list, { marginBottom: 8 }]}>
-          {groups.map((g) => (
-            <View key={g.college.id}>
-              <View style={[styles.collegeHead, { flexDirection: row }]}>
-                <AppText size={12.5} weight="bold" color={colors.muted} style={{ flex: 1 }}>
-                  {g.college.name}
-                </AppText>
-                <AppText size={11.5} color={colors.faint}>
-                  {majorsLabel(g.majors.length)}
-                </AppText>
+          {groups.map((g, gi) => {
+            const expanded = !!query || open.has(g.college.id);
+            return (
+              <View key={g.college.id}>
+                <Pressable
+                  onPress={() => toggle(g.college.id)}
+                  disabled={!!query}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded }}
+                  style={[styles.collegeHead, gi > 0 && styles.collegeGap, { flexDirection: row }]}>
+                  <AppText size={13.5} weight="bold" color={colors.muted} style={{ flex: 1 }}>
+                    {g.college.name}
+                  </AppText>
+                  <AppText size={11.5} color={colors.faint}>
+                    {majorsLabel(g.majors.length)}
+                  </AppText>
+                  {!query ? <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={18} color={colors.faint} /> : null}
+                </Pressable>
+                {expanded
+                  ? g.majors.map((m, i) => (
+                      <View key={`${m.collegeId}-${m.index}`}>
+                        {i > 0 ? <View style={styles.divider} /> : null}
+                        <Choice
+                          label={m.name}
+                          selected={m.collegeId === collegeId && m.name === major}
+                          onPress={() => {
+                            onPick(m);
+                            onClose();
+                          }}
+                        />
+                      </View>
+                    ))
+                  : null}
               </View>
-              {g.majors.map((m, i) => (
-                <View key={`${m.collegeId}-${m.index}`}>
-                  {i > 0 ? <View style={styles.divider} /> : null}
-                  <Choice
-                    label={m.name}
-                    selected={m.collegeId === collegeId && m.name === major}
-                    onPress={() => {
-                      onPick(m);
-                      onClose();
-                    }}
-                  />
-                </View>
-              ))}
-            </View>
-          ))}
+            );
+          })}
         </View>
       )}
     </>
@@ -735,9 +878,11 @@ const styles = StyleSheet.create({
   note: { gap: 8, padding: 12, borderRadius: 14, alignItems: 'flex-start' },
   progress: { gap: 10, padding: 14, borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   stepDot: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  bottom: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+  savedCard: { gap: 10, padding: 14, borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'flex-start' },
+  bottom: { gap: 8, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
   list: { borderRadius: 18, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
-  collegeHead: { alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: colors.surfaceMuted },
+  collegeHead: { alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 11, backgroundColor: colors.surfaceMuted },
+  collegeGap: { borderTopWidth: 1, borderTopColor: colors.border },
   choice: { alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   radioOn: { backgroundColor: colors.accent, borderColor: colors.accent },

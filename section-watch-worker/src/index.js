@@ -24,6 +24,7 @@ import { DurableObject } from 'cloudflare:workers';
 
 import { displayCode } from '../../mobile-app/src/lib/courseCode.ts';
 import { cleanWatches, findChanges, watchedCodes } from '../../mobile-app/src/lib/sectionWatch.ts';
+import { backupRoute } from './backup.js';
 import { noteFailure } from './failures.js';
 import { fetchOffered } from './portal.js';
 import { changeMessages, isPushToken, lostMessage, sendPush, signedOutMessage } from './push.js';
@@ -192,9 +193,24 @@ export class Watcher extends DurableObject {
   }
 }
 
+export { Backup } from './backup.js';
+
 export default {
+  /** Every 6 hours: keeps the backup's 48-hour cycle going (./backup.js). */
+  async scheduled(_event, env) {
+    await env.BACKUP.get(env.BACKUP.idFromName('backup')).ensure();
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
+    // The offered courses backup: public, read-only, for the app's no-sign-in import (./backup.js).
+    if (request.method === 'GET' && url.pathname.startsWith('/v1/backup/')) {
+      if (env.LIMITER) {
+        const { success } = await env.LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'unknown' });
+        if (!success) return json({ ok: false, error: 'busy' }, 429);
+      }
+      return (await backupRoute(url, env)) ?? json({ ok: false, error: 'not-found' }, 404);
+    }
     if (request.method !== 'POST' || !['/v1/watch', '/v1/status', '/v1/stop'].includes(url.pathname)) {
       return json({ ok: false, error: 'not-found' }, 404);
     }

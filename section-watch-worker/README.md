@@ -10,6 +10,16 @@ A student taps the bell on a course (or on one closed section) and picks what to
 
 The page is read with the same extractor as the extension and the app (`src/content/extractCourses.ts`), on a DOM from linkedom. The change check is the app's own (`mobile-app/src/lib/sectionWatch.ts`).
 
+## Offered courses backup
+
+The app's «بدون تسجيل الدخول» import reads stu-gate's public guest pages itself. Only when that fails does it ask this Worker for a backup copy (`src/backup.js`):
+
+- **What's kept:** for every campus, degree, major and term, the offered sections, plus each major's study plan. All of it is public; nothing comes from phones and nothing is about a student.
+- **How it's refreshed:** one Durable Object (`Backup`) reads the public pages itself, one small job every 30 seconds, in a cycle that starts again 48 hours after the last one began. A job that fails is tried again later, at most three times; the last good copy stays meanwhile. A cron trigger every 6 hours keeps the cycle going, and the first request after a deploy starts it.
+- **What's served:** `GET /v1/backup/directory` and `GET /v1/backup/courses?campus&degree&college&major&term`. A copy older than 14 days is never served. Both are public, read-only and share the 20-per-minute limit.
+- **First run:** after a deploy, the first copies appear within minutes, and a full cycle takes about a day.
+- **Local test:** `npx wrangler dev --var BACKUP_STEP_MS:1000` runs the jobs a second apart.
+
 ## One-time setup
 
 Run these from this folder. If PowerShell says running scripts is disabled, type `npm.cmd` and `npx.cmd` instead.

@@ -67,9 +67,15 @@ export function PlanPicker({
   plan,
   initial,
   inTimetable,
+  savedAgo,
+  onRefresh,
   onBack,
   onImport,
 }: {
+  /** From the server's backup copy: «قبل 3 أيام» (shown in a banner with «تحديث») */
+  savedAgo?: string;
+  /** «تحديث»: read QU again; false when it still can't be reached */
+  onRefresh?: () => Promise<boolean>;
   /** Codes with a section in the timetable */
   inTimetable: Set<string>;
   major: string;
@@ -125,6 +131,15 @@ export function PlanPicker({
   const [picked, setPicked] = useState<Set<string>>(() => new Set([...initial, ...inTimetable].filter((c) => offered.has(c))));
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [q, setQ] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [stillDown, setStillDown] = useState(false);
+  const refresh = async () => {
+    if (!onRefresh || refreshing) return;
+    setRefreshing(true);
+    const ok = await onRefresh();
+    setRefreshing(false);
+    setStillDown(!ok);
+  };
 
   const query = normalizeName(q).toUpperCase().replace(/\s+/g, ' ');
   const shown = useMemo(() => {
@@ -185,6 +200,34 @@ export function PlanPicker({
       </View>
 
       <View style={styles.searchBar}>
+        {savedAgo ? (
+          <View style={[styles.saved, { flexDirection: row }]} accessibilityLiveRegion="polite">
+            <Icon name="clock" size={18} color={colors.warning} />
+            <View style={{ flex: 1 }}>
+              <AppText size={13} weight="semibold" color={colors.warning}>
+                {tr(`نسخة محفوظة، آخر تحديث ${savedAgo}`, `Saved copy, last updated ${savedAgo}`)}
+              </AppText>
+              <AppText size={11.5} color={colors.warning}>
+                {stillDown
+                  ? tr('ما زال موقع الجامعة لا يستجيب. حاول بعد قليل.', 'The university website still isn’t answering. Try again in a moment.')
+                  : tr('قد تكون حالة الشعب تغيّرت منذ ذلك الحين', 'Sections may have changed since then')}
+              </AppText>
+            </View>
+            {onRefresh ? (
+              <Pressable
+                onPress={() => void refresh()}
+                disabled={refreshing}
+                accessibilityRole="button"
+                accessibilityLabel={tr('تحديث من موقع الجامعة', 'Update from the university website')}
+                style={({ pressed }) => [styles.savedButton, { flexDirection: row }, pressed && { opacity: 0.7 }]}>
+                {refreshing ? <ActivityIndicator size="small" color={colors.warning} /> : <Icon name="refresh" size={15} color={colors.warning} />}
+                <AppText size={13} weight="semibold" color={colors.warning}>
+                  {tr('تحديث', 'Update')}
+                </AppText>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         <View style={[styles.search, { flexDirection: row }]}>
           <Icon name="search" size={18} color={colors.faint} />
           <TextInput
@@ -352,7 +395,9 @@ function CourseRow({ item, picked, mine, onPress }: { item: Item; picked: boolea
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   top: { alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.surface },
-  searchBar: { paddingHorizontal: 16, paddingBottom: 12, paddingTop: 4, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
+  saved: { alignItems: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14, backgroundColor: colors.warningSoft },
+  savedButton: { alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10, backgroundColor: colors.surface },
+  searchBar: { gap: 10, paddingHorizontal: 16, paddingBottom: 12, paddingTop: 4, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
   search: { alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.inputBg, minHeight: 44 },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.text, fontFamily: 'IBMPlexSansArabic_400Regular' },
   body: { padding: 16, gap: 12 },

@@ -13,6 +13,20 @@ class_name = "Watcher"
 tag = "v1"
 new_sqlite_classes = ["Watcher"]
 
+# One Backup keeps the last copy of every major's offered courses (and its study plan), read from
+# the university's public pages every 48 hours, for when a phone can't reach them (src/backup.js).
+[[durable_objects.bindings]]
+name = "BACKUP"
+class_name = "Backup"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Backup"]
+
+# Keeps the backup's cycle going (it also starts on the first request after a deploy).
+[triggers]
+crons = ["0 */6 * * *"]
+
 # At most 20 requests per minute from one IP address to the app-facing routes.
 [[ratelimits]]
 name = "LIMITER"
