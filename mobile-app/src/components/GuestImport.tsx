@@ -45,7 +45,6 @@ import { useAppData } from '@/store/AppData';
 
 type IconName = ComponentProps<typeof Icon>['name'];
 
-const PICK_KEY = 'qu-student:guest-import-pick';
 /** The courses ticked last time, by major (campus|degree|college|major → codes) */
 const COURSES_KEY = 'qu-student:guest-import-courses';
 /** A window this short (a phone on its side) lets the result sheet scroll as a whole. */
@@ -118,7 +117,6 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
   };
   const win = useWindowDimensions();
   const [pick, setPick] = useState<GuestPick>(EMPTY_PICK);
-  const [restored, setRestored] = useState(false);
   const [lists, setLists] = useState<Load<GuestLists>>({ kind: 'loading' });
   /** The last answers, each for the pick it was read for (a newer pick reads as still loading) */
   const [majorsRead, setMajorsRead] = useState<{ key: string; load: Load<{ colleges: GuestCollege[]; majors: GuestMajor[] }> } | null>(null);
@@ -180,25 +178,16 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     [campusLabel],
   );
 
-  // The last pick, then the campus and degree lists.
+  // The courses ticked last time (the four fields always start empty: the student chooses each).
   useEffect(() => {
-    AsyncStorage.getItem(PICK_KEY)
-      .then((raw) => {
-        if (!raw) return;
-        const saved = JSON.parse(raw) as Partial<GuestPick>;
-        setPick({ ...EMPTY_PICK, ...Object.fromEntries(Object.entries(saved).filter(([, v]) => typeof v === 'string')) });
-      })
-      .catch(() => {})
-      .finally(() => setRestored(true));
     AsyncStorage.getItem(COURSES_KEY)
       .then((raw) => raw && setSavedCourses(JSON.parse(raw) as Record<string, string[]>))
       .catch(() => {});
   }, []);
 
+  // The campus and degree lists: QU first; when it can't be read, the server's backup of them.
   useEffect(() => {
-    if (!restored) return;
     let live = true;
-    // QU first; when it can't be read, the server's backup of the lists.
     loadGuestLists()
       .catch(async (e) => {
         const dir = await directory();
@@ -209,20 +198,13 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
         (value) => {
           if (!live) return;
           setLists({ kind: 'ready', value });
-          setPick((p) => ({
-            ...p,
-            campus: value.campuses.some((o) => o.value === p.campus) ? p.campus : value.campuses[0].value,
-            degree: value.degrees.some((o) => o.value === p.degree)
-              ? p.degree
-              : (value.degrees.find((o) => o.label.includes('بكالوريوس')) ?? value.degrees[0]).value,
-          }));
         },
         (e) => live && setLists({ kind: 'error', failure: failureOf(e) }),
       );
     return () => {
       live = false;
     };
-  }, [restored, attempt]);
+  }, [attempt]);
 
   // The majors of the campus and degree.
   useEffect(() => {
@@ -251,7 +233,7 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     };
   }, [pick.campus, pick.degree, attempt]);
 
-  // The picked major's terms (its page is read now, so «جلب المقررات» is quick).
+  // The picked major's terms, for the student to choose from (its page is read now, so «جلب المقررات» is quick).
   useEffect(() => {
     if (!pick.major) return;
     let live = true;
@@ -267,7 +249,6 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
         (r) => {
           if (!live) return;
           setTermsRead({ key, load: { kind: 'ready', value: r.terms } });
-          setPick((p) => (p.term === r.term || r.terms.some((t) => t.value === p.term) ? p : { ...p, term: r.term }));
         },
         (e) => live && setTermsRead({ key, load: { kind: 'error', failure: failureOf(e) } }),
       );
@@ -340,7 +321,6 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     try {
       const r = await read(p);
       if (r.term !== p.term) setPick((cur) => ({ ...cur, term: r.term }));
-      AsyncStorage.setItem(PICK_KEY, JSON.stringify({ ...p, term: r.term })).catch(() => {});
       if (r.courses.length === 0) {
         setPhase({ kind: 'empty', term: r.term });
         return;
@@ -416,7 +396,8 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
           <Field
             icon="mapPin"
             label={tr('المقر', 'Campus')}
-            value={fieldValue(lists, campusLabel, '')}
+            value={fieldValue(lists, campusLabel, tr('اختر المقر', 'Choose the campus'))}
+            placeholder={!campusLabel}
             disabled={!listsReady || loading}
             onPress={() => setSheet('campus')}
           />
@@ -424,7 +405,8 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
           <Field
             icon="layers"
             label={tr('الدرجة العلمية', 'Degree')}
-            value={fieldValue(lists, labelOf(listsReady ? lists.value.degrees : undefined, pick.degree), '')}
+            value={fieldValue(lists, degreeLabel, tr('اختر الدرجة العلمية', 'Choose the degree'))}
+            placeholder={!degreeLabel}
             disabled={!listsReady || loading}
             onPress={() => setSheet('degree')}
           />
@@ -432,7 +414,14 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
           <Field
             icon="book"
             label={tr('التخصص', 'Major')}
-            value={majorName || (majorsHere ? tr('اختر التخصص', 'Choose the major') : fieldValue(majors.kind === 'loading' || !listsReady ? { kind: 'loading' } : null, '', tr('اختر التخصص', 'Choose the major')))}
+            value={
+              majorName ||
+              (!pick.campus || !pick.degree
+                ? tr('اختر المقر والدرجة أولًا', 'Choose the campus and degree first')
+                : majorsHere
+                  ? tr('اختر التخصص', 'Choose the major')
+                  : tr('جارٍ التحميل…', 'Loading…'))
+            }
             placeholder={!majorName}
             disabled={!majorsHere || loading}
             onPress={() => setSheet('major')}
@@ -447,7 +436,9 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
                 ? tr('اختر التخصص أولًا', 'Choose the major first')
                 : terms.kind === 'error'
                   ? tr('تعذّر تحميل الفصول', 'Could not load the terms')
-                  : tr('جارٍ التحميل…', 'Loading…'))
+                  : termList
+                    ? tr('اختر الفصل الدراسي', 'Choose the term')
+                    : tr('جارٍ التحميل…', 'Loading…'))
             }
             placeholder={!termLabel}
             warn={phase.kind === 'empty'}
@@ -522,7 +513,7 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
             label={loading ? tr('جارٍ جلب المقررات…', 'Getting the courses…') : tr('جلب المقررات', 'Get the courses')}
             icon="download"
             loading={loading}
-            disabled={!pick.major || !listsReady}
+            disabled={!pick.campus || !pick.degree || !pick.major || !pick.term || !listsReady}
             onPress={() => void fetchCourses()}
           />
         )}
