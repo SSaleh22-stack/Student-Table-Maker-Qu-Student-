@@ -11,6 +11,7 @@ import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { ImportedSheet } from '@/components/ImportedSheet';
 import { SafeAreaView } from '@/components/SafeAreaView';
+import { GuestImport } from '@/components/GuestImport';
 import { Button, IconButton, Tag } from '@/components/ui';
 import { WebFrame, type WebFrameHandle } from '@/components/WebFrame';
 import {
@@ -39,8 +40,11 @@ const SHORT_WINDOW = 520;
 
 type IconName = ComponentProps<typeof Icon>['name'];
 
-/** Where the courses come from: the student's own browser (no sign-in in the app) or the portal inside the app. */
-type Mode = 'choose' | 'browser' | 'portal';
+/**
+ * Where the courses come from: the student's own browser (no sign-in in the app), the portal inside
+ * the app, or the university's public guest page (any major, no sign-in at all, no exam periods).
+ */
+type Mode = 'choose' | 'browser' | 'portal' | 'guest';
 
 /** Safari (iPhone/iPad) and Chrome (Android) can hand the page to the app; the web preview cannot. */
 const BROWSER_IMPORT = Platform.OS === 'ios' || Platform.OS === 'android';
@@ -67,6 +71,7 @@ export default function ImportScreen() {
   };
 
   if (mode === 'portal') return <PortalImport onBack={BROWSER_IMPORT ? () => setMode('choose') : undefined} />;
+  if (mode === 'guest') return <GuestImport onBack={() => setMode('choose')} />;
 
   const browser = mode === 'browser';
   return (
@@ -95,7 +100,7 @@ export default function ImportScreen() {
       </View>
       <ScrollView contentContainerStyle={styles.chooseBody}>
         {!browser ? (
-          <ChooseMethod onBrowser={() => setMode('browser')} onPortal={() => setMode('portal')} />
+          <ChooseMethod onBrowser={() => setMode('browser')} onPortal={() => setMode('portal')} onGuest={() => setMode('guest')} />
         ) : Platform.OS === 'ios' ? (
           <SafariSteps />
         ) : (
@@ -114,8 +119,11 @@ export default function ImportScreen() {
   );
 }
 
-/** The two ways in, as one simple list: the easiest first (tagged), then the student's own browser. */
-function ChooseMethod({ onBrowser, onPortal }: { onBrowser: () => void; onPortal: () => void }) {
+/**
+ * The ways in, as one simple list: the easiest first (tagged), the student's own browser, then any
+ * major without signing in (the guest page; tagged new).
+ */
+function ChooseMethod({ onBrowser, onPortal, onGuest }: { onBrowser: () => void; onPortal: () => void; onGuest: () => void }) {
   return (
     <>
       <AppText size={12.5} weight="semibold" color={colors.faint} style={styles.chooseLabel}>
@@ -136,11 +144,20 @@ function ChooseMethod({ onBrowser, onPortal }: { onBrowser: () => void; onPortal
           body={tr('بدون تسجيل الدخول في التطبيق', 'Without signing in to the app')}
           onPress={onBrowser}
         />
+        <View style={styles.methodDivider} />
+        <MethodRow
+          icon="book"
+          title={tr('بدون تسجيل الدخول', 'Without signing in')}
+          body={tr('اختر تخصصك ونجلب المقررات المطروحة', 'Pick your major and we bring its offered courses')}
+          tag={tr('جديد', 'New')}
+          tagTone="accent"
+          onPress={onGuest}
+        />
       </View>
       <View style={[styles.privacy, styles.chooseLabel, { flexDirection: row }]}>
         <Icon name="lock" size={12} color={colors.faint} />
         <AppText size={11.5} color={colors.faint} style={styles.privacyText}>
-          {tr('في الطريقتين تسجّل دخولك في موقع الجامعة نفسه.', 'Either way, you sign in on the university website itself.')}
+          {tr('في أول طريقتين تسجّل دخولك في موقع الجامعة نفسه.', 'With the first two, you sign in on the university website itself.')}
         </AppText>
       </View>
       <SupportedUniversities />
@@ -175,7 +192,21 @@ function SupportedUniversities() {
   );
 }
 
-function MethodRow({ icon, title, body, tag, onPress }: { icon: IconName; title: string; body: string; tag?: string; onPress: () => void }) {
+function MethodRow({
+  icon,
+  title,
+  body,
+  tag,
+  tagTone = 'ok',
+  onPress,
+}: {
+  icon: IconName;
+  title: string;
+  body: string;
+  tag?: string;
+  tagTone?: 'ok' | 'accent';
+  onPress: () => void;
+}) {
   return (
     <Pressable
       onPress={onPress}
@@ -191,7 +222,7 @@ function MethodRow({ icon, title, body, tag, onPress }: { icon: IconName; title:
           <AppText weight="semibold" size={14.5}>
             {title}
           </AppText>
-          {tag ? <Tag label={tag} tone="ok" /> : null}
+          {tag ? <Tag label={tag} tone={tagTone} /> : null}
         </View>
         <AppText size={12} color={colors.muted}>
           {body}

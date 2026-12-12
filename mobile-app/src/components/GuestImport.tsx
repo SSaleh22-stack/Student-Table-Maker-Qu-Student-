@@ -1,0 +1,746 @@
+/**
+ * «بدون تسجيل الدخول»: the offered courses of any major, read from stu-gate's guest page
+ * (lib/portal/guest.ts) with no sign-in. The student picks the campus, degree, major and term in four
+ * fields (each opens a list), then «جلب المقررات». The guest page has no exam periods, and the result
+ * sheet says so.
+ *
+ * Picking a major already reads its page in the background (that is where the term list comes from),
+ * so «جلب المقررات» usually answers at once. The last pick is remembered for next time.
+ */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+
+import { AppText } from '@/components/AppText';
+import { Icon } from '@/components/Icon';
+import { ImportedSheet } from '@/components/ImportedSheet';
+import { PlanPicker } from '@/components/PlanPicker';
+import { SafeAreaView } from '@/components/SafeAreaView';
+import { PickerSheet } from '@/components/tasks/PickerSheet';
+import { Button, IconButton } from '@/components/ui';
+import { tr } from '@/lib/i18n';
+import {
+  GuestError,
+  loadGuestCourses,
+  loadGuestLists,
+  loadGuestMajors,
+  type GuestCollege,
+  type GuestCourses,
+  type GuestFailure,
+  type GuestLists,
+  type GuestMajor,
+  type GuestOption,
+  type GuestPick,
+  type GuestStep,
+} from '@/lib/portal/guest';
+import { isManualCourse } from '@/lib/manualCourses';
+import { loadPlan, planCode, type Plan } from '@/lib/portal/plans';
+import { row, textStart } from '@/lib/rtl';
+import { colors } from '@/lib/theme';
+import type { Course } from '@/lib/types';
+import { useAppData } from '@/store/AppData';
+
+type IconName = ComponentProps<typeof Icon>['name'];
+
+const PICK_KEY = 'qu-student:guest-import-pick';
+/** The courses ticked last time, by major (campus|degree|college|major → codes) */
+const COURSES_KEY = 'qu-student:guest-import-courses';
+/** A window this short (a phone on its side) lets the result sheet scroll as a whole. */
+const SHORT_WINDOW = 520;
+const EMPTY_PICK: GuestPick = { campus: '', degree: '', collegeId: '', major: '', term: '' };
+
+type Load<T> = { kind: 'loading' } | { kind: 'ready'; value: T } | { kind: 'error'; failure: GuestFailure };
+type Phase =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'error'; failure: GuestFailure }
+  | { kind: 'empty'; term: string }
+  /** «اختر المقررات»: the term's offered sections, before importing */
+  | { kind: 'pick'; all: Course[]; term: string }
+  | { kind: 'done'; courses: Course[]; lost: Course[]; all: Course[]; term: string };
+type Sheet = 'campus' | 'degree' | 'major' | 'term' | null;
+
+/** "تخصص واحد", "تخصصان", "3 تخصصات", "11 تخصصًا" (as lib/courses.ts counts sections and courses) */
+const majorsLabel = (n: number): string => {
+  if (n === 1) return tr('تخصص واحد', '1 major');
+  if (n === 2) return tr('تخصصان', '2 majors');
+  if (n >= 3 && n <= 10) return tr(`${n} تخصصات`, `${n} majors`);
+  return tr(`${n} تخصصًا`, `${n} majors`);
+};
+
+const failureOf = (e: unknown): GuestFailure => (e instanceof GuestError ? e.kind : 'portal');
+const keyOf = (p: GuestPick) => [p.campus, p.degree, p.collegeId, p.major, p.term].join('|');
+const labelOf = (list: GuestOption[] | undefined, value: string) => list?.find((o) => o.value === value)?.label ?? '';
+
+function failureText(failure: GuestFailure): string {
+  if (failure === 'network') {
+    return tr('تعذّر الوصول إلى موقع الجامعة. تحقّق من اتصالك بالإنترنت ثم حاول مرة أخرى.', 'Could not reach the university website. Check your internet connection, then try again.');
+  }
+  if (failure === 'noMajor') {
+    return tr('لم يعد هذا التخصص في قائمة الجامعة. اختر تخصصك مرة أخرى.', 'This major is no longer on the university’s list. Choose your major again.');
+  }
+  return tr('تعذّر قراءة صفحة الجامعة. حاول مرة أخرى بعد قليل.', 'Could not read the university’s page. Try again in a moment.');
+}
+
+export function GuestImport({ onBack }: { onBack: () => void }) {
+  const { importCourses, courses: current, chosen } = useAppData();
+  /** Courses with a section in the timetable: a partial import keeps them (they start ticked) */
+  const inTimetable = useMemo(() => new Set(chosen.filter((c) => !isManualCourse(c)).map((c) => planCode(c.code))), [chosen]);
+  /** The term's offered sections, plus the current sections of timetable courses this major doesn't offer */
+  const withKept = (offered: Course[]): Course[] => {
+    const here = new Set(offered.map((c) => planCode(c.code)));
+    return [...offered, ...current.filter((c) => !isManualCourse(c) && inTimetable.has(planCode(c.code)) && !here.has(planCode(c.code)))];
+  };
+  const win = useWindowDimensions();
+  const [pick, setPick] = useState<GuestPick>(EMPTY_PICK);
+  const [restored, setRestored] = useState(false);
+  const [lists, setLists] = useState<Load<GuestLists>>({ kind: 'loading' });
+  /** The last answers, each for the pick it was read for (a newer pick reads as still loading) */
+  const [majorsRead, setMajorsRead] = useState<{ key: string; load: Load<{ colleges: GuestCollege[]; majors: GuestMajor[] }> } | null>(null);
+  const [termsRead, setTermsRead] = useState<{ key: string; load: Load<GuestOption[]> } | null>(null);
+  const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
+  const [step, setStep] = useState<GuestStep>(1);
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [attempt, setAttempt] = useState(0);
+  /** The picked major's study plan (null: none published), for the pick it was read for */
+  const [planRead, setPlanRead] = useState<{ key: string; plan: Plan | null } | null>(null);
+  const [savedCourses, setSavedCourses] = useState<Record<string, string[]>>({});
+  /** The read of the picked major and term, shared by the term list and «جلب المقررات». */
+  const reading = useRef<{ key: string; promise: Promise<GuestCourses> } | null>(null);
+
+  const campusLabel = labelOf(lists.kind === 'ready' ? lists.value.campuses : undefined, pick.campus);
+  const listKey = `${pick.campus}|${pick.degree}`;
+  const majorKey = [pick.campus, pick.degree, pick.collegeId, pick.major].join('|');
+  const majors: Load<{ colleges: GuestCollege[]; majors: GuestMajor[] }> = majorsRead?.key === listKey ? majorsRead.load : { kind: 'loading' };
+  const terms: Load<GuestOption[]> = termsRead?.key === majorKey ? termsRead.load : { kind: 'loading' };
+  const termList = terms.kind === 'ready' ? terms.value : undefined;
+  const termLabel = labelOf(termList, pick.term);
+
+  /** Reads the pick's sections once: a second ask for the same pick waits for the same read. */
+  const read = useCallback(
+    (p: GuestPick): Promise<GuestCourses> => {
+      const key = keyOf(p);
+      if (reading.current?.key === key) return reading.current.promise;
+      // In place before the read starts: it reports its first step at once.
+      const entry: { key: string; promise: Promise<GuestCourses> } = { key, promise: Promise.resolve() as never };
+      reading.current = entry;
+      entry.promise = loadGuestCourses(p, {
+        campusLabel: campusLabel || undefined,
+        onStep: (s) => {
+          if (reading.current === entry || reading.current?.promise === entry.promise) setStep(s);
+        },
+      });
+      entry.promise.then(
+        (r) => {
+          // An empty term resolves to a real one: the same read answers for it.
+          if (reading.current === entry && r.term !== p.term) reading.current = { key: keyOf({ ...p, term: r.term }), promise: entry.promise };
+        },
+        () => {
+          if (reading.current === entry) reading.current = null;
+        },
+      );
+      return entry.promise;
+    },
+    [campusLabel],
+  );
+
+  // The last pick, then the campus and degree lists.
+  useEffect(() => {
+    AsyncStorage.getItem(PICK_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const saved = JSON.parse(raw) as Partial<GuestPick>;
+        setPick({ ...EMPTY_PICK, ...Object.fromEntries(Object.entries(saved).filter(([, v]) => typeof v === 'string')) });
+      })
+      .catch(() => {})
+      .finally(() => setRestored(true));
+    AsyncStorage.getItem(COURSES_KEY)
+      .then((raw) => raw && setSavedCourses(JSON.parse(raw) as Record<string, string[]>))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!restored) return;
+    let live = true;
+    loadGuestLists().then(
+      (value) => {
+        if (!live) return;
+        setLists({ kind: 'ready', value });
+        setPick((p) => ({
+          ...p,
+          campus: value.campuses.some((o) => o.value === p.campus) ? p.campus : value.campuses[0].value,
+          degree: value.degrees.some((o) => o.value === p.degree)
+            ? p.degree
+            : (value.degrees.find((o) => o.label.includes('بكالوريوس')) ?? value.degrees[0]).value,
+        }));
+      },
+      (e) => live && setLists({ kind: 'error', failure: failureOf(e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [restored, attempt]);
+
+  // The majors of the campus and degree.
+  useEffect(() => {
+    if (!pick.campus || !pick.degree) return;
+    let live = true;
+    const key = `${pick.campus}|${pick.degree}`;
+    loadGuestMajors(pick.campus, pick.degree).then(
+      (value) => {
+        if (!live) return;
+        setMajorsRead({ key, load: { kind: 'ready', value } });
+        // A major this campus and degree don't offer is dropped.
+        setPick((p) =>
+          p.major && !value.majors.some((m) => m.collegeId === p.collegeId && m.name === p.major) ? { ...p, collegeId: '', major: '', term: '' } : p,
+        );
+      },
+      (e) => live && setMajorsRead({ key, load: { kind: 'error', failure: failureOf(e) } }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [pick.campus, pick.degree, attempt]);
+
+  // The picked major's terms (its page is read now, so «جلب المقررات» is quick).
+  useEffect(() => {
+    if (!pick.major) return;
+    let live = true;
+    const key = majorKey;
+    read(pick).then(
+      (r) => {
+        if (!live) return;
+        setTermsRead({ key, load: { kind: 'ready', value: r.terms } });
+        setPick((p) => (p.term === r.term || r.terms.some((t) => t.value === p.term) ? p : { ...p, term: r.term }));
+      },
+      (e) => live && setTermsRead({ key, load: { kind: 'error', failure: failureOf(e) } }),
+    );
+    return () => {
+      live = false;
+    };
+    // The term is chosen from this list, so a new term doesn't read the list again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [majorKey, attempt]);
+
+  const degreeLabel = labelOf(lists.kind === 'ready' ? lists.value.degrees : undefined, pick.degree);
+  // The picked major's study plan, read in the background (never fails: no plan is null).
+  useEffect(() => {
+    if (!pick.major || !degreeLabel) return;
+    let live = true;
+    const key = majorKey;
+    void loadPlan({ campus: pick.campus, degree: pick.degree, collegeId: pick.collegeId, major: pick.major }, degreeLabel).then(
+      (plan) => live && setPlanRead({ key, plan }),
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [majorKey, degreeLabel]);
+  const plan = planRead?.key === majorKey ? planRead.plan : undefined;
+
+  const importPicked = (all: Course[], term: string, codes: string[]) => {
+    const wanted = new Set(codes);
+    const courses = codes.length ? all.filter((c) => wanted.has(planCode(c.code))) : all;
+    const next = { ...savedCourses, [majorKey]: codes };
+    setSavedCourses(next);
+    AsyncStorage.setItem(COURSES_KEY, JSON.stringify(next)).catch(() => {});
+    setPhase({ kind: 'done', courses, lost: importCourses(courses), all, term });
+  };
+
+  const update = (change: Partial<GuestPick>) => {
+    setPhase({ kind: 'idle' });
+    setPick((p) => {
+      const next = { ...p, ...change };
+      if (change.campus !== undefined || change.degree !== undefined) Object.assign(next, { collegeId: '', major: '', term: '' });
+      if (change.major !== undefined) next.term = '';
+      return next;
+    });
+  };
+
+  const fetchCourses = async (p: GuestPick = pick) => {
+    setPhase({ kind: 'loading' });
+    setStep(1);
+    try {
+      const r = await read(p);
+      if (r.term !== p.term) setPick((cur) => ({ ...cur, term: r.term }));
+      AsyncStorage.setItem(PICK_KEY, JSON.stringify({ ...p, term: r.term })).catch(() => {});
+      if (r.courses.length === 0) {
+        setPhase({ kind: 'empty', term: r.term });
+        return;
+      }
+      setPhase({ kind: 'pick', all: r.courses, term: r.term });
+    } catch (e) {
+      const failure = failureOf(e);
+      if (failure === 'noMajor') setPick((cur) => ({ ...cur, collegeId: '', major: '', term: '' }));
+      setPhase({ kind: 'error', failure });
+    }
+  };
+
+  const retry = () => {
+    reading.current = null;
+    setPhase({ kind: 'idle' });
+    if (lists.kind === 'error') setLists({ kind: 'loading' });
+    setMajorsRead((r) => (r?.load.kind === 'error' ? null : r));
+    setTermsRead((r) => (r?.load.kind === 'error' ? null : r));
+    setAttempt((n) => n + 1);
+  };
+
+  const loading = phase.kind === 'loading';
+  const listsReady = lists.kind === 'ready';
+  const majorsHere = majors.kind === 'ready' ? majors.value : null;
+  const majorName = pick.major ? `${majorsHere?.colleges.find((c) => c.id === pick.collegeId)?.name ?? ''} · ${pick.major}`.replace(/^ · /, '') : '';
+  /** After an empty term: the other term to try, if there is one */
+  const otherTerm = phase.kind === 'empty' ? termList?.find((t) => t.value !== phase.term) : undefined;
+  const pageFailure = lists.kind === 'error' ? lists.failure : majors.kind === 'error' ? majors.failure : null;
+
+  const fieldValue = (load: Load<unknown> | null, value: string, empty: string) =>
+    value || (load?.kind === 'loading' ? tr('جارٍ التحميل…', 'Loading…') : empty);
+
+  if (phase.kind === 'pick') {
+    return (
+      <PlanPicker
+        major={pick.major}
+        termLabel={labelOf(termList, phase.term)}
+        courses={withKept(phase.all)}
+        plan={plan}
+        initial={savedCourses[majorKey] ?? []}
+        inTimetable={inTimetable}
+        onBack={() => setPhase({ kind: 'idle' })}
+        onImport={(codes) => importPicked(withKept(phase.all), phase.term, codes)}
+      />
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
+      <View style={[styles.top, { flexDirection: row }]}>
+        <IconButton icon="back" label={tr('رجوع', 'Back')} tone="muted" onPress={onBack} />
+        <AppText weight="bold" size={15} align="center" style={{ flex: 1 }} accessibilityRole="header">
+          {tr('بدون تسجيل الدخول', 'Without signing in')}
+        </AppText>
+        <View style={{ width: 40 }} />
+      </View>
+
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <AppText size={13.5} color={colors.muted} style={styles.side}>
+          {tr('اختر تخصصك، ونجلب المقررات المطروحة له من موقع الجامعة.', 'Choose your major, and we bring its offered courses from the university website.')}
+        </AppText>
+
+        <View style={styles.group}>
+          <Field
+            icon="mapPin"
+            label={tr('المقر', 'Campus')}
+            value={fieldValue(lists, campusLabel, '')}
+            disabled={!listsReady || loading}
+            onPress={() => setSheet('campus')}
+          />
+          <View style={styles.divider} />
+          <Field
+            icon="layers"
+            label={tr('الدرجة العلمية', 'Degree')}
+            value={fieldValue(lists, labelOf(listsReady ? lists.value.degrees : undefined, pick.degree), '')}
+            disabled={!listsReady || loading}
+            onPress={() => setSheet('degree')}
+          />
+          <View style={styles.divider} />
+          <Field
+            icon="book"
+            label={tr('التخصص', 'Major')}
+            value={majorName || (majorsHere ? tr('اختر التخصص', 'Choose the major') : fieldValue(majors.kind === 'loading' || !listsReady ? { kind: 'loading' } : null, '', tr('اختر التخصص', 'Choose the major')))}
+            placeholder={!majorName}
+            disabled={!majorsHere || loading}
+            onPress={() => setSheet('major')}
+          />
+          <View style={styles.divider} />
+          <Field
+            icon="calendar"
+            label={tr('الفصل الدراسي', 'Term')}
+            value={
+              termLabel ||
+              (!pick.major
+                ? tr('اختر التخصص أولًا', 'Choose the major first')
+                : terms.kind === 'error'
+                  ? tr('تعذّر تحميل الفصول', 'Could not load the terms')
+                  : tr('جارٍ التحميل…', 'Loading…'))
+            }
+            placeholder={!termLabel}
+            warn={phase.kind === 'empty'}
+            disabled={!termList || loading}
+            onPress={() => setSheet('term')}
+          />
+        </View>
+
+        {loading ? (
+          <Progress step={step} termLabel={termLabel} />
+        ) : phase.kind === 'error' || pageFailure ? (
+          <Note icon={(phase.kind === 'error' ? phase.failure : pageFailure) === 'network' ? 'wifi' : 'alert'} tone="danger">
+            {failureText(phase.kind === 'error' ? phase.failure : pageFailure!)}
+          </Note>
+        ) : phase.kind === 'empty' ? (
+          <Note icon="alert" tone="warn">
+            {tr(
+              `لا توجد مقررات مطروحة لـ${pick.major} في ${labelOf(termList, phase.term)}.${otherTerm ? ` جرّب ${otherTerm.label}.` : ''}`,
+              `No offered courses for ${pick.major} in ${labelOf(termList, phase.term)}.${otherTerm ? ` Try ${otherTerm.label}.` : ''}`,
+            )}
+          </Note>
+        ) : (
+          <Note icon="info">
+            {tr(
+              'بعد الجلب تختار مقرراتك من الخطة الدراسية حسب المستوى، أو تستوردها كلها. فترات الاختبار لا تظهر بدون تسجيل الدخول.',
+              'Next you choose your courses from the study plan by level, or import them all. Exam periods don’t show without signing in.',
+            )}
+          </Note>
+        )}
+      </ScrollView>
+
+      <View style={styles.bottom}>
+        {phase.kind === 'error' || pageFailure ? (
+          <Button label={tr('إعادة المحاولة', 'Try again')} icon="refresh" onPress={retry} />
+        ) : otherTerm ? (
+          <Button
+            label={tr(`جلب مقررات ${otherTerm.label}`, `Get the ${otherTerm.label} courses`)}
+            icon="download"
+            onPress={() => {
+              const next = { ...pick, term: otherTerm.value };
+              setPick(next);
+              void fetchCourses(next);
+            }}
+          />
+        ) : (
+          <Button
+            label={loading ? tr('جارٍ جلب المقررات…', 'Getting the courses…') : tr('جلب المقررات', 'Get the courses')}
+            icon="download"
+            loading={loading}
+            disabled={!pick.major || !listsReady}
+            onPress={() => void fetchCourses()}
+          />
+        )}
+      </View>
+
+      <OptionSheet
+        visible={sheet === 'campus'}
+        title={tr('المقر', 'Campus')}
+        options={listsReady ? lists.value.campuses : []}
+        value={pick.campus}
+        onPick={(campus) => update({ campus })}
+        onClose={() => setSheet(null)}
+      />
+      <OptionSheet
+        visible={sheet === 'degree'}
+        title={tr('الدرجة العلمية', 'Degree')}
+        options={listsReady ? lists.value.degrees : []}
+        value={pick.degree}
+        onPick={(degree) => update({ degree })}
+        onClose={() => setSheet(null)}
+      />
+      <OptionSheet
+        visible={sheet === 'term'}
+        title={tr('الفصل الدراسي', 'Term')}
+        options={termList ?? []}
+        value={pick.term}
+        onPick={(term) => update({ term })}
+        onClose={() => setSheet(null)}
+      />
+      <MajorSheet
+        visible={sheet === 'major'}
+        colleges={majorsHere?.colleges ?? []}
+        majors={majorsHere?.majors ?? []}
+        collegeId={pick.collegeId}
+        major={pick.major}
+        onPick={(m) => update({ collegeId: m.collegeId, major: m.name })}
+        onClose={() => setSheet(null)}
+      />
+
+      {phase.kind === 'done' ? (
+        <ImportedSheet
+          courses={phase.courses}
+          lost={phase.lost}
+          lostReason="notPicked"
+          short={win.height < SHORT_WINDOW}
+          notice={tr(
+            'فترات الاختبار لا تظهر بدون تسجيل الدخول. لإضافتها، استورد مرة أخرى بتسجيل الدخول.',
+            'Exam periods don’t show without signing in. To add them, import again by signing in.',
+          )}
+          onDone={() => router.dismissTo('/timetable')}
+          onAgain={() => setPhase({ kind: 'pick', all: phase.all, term: phase.term })}
+          againLabel={tr('تغيير المقررات', 'Change the courses')}
+        />
+      ) : null}
+    </SafeAreaView>
+  );
+}
+
+function Field({
+  icon,
+  label,
+  value,
+  placeholder,
+  warn,
+  disabled,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  value: string;
+  placeholder?: boolean;
+  warn?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${value}`}
+      accessibilityState={{ disabled: !!disabled }}
+      style={({ pressed }) => [
+        styles.field,
+        { flexDirection: row },
+        warn && { backgroundColor: colors.warningSoft },
+        pressed && { backgroundColor: colors.surfaceMuted },
+      ]}>
+      <View style={[styles.fieldIcon, warn && { backgroundColor: colors.surface }]}>
+        <Icon name={icon} size={18} color={warn ? colors.warning : colors.accent} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <AppText size={11.5} weight="medium" color={colors.faint}>
+          {label}
+        </AppText>
+        <AppText size={14.5} weight="semibold" color={placeholder ? colors.placeholder : colors.text} numberOfLines={2}>
+          {value}
+        </AppText>
+      </View>
+      <View style={disabled ? { opacity: 0.4 } : undefined}>
+        <Icon name="chevronDown" size={18} color={colors.faint} />
+      </View>
+    </Pressable>
+  );
+}
+
+function Note({ icon, tone, children }: { icon: IconName; tone?: 'warn' | 'danger'; children: string }) {
+  const [bg, fg] = tone === 'danger' ? [colors.dangerSoft, colors.danger] : tone === 'warn' ? [colors.warningSoft, colors.warning] : [colors.surfaceMuted, colors.muted];
+  return (
+    <View style={[styles.note, { flexDirection: row, backgroundColor: bg }]} accessibilityLiveRegion="polite">
+      <Icon name={icon} size={16} color={fg} />
+      <AppText size={12.5} color={fg} style={{ flex: 1 }}>
+        {children}
+      </AppText>
+    </View>
+  );
+}
+
+function Progress({ step, termLabel }: { step: GuestStep; termLabel: string }) {
+  const steps = [
+    tr('فتح صفحة المقررات المطروحة', 'Opening the offered courses page'),
+    tr('اختيار المقر والدرجة والتخصص', 'Choosing the campus, degree and major'),
+    termLabel ? tr(`قراءة مقررات ${termLabel}`, `Reading the ${termLabel} courses`) : tr('قراءة المقررات', 'Reading the courses'),
+  ];
+  return (
+    <View style={styles.progress} accessibilityLiveRegion="polite">
+      {steps.map((text, i) => {
+        const done = i + 1 < step;
+        const now = i + 1 === step;
+        return (
+          <View key={i} style={{ flexDirection: row, alignItems: 'center', gap: 10 }}>
+            <View style={[styles.stepDot, { backgroundColor: done ? colors.successSoft : now ? colors.accentSoft : colors.surfaceMuted }]}>
+              {done ? <Icon name="check" size={13} color={colors.success} strokeWidth={3} /> : now ? <Icon name="refresh" size={13} color={colors.accent} /> : null}
+            </View>
+            <AppText size={13.5} weight={now ? 'semibold' : 'regular'} color={now ? colors.text : colors.muted} style={{ flex: 1 }}>
+              {text}
+            </AppText>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function OptionSheet({
+  visible,
+  title,
+  options,
+  value,
+  onPick,
+  onClose,
+}: {
+  visible: boolean;
+  title: string;
+  options: GuestOption[];
+  value: string;
+  onPick: (value: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <PickerSheet visible={visible} title={title} onClose={onClose} closeLabel={tr('إغلاق', 'Close')}>
+      <View style={[styles.list, { marginBottom: 8 }]}>
+        {options.map((o, i) => (
+          <View key={`${o.value}-${i}`}>
+            {i > 0 ? <View style={styles.divider} /> : null}
+            <Choice
+              label={o.label}
+              selected={o.value === value}
+              onPress={() => {
+                onPick(o.value);
+                onClose();
+              }}
+            />
+          </View>
+        ))}
+      </View>
+    </PickerSheet>
+  );
+}
+
+function MajorSheet({
+  visible,
+  colleges,
+  majors,
+  collegeId,
+  major,
+  onPick,
+  onClose,
+}: {
+  visible: boolean;
+  colleges: GuestCollege[];
+  majors: GuestMajor[];
+  collegeId: string;
+  major: string;
+  onPick: (m: GuestMajor) => void;
+  onClose: () => void;
+}) {
+  return (
+    <PickerSheet visible={visible} title={tr('اختر التخصص', 'Choose the major')} onClose={onClose} closeLabel={tr('إغلاق', 'Close')}>
+      <MajorList colleges={colleges} majors={majors} collegeId={collegeId} major={major} onPick={onPick} onClose={onClose} />
+    </PickerSheet>
+  );
+}
+
+/** The sheet's search and list (mounted while the sheet is open, so each opening starts unfiltered). */
+function MajorList({
+  colleges,
+  majors,
+  collegeId,
+  major,
+  onPick,
+  onClose,
+}: {
+  colleges: GuestCollege[];
+  majors: GuestMajor[];
+  collegeId: string;
+  major: string;
+  onPick: (m: GuestMajor) => void;
+  onClose: () => void;
+}) {
+  const [q, setQ] = useState('');
+  const groups = useMemo(() => {
+    const query = q.trim();
+    return colleges
+      .map((c) => ({
+        college: c,
+        majors: majors.filter((m) => m.collegeId === c.id && (!query || c.name.includes(query) || m.name.includes(query))),
+      }))
+      .filter((g) => g.majors.length > 0);
+  }, [colleges, majors, q]);
+
+  return (
+    <>
+      <View style={[styles.search, { flexDirection: row }]}>
+        <Icon name="search" size={18} color={colors.faint} />
+        <TextInput
+          value={q}
+          onChangeText={setQ}
+          placeholder={tr('ابحث عن كلية أو تخصص', 'Search for a college or major')}
+          placeholderTextColor={colors.placeholder}
+          style={[styles.searchInput, { textAlign: textStart }]}
+          accessibilityLabel={tr('بحث', 'Search')}
+          returnKeyType="search"
+        />
+      </View>
+      {groups.length === 0 ? (
+        <AppText size={13} color={colors.muted} align="center" style={{ paddingVertical: 24 }}>
+          {tr('لا توجد نتائج', 'No results')}
+        </AppText>
+      ) : (
+        <View style={[styles.list, { marginBottom: 8 }]}>
+          {groups.map((g) => (
+            <View key={g.college.id}>
+              <View style={[styles.collegeHead, { flexDirection: row }]}>
+                <AppText size={12.5} weight="bold" color={colors.muted} style={{ flex: 1 }}>
+                  {g.college.name}
+                </AppText>
+                <AppText size={11.5} color={colors.faint}>
+                  {majorsLabel(g.majors.length)}
+                </AppText>
+              </View>
+              {g.majors.map((m, i) => (
+                <View key={`${m.collegeId}-${m.index}`}>
+                  {i > 0 ? <View style={styles.divider} /> : null}
+                  <Choice
+                    label={m.name}
+                    selected={m.collegeId === collegeId && m.name === major}
+                    onPress={() => {
+                      onPick(m);
+                      onClose();
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+          ))}
+        </View>
+      )}
+    </>
+  );
+}
+
+function Choice({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      style={({ pressed }) => [
+        styles.choice,
+        { flexDirection: row },
+        selected && { backgroundColor: colors.accentTint },
+        pressed && { backgroundColor: colors.surfaceMuted },
+      ]}>
+      <View style={[styles.radio, selected && styles.radioOn]}>{selected ? <Icon name="check" size={14} color="#FFFFFF" strokeWidth={3} /> : null}</View>
+      <AppText size={14} weight={selected ? 'semibold' : 'regular'} color={selected ? colors.accentDark : colors.text} style={{ flex: 1 }}>
+        {label}
+      </AppText>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  top: {
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  body: { padding: 16, gap: 14 },
+  side: { paddingHorizontal: 6 },
+  group: { borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  divider: { height: 1, backgroundColor: colors.border },
+  field: { alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  fieldIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' },
+  note: { gap: 8, padding: 12, borderRadius: 14, alignItems: 'flex-start' },
+  progress: { gap: 10, padding: 14, borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  stepDot: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  bottom: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+  list: { borderRadius: 18, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  collegeHead: { alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: colors.surfaceMuted },
+  choice: { alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  radioOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  search: { alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.inputBg, marginBottom: 10 },
+  searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.text, fontFamily: 'IBMPlexSansArabic_400Regular' },
+});
