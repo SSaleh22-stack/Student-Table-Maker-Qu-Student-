@@ -25,6 +25,11 @@ export interface University {
   /** The portal's address with its context path, no trailing slash */
   base: string;
   layout: Layout;
+  /**
+   * Other names students look for it by: the colleges and institutes on its portal (the Royal
+   * Commission's portal is Jubail and Yanbu Industrial College's too). The picker's search finds them.
+   */
+  aliases?: { name: string; nameEn: string }[];
 }
 
 export const QU_ID = 'qu';
@@ -49,7 +54,42 @@ export const UNIVERSITIES: University[] = [
   { id: 'inaya', name: 'كلية العناية الطبية', nameEn: 'Inaya Medical College', base: 'https://medgate.inaya.edu.sa/imc', layout: 'classic' },
   { id: 'fayha', name: 'كلية الفيحاء', nameEn: 'Al Fayha College', base: 'https://edugate.fayha.edu.sa/fpc', layout: 'classic' },
   { id: 'jic', name: 'كلية جدة العالمية', nameEn: 'Jeddah International College', base: 'https://egate.jicollege.edu.sa/jic', layout: 'classic' },
-  { id: 'rcjy', name: 'كليات الهيئة الملكية بالجبيل وينبع', nameEn: 'Royal Commission Colleges, Jubail and Yanbu', base: 'https://edugate.rcjy.edu.sa/jyup', layout: 'classic' },
+  {
+    id: 'rcjy',
+    name: 'كليات الهيئة الملكية بالجبيل وينبع',
+    nameEn: 'Royal Commission Colleges, Jubail and Yanbu',
+    base: 'https://edugate.rcjy.edu.sa/jyup',
+    layout: 'classic',
+    // The portal's campuses (checked 12 December 2026)
+    aliases: [
+      { name: 'كلية الجبيل الصناعية', nameEn: 'Jubail Industrial College' },
+      { name: 'كلية ينبع الصناعية', nameEn: 'Yanbu Industrial College' },
+      { name: 'معهد الجبيل التقني', nameEn: 'Jubail Technical Institute' },
+      { name: 'معهد ينبع التقني', nameEn: 'Yanbu Technical Institute' },
+    ],
+  },
 ];
 
 export const universityById = (id: string): University | undefined => UNIVERSITIES.find((u) => u.id === id);
+
+/**
+ * The signed-in student's «المقررات المطروحة» page: the same path on every portal of the system (QU's
+ * is the one the sign-in import and the Safari extension were built on; on the others it is
+ * «تجريبي», untested with a student account).
+ */
+export const OFFERED_PATH = '/ui/student/offeredCourses/index/offeredCoursesIndex.faces';
+
+export const offeredCoursesUrl = (u: University): string => `${u.base}${OFFERED_PATH}`;
+
+/** The portal's host name (edugate.ksu.edu.sa). */
+export const portalHostOf = (u: University): string => u.base.replace(/^https?:\/\//, '').split('/')[0];
+
+/**
+ * The university's own domain (ksu.edu.sa): its sign-in pages may sit on another of its sites
+ * (login.psau.edu.sa, sso.ub.edu.sa). Every portal here is under .edu.sa.
+ */
+export const universityDomainOf = (u: University): string => portalHostOf(u).split('.').slice(-3).join('.');
+
+/** The university whose portal is at this host, if any. */
+export const universityAtHost = (host: string): University | undefined =>
+  UNIVERSITIES.find((u) => portalHostOf(u) === host.toLowerCase());

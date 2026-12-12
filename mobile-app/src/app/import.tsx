@@ -4,31 +4,29 @@ import { router } from 'expo-router';
 import { sectionsLabel } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
 import { goBack } from '@/lib/nav';
-import { useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { ImportedSheet } from '@/components/ImportedSheet';
 import { SafeAreaView } from '@/components/SafeAreaView';
-import { GuestImport } from '@/components/GuestImport';
+import { GuestImport, TimesProgress } from '@/components/GuestImport';
 import { ChosenUniversity, UniversityPicker } from '@/components/UniversityPicker';
 import { Button, IconButton, Tag } from '@/components/ui';
 import { WebFrame, type WebFrameHandle } from '@/components/WebFrame';
 import {
-  allowImportFrame,
-  EXTRACT_SCRIPT,
   isLoginPage,
   isMyQuPage,
-  isPortalUrl,
   MYQU_LOGIN_URL,
-  OFFERED_COURSES_URL,
   OPEN_STUDENT_PORTAL_SCRIPT,
   parsePortalMessage,
-  SCAN_SCRIPT,
+  portalSiteOf,
+  type PortalSite,
 } from '@/lib/portal/portal';
 import { importPageHref, setIncomingPage } from '@/lib/portal/sharedImport';
-import { QU_ID, type University } from '@/lib/portal/universities';
+import { safariExtensionHosts } from '@/lib/portal/safariSupport';
+import { portalHostOf, QU_ID, universityById, type University } from '@/lib/portal/universities';
 import { row } from '@/lib/rtl';
 import { SAMPLE_COURSES } from '@/lib/sampleCourses';
 import { colors, shadow } from '@/lib/theme';
@@ -45,7 +43,9 @@ type IconName = ComponentProps<typeof Icon>['name'];
 /**
  * Where the courses come from: the student's own browser (no sign-in in the app), the portal inside
  * the app, or a university's public guest page (QU or another university on the same system: any
- * major, no sign-in at all).
+ * major, no sign-in at all). The first two were built on QU's portal; at the other universities they
+ * read the same page of the same system but are untested with a student account, so they are tagged
+ * «تجريبي» there.
  */
 type Mode = 'university' | 'choose' | 'browser' | 'portal' | 'guest';
 
@@ -59,9 +59,11 @@ const BROWSER_IMPORT = Platform.OS === 'ios' || Platform.OS === 'android';
  */
 const SAMPLE_HOLD_MS = 3000;
 
+const QU = universityById(QU_ID)!;
+
 
 export default function ImportScreen() {
-  // The university comes first (QU then picks a way in; the others go to the no-sign-in fields).
+  // The university comes first, then the way in.
   const [mode, setMode] = useState<Mode>(BROWSER_IMPORT ? 'university' : 'portal');
   const [university, setUniversity] = useState<University | null>(null);
   const { importCourses } = useAppData();
@@ -73,12 +75,13 @@ export default function ImportScreen() {
     setSample(SAMPLE_COURSES);
   };
 
-  if (mode === 'portal') return <PortalImport onBack={BROWSER_IMPORT ? () => setMode('choose') : undefined} />;
+  const site = portalSiteOf(university ?? QU);
+  if (mode === 'portal') return <PortalImport site={site} onBack={BROWSER_IMPORT ? () => setMode('choose') : undefined} />;
   if (mode === 'guest' && university) {
     return (
       <GuestImport
         university={university}
-        onBack={() => setMode(university.id === QU_ID ? 'choose' : 'university')}
+        onBack={() => setMode('choose')}
         onChangeUniversity={() => setMode('university')}
       />
     );
@@ -115,7 +118,7 @@ export default function ImportScreen() {
           <UniversityPicker
             onPick={(u) => {
               setUniversity(u);
-              setMode(u.id === QU_ID ? 'choose' : 'guest');
+              setMode('choose');
             }}
           />
         ) : !browser ? (
@@ -127,9 +130,9 @@ export default function ImportScreen() {
             onGuest={() => setMode('guest')}
           />
         ) : Platform.OS === 'ios' ? (
-          <SafariSteps />
+          <SafariSteps site={site} />
         ) : (
-          <ChromeSteps />
+          <ChromeSteps site={site} />
         )}
       </ScrollView>
       {sample ? (
@@ -161,6 +164,16 @@ function ChooseMethod({
   onPortal: () => void;
   onGuest: () => void;
 }) {
+  // Outside QU the two sign-in ways are untested with a student account.
+  const trial = !!university && university.id !== QU_ID;
+  const trialTag = tr('تجريبي', 'Beta');
+  // iPhone / iPad: «من Safari» needs the installed app's Safari extension to know the portal. An
+  // over-the-air update can reach an install whose extension knows QU's only (lib/portal/safariSupport.ts).
+  const [safariHosts, setSafariHosts] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    if (Platform.OS === 'ios' && trial) void safariExtensionHosts().then(setSafariHosts);
+  }, [trial]);
+  const browserWay = Platform.OS !== 'ios' || !trial || (!!university && !!safariHosts?.has(portalHostOf(university)));
   return (
     <>
       {university ? <ChosenUniversity university={university} onChange={onChangeUniversity} /> : null}
@@ -172,16 +185,23 @@ function ChooseMethod({
           icon="university"
           title={tr('تسجيل الدخول هنا', 'Sign in here')}
           body={tr('نستخرج مقرراتك مباشرة', 'We extract your courses right away')}
-          tag={tr('الأسهل', 'Easiest')}
+          tag={trial ? trialTag : tr('الأسهل', 'Easiest')}
+          tagTone={trial ? 'warn' : 'ok'}
           onPress={onPortal}
         />
-        <View style={styles.methodDivider} />
-        <MethodRow
-          icon="globe"
-          title={Platform.OS === 'ios' ? tr('من Safari', 'From Safari') : tr('من Chrome', 'From Chrome')}
-          body={tr('بدون تسجيل الدخول في التطبيق', 'Without signing in to the app')}
-          onPress={onBrowser}
-        />
+        {browserWay ? (
+          <>
+            <View style={styles.methodDivider} />
+            <MethodRow
+              icon="globe"
+              title={Platform.OS === 'ios' ? tr('من Safari', 'From Safari') : tr('من Chrome', 'From Chrome')}
+              body={tr('بدون تسجيل الدخول في التطبيق', 'Without signing in to the app')}
+              tag={trial ? trialTag : undefined}
+              tagTone="warn"
+              onPress={onBrowser}
+            />
+          </>
+        ) : null}
         <View style={styles.methodDivider} />
         <MethodRow
           icon="book"
@@ -195,7 +215,9 @@ function ChooseMethod({
       <View style={[styles.privacy, styles.chooseLabel, { flexDirection: row }]}>
         <Icon name="lock" size={12} color={colors.faint} />
         <AppText size={11.5} color={colors.faint} style={styles.privacyText}>
-          {tr('في أول طريقتين تسجّل دخولك في موقع الجامعة نفسه.', 'With the first two, you sign in on the university website itself.')}
+          {browserWay
+            ? tr('في أول طريقتين تسجّل دخولك في موقع الجامعة نفسه.', 'With the first two, you sign in on the university website itself.')
+            : tr('في الطريقة الأولى تسجّل دخولك في موقع الجامعة نفسه.', 'With the first one, you sign in on the university website itself.')}
         </AppText>
       </View>
     </>
@@ -214,7 +236,7 @@ function MethodRow({
   title: string;
   body: string;
   tag?: string;
-  tagTone?: 'ok' | 'accent';
+  tagTone?: 'ok' | 'accent' | 'warn';
   onPress: () => void;
 }) {
   return (
@@ -261,9 +283,9 @@ function StepRow({ n, title, children }: { n: number; title: string; children?: 
   );
 }
 
-/** Opens the courses page in the phone's browser (after the student signed in to stu-gate there). */
-const openCoursesPage = () => {
-  Linking.openURL(OFFERED_COURSES_URL).catch(() => {});
+/** Opens the courses page in the phone's browser (after the student signed in to the portal there). */
+const openCoursesPage = (site: PortalSite) => {
+  Linking.openURL(site.offeredUrl).catch(() => {});
 };
 
 /**
@@ -274,7 +296,31 @@ const openMyQu = () => {
   Linking.openURL(MYQU_LOGIN_URL).catch(() => {});
 };
 
-/** The step before the courses page in a browser: into stu-gate through MyQU. */
+/** The step before the courses page in a browser: into stu-gate through MyQU, or into another university's portal. */
+function SignInStep({ n, safari, site }: { n: number; safari: boolean; site: PortalSite }) {
+  if (!site.isQu) {
+    const name = tr(site.university.name, site.university.nameEn);
+    return (
+      <StepRow n={n} title={tr(`سجّل دخولك في بوابة ${name}`, `Sign in to the ${name} portal`)}>
+        <Button
+          label={safari ? tr('فتح البوابة في Safari', 'Open the portal in Safari') : tr('فتح البوابة في المتصفح', 'Open the portal in the browser')}
+          icon="external"
+          variant="soft"
+          size="sm"
+          onPress={() => (safari ? openCoursesPageInSafari(site) : openCoursesPage(site))}
+        />
+        <AppText size={12} color={colors.muted}>
+          {tr(
+            `تفتح صفحة تسجيل الدخول في ${site.host}، وبعد الدخول قد تظهر لك الصفحة الرئيسية للبوابة.`,
+            `The sign-in page opens on ${site.host}; after signing in you may see the portal's home page.`,
+          )}
+        </AppText>
+      </StepRow>
+    );
+  }
+  return <MyQuStep n={n} safari={safari} />;
+}
+
 function MyQuStep({ n, safari }: { n: number; safari: boolean }) {
   return (
     <StepRow n={n} title={tr('سجّل دخولك في MyQU ثم اضغط «بوابة الطالب»', 'Sign in to MyQU, then tap “Student Portal”')}>
@@ -300,19 +346,19 @@ function MyQuStep({ n, safari }: { n: number; safari: boolean }) {
  * default browser (which may be Chrome). "x-safari-https://…" opens Safari on iOS 17 and later
  * (not documented by Apple); older iOS refuses it, and the plain link is used instead.
  */
-const openCoursesPageInSafari = () => {
-  Linking.openURL(`x-safari-${OFFERED_COURSES_URL}`).catch(openCoursesPage);
+const openCoursesPageInSafari = (site: PortalSite) => {
+  Linking.openURL(`x-safari-${site.offeredUrl}`).catch(() => openCoursesPage(site));
 };
 
 const openMyQuInSafari = () => {
   Linking.openURL(`x-safari-${MYQU_LOGIN_URL}`).catch(openMyQu);
 };
 
-function SafariSteps() {
+function SafariSteps({ site }: { site: PortalSite }) {
   const [copied, setCopied] = useState(false);
   const copyLink = async () => {
     try {
-      await Clipboard.setStringAsync(OFFERED_COURSES_URL);
+      await Clipboard.setStringAsync(site.offeredUrl);
       setCopied(true);
     } catch {
       // Nothing to do: the button stays as it was.
@@ -320,9 +366,16 @@ function SafariSteps() {
   };
   return (
     <View style={[styles.howCard, shadow]}>
-      <MyQuStep n={1} safari />
+      {site.isQu ? null : <TrialNote site={site} />}
+      <SignInStep n={1} safari site={site} />
       <StepRow n={2} title={tr('ثم افتح صفحة المقررات المطروحة في Safari', 'Then open the offered courses page in Safari')}>
-        <Button label={tr('فتح الصفحة في Safari', 'Open the page in Safari')} icon="external" variant="soft" size="sm" onPress={openCoursesPageInSafari} />
+        <Button
+          label={tr('فتح الصفحة في Safari', 'Open the page in Safari')}
+          icon="external"
+          variant="soft"
+          size="sm"
+          onPress={() => openCoursesPageInSafari(site)}
+        />
         <AppText size={12} color={colors.muted}>
           {tr(
             'زر المشاركة وإضافة QU Student يعملان في Safari فقط. إذا فُتحت الصفحة في متصفح آخر، انسخ الرابط والصقه في Safari.',
@@ -351,8 +404,8 @@ function SafariSteps() {
           <Icon name="layers" size={16} color={colors.accent} />
           <AppText size={12.5} color={colors.muted} style={{ flex: 1 }}>
             {tr(
-              'إضافة Safari: اضغط زر «استيراد إلى QU Student» الذي يظهر أسفل صفحة المقررات. فعّل الإضافة مرة واحدة من: الإعدادات ← التطبيقات ← Safari ← الإضافات ← QU Student، واسمح لها بموقع stu-gate.qu.edu.sa.',
-              'Safari extension: tap the “Import to QU Student” button at the bottom of the courses page. Turn the extension on once in Settings → Apps → Safari → Extensions → QU Student, and allow it on stu-gate.qu.edu.sa.',
+              `إضافة Safari: اضغط زر «استيراد إلى QU Student» الذي يظهر أسفل صفحة المقررات. فعّل الإضافة مرة واحدة من: الإعدادات ← التطبيقات ← Safari ← الإضافات ← QU Student، واسمح لها بموقع ${site.host}.`,
+              `Safari extension: tap the “Import to QU Student” button at the bottom of the courses page. Turn the extension on once in Settings → Apps → Safari → Extensions → QU Student, and allow it on ${site.host}.`,
             )}
           </AppText>
         </View>
@@ -366,7 +419,7 @@ function SafariSteps() {
   );
 }
 
-function ChromeSteps() {
+function ChromeSteps({ site }: { site: PortalSite }) {
   const [error, setError] = useState<string | null>(null);
 
   const pickPage = async () => {
@@ -384,9 +437,16 @@ function ChromeSteps() {
 
   return (
     <View style={[styles.howCard, shadow]}>
-      <MyQuStep n={1} safari={false} />
+      {site.isQu ? null : <TrialNote site={site} />}
+      <SignInStep n={1} safari={false} site={site} />
       <StepRow n={2} title={tr('ثم افتح صفحة المقررات المطروحة في Chrome', 'Then open the offered courses page in Chrome')}>
-        <Button label={tr('فتح الصفحة في المتصفح', 'Open the page in the browser')} icon="external" variant="soft" size="sm" onPress={openCoursesPage} />
+        <Button
+          label={tr('فتح الصفحة في المتصفح', 'Open the page in the browser')}
+          icon="external"
+          variant="soft"
+          size="sm"
+          onPress={() => openCoursesPage(site)}
+        />
       </StepRow>
       <StepRow
         n={3}
@@ -411,6 +471,31 @@ function ChromeSteps() {
   );
 }
 
+/**
+ * «تجريبي»: the sign-in ways were built on QU's portal. Other universities run the same system, but
+ * no student there has tried them yet: check the courses, and tell us if something is wrong.
+ */
+function TrialNote({ site }: { site: PortalSite }) {
+  return (
+    <View style={[styles.trial, { flexDirection: row }]}>
+      <Icon name="alert" size={16} color={colors.clash} />
+      <View style={{ flex: 1, gap: 4 }}>
+        <AppText size={12.5} color={colors.text}>
+          {tr(
+            `تجريبي: لم نجرّب هذه الطريقة بحساب طالب في ${site.university.name} بعد. راجع مقرراتك بعد الاستيراد، وإن ظهر فيها خطأ فأخبرنا.`,
+            `Beta: this way hasn't been tried with a student account at ${site.university.nameEn} yet. Check your courses after the import, and tell us if something is wrong.`,
+          )}
+        </AppText>
+        <Pressable onPress={() => router.push('/feedback')} accessibilityRole="link" hitSlop={6}>
+          <AppText size={12.5} weight="semibold" color={colors.accent}>
+            {tr('أخبرنا', 'Tell us')}
+          </AppText>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function PrivacyNote() {
   return (
     <View style={[styles.privacy, { flexDirection: row }]}>
@@ -422,15 +507,18 @@ function PrivacyNote() {
   );
 }
 
-/** The portal inside the app: the student signs in to MyQU here, then extracts the courses. */
-function PortalImport({ onBack }: { onBack?: () => void }) {
+/**
+ * The portal inside the app: the student signs in (QU: through MyQU; elsewhere on the portal or the
+ * university's sign-in site), then extracts the courses.
+ */
+function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void }) {
   const win = useWindowDimensions();
   const short = win.height < SHORT_WINDOW;
   // Only a short window scrolls the panel; elsewhere it keeps its own height under the page.
   const PanelBody = short ? ScrollView : View;
   const { importCourses } = useAppData();
   const frame = useRef<WebFrameHandle>(null);
-  const [url, setUrl] = useState(MYQU_LOGIN_URL);
+  const [url, setUrl] = useState(site.startUrl);
   const [found, setFound] = useState(0);
   /** The page on screen says the student is signed in (MyQU's tiles, or stu-gate without its login form). */
   const [signedIn, setSignedIn] = useState(false);
@@ -439,19 +527,37 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
   const [lost, setLost] = useState<Course[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Course[] | null>(null);
-  /** Set when the button opened "بوابة الطالب": offered courses load once stu-gate shows the student signed in. */
-  const toOffered = useRef(false);
+  /** King Saud's portal: the section times being read, one by one, after the student tapped extract */
+  const [times, setTimes] = useState<{ done: number; total: number } | null>(null);
+  /** On the result: sections whose times the portal didn't give */
+  const [timesNotice, setTimesNotice] = useState<string | undefined>(undefined);
+  /** Stops the spinner when the page stops answering (navigated away, script blocked) */
+  const watchdog = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const watch = (ms: number) => {
+    clearTimeout(watchdog.current);
+    watchdog.current = setTimeout(() => {
+      setExtracting(false);
+      setTimes(null);
+    }, ms);
+  };
+  useEffect(() => () => clearTimeout(watchdog.current), []);
+  /**
+   * Offered courses load once the portal shows the student signed in: at QU after the button opened
+   * MyQU's "بوابة الطالب"; elsewhere from the start (signing in usually ends on the portal's home).
+   */
+  const toOffered = useRef(!site.isQu);
 
   const host = useMemo(() => {
     try {
       return new URL(url).hostname;
     } catch {
-      return 'myqu.qu.edu.sa';
+      return site.host;
     }
-  }, [url]);
+  }, [url, site.host]);
 
-  // The address alone can't tell MyQU's home from its login page (both "/"), so the page's own report wins.
-  const step: Step = found > 0 ? 3 : signedIn || !isLoginPage(url) ? 2 : 1;
+  // The address alone can't tell MyQU's home from its login page (both "/"), so the page's own report
+  // wins. Other portals sign in on pages with all kinds of addresses: there the page's report decides.
+  const step: Step = found > 0 ? 3 : signedIn || (site.isQu && !isLoginPage(url)) ? 2 : 1;
 
   const onMessage = (data: string) => {
     const msg = parsePortalMessage(data);
@@ -461,9 +567,9 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
       setSignedIn(msg.signedIn);
       // The tile's link signs in over several stu-gate pages; going on before the last one would
       // cut that short and leave stu-gate's login form.
-      if (msg.signedIn && toOffered.current && isPortalUrl(msg.url)) {
+      if (msg.signedIn && toOffered.current && hostIs(msg.url, site.host)) {
         toOffered.current = false;
-        if (msg.count === 0) frame.current?.load(OFFERED_COURSES_URL);
+        if (msg.count === 0) frame.current?.load(site.offeredUrl);
       }
     }
     if (msg.type === 'studentPortal' && !msg.found) {
@@ -475,8 +581,23 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
         ),
       );
     }
+    if (msg.type === 'times') {
+      setTimes({ done: msg.done, total: msg.total });
+      // Each answer can take a while; only a long silence means the page stopped.
+      watch(30000);
+    }
     if (msg.type === 'courses') {
+      clearTimeout(watchdog.current);
       setExtracting(false);
+      setTimes(null);
+      setTimesNotice(
+        msg.missingTimes
+          ? tr(
+              `لم تعطنا البوابة أوقات ${sectionsLabel(msg.missingTimes)}، فأضفناها بدون أوقات.`,
+              `The portal didn’t give the times of ${msg.missingTimes} sections, so they were added without times.`,
+            )
+          : undefined,
+      );
       if (msg.courses.length === 0) {
         setError(
           tr(
@@ -490,7 +611,9 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
       setResult(msg.courses);
     }
     if (msg.type === 'error') {
+      clearTimeout(watchdog.current);
       setExtracting(false);
+      setTimes(null);
       setError(tr('تعذّر استخراج المقررات من هذه الصفحة. حدّث الصفحة ثم حاول مرة أخرى.', 'Could not extract the courses from this page. Refresh the page and try again.'));
     }
   };
@@ -498,22 +621,23 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
   const extract = () => {
     setError(null);
     setExtracting(true);
-    frame.current?.inject(EXTRACT_SCRIPT);
+    frame.current?.inject(site.extractScript);
     // If the page never answers (navigated away, script blocked), stop the spinner.
-    setTimeout(() => setExtracting(false), 8000);
+    watch(8000);
   };
 
   // stu-gate only opens offered courses for a student who came in through MyQU's "بوابة الطالب";
   // straight from MyQU it shows its own login form. So from MyQU the button opens that tile first.
   const openOffered = () => {
     setError(null);
-    if (isMyQuPage(url)) {
+    if (site.isQu && isMyQuPage(url)) {
       toOffered.current = true;
       frame.current?.inject(OPEN_STUDENT_PORTAL_SCRIPT);
       return;
     }
-    toOffered.current = false;
-    frame.current?.load(OFFERED_COURSES_URL);
+    // Signed out, the portal sends the page to its login; once in, it opens by itself (toOffered).
+    toOffered.current = !site.isQu && !signedIn;
+    frame.current?.load(site.offeredUrl);
   };
 
   const loadSample = () => {
@@ -548,7 +672,11 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
       </View>
 
       <View style={[styles.steps, { flexDirection: row }]} accessibilityLabel={tr('خطوات الاستيراد', 'Import steps')}>
-        <StepPill n={1} label={tr('الدخول في MyQU', 'Sign in to MyQU')} state={step > 1 ? 'done' : 'current'} />
+        <StepPill
+          n={1}
+          label={site.isQu ? tr('الدخول في MyQU', 'Sign in to MyQU') : tr('تسجيل الدخول', 'Sign in')}
+          state={step > 1 ? 'done' : 'current'}
+        />
         <StepPill n={2} label={tr('المقررات المطروحة', 'Offered courses')} state={step > 2 ? 'done' : step === 2 ? 'current' : 'todo'} />
         <StepPill n={3} label={tr('الاستخراج', 'Extract')} state={step === 3 ? 'current' : 'todo'} />
       </View>
@@ -557,8 +685,8 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
       <View style={styles.webWrap}>
         <WebFrame
           ref={frame}
-          uri={MYQU_LOGIN_URL}
-          injectedJavaScript={SCAN_SCRIPT}
+          uri={site.startUrl}
+          injectedJavaScript={site.scanScript}
           onMessage={onMessage}
           onNavigation={(s) => {
             // The steps follow the page on screen: a load that never finishes (a redirect the
@@ -569,7 +697,7 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
               setSignedIn(false);
             }
           }}
-          allowUrl={allowImportFrame}
+          allowUrl={site.allowUrl}
         />
       </View>
 
@@ -578,6 +706,7 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
           {...(short
             ? { style: styles.panelScroll, contentContainerStyle: styles.panelBody, showsVerticalScrollIndicator: false }
             : { style: styles.panelBody })}>
+        {site.isQu || found > 0 ? null : <TrialNote site={site} />}
         {error ? (
           <View style={[styles.alert, { flexDirection: row }]}>
             <Icon name="alert" size={16} color={colors.clash} />
@@ -586,7 +715,16 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
             </AppText>
           </View>
         ) : null}
-        {found > 0 ? (
+        {times ? (
+          <TimesProgress
+            done={times.done}
+            total={times.total}
+            note={tr(
+              'هذه الجامعة تعطي وقت كل شعبة على حدة، فنقرؤها من البوابة شعبةً شعبة.',
+              'This university gives each section’s time on its own, so we read them from the portal one by one.',
+            )}
+          />
+        ) : found > 0 ? (
           <>
             <View style={[styles.panelRow, { flexDirection: row }]}>
               <View style={styles.panelIcon}>
@@ -607,10 +745,15 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
           <>
             <AppText size={13} color={colors.muted}>
               {step === 1
-                ? tr(
-                    'سجّل دخولك في MyQU باسم المستخدم أو عبر تطبيق نفاذ. بعد الدخول افتح صفحة المقررات المطروحة.',
-                    'Sign in to MyQU with your username or through the Nafath app. Then open the offered courses page.',
-                  )
+                ? site.isQu
+                  ? tr(
+                      'سجّل دخولك في MyQU باسم المستخدم أو عبر تطبيق نفاذ. بعد الدخول افتح صفحة المقررات المطروحة.',
+                      'Sign in to MyQU with your username or through the Nafath app. Then open the offered courses page.',
+                    )
+                  : tr(
+                      `سجّل دخولك في بوابة ${site.university.name}. بعد الدخول نفتح لك صفحة المقررات المطروحة.`,
+                      `Sign in to the ${site.university.nameEn} portal. Once you're in, we open the offered courses page for you.`,
+                    )
                 : tr(
                     'افتح صفحة «المقررات المطروحة وفق الخطة». سيظهر زر الاستخراج عندما نجد المقررات.',
                     'Open the “Offered courses by plan” page. The extract button appears once we find the courses.',
@@ -640,6 +783,7 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
         <ImportedSheet
           courses={result}
           lost={lost}
+          notice={timesNotice}
           short={short}
           // Straight to the timetable to pick sections (wherever the import was opened from).
           onDone={() => router.dismissTo('/timetable')}
@@ -649,6 +793,15 @@ function PortalImport({ onBack }: { onBack?: () => void }) {
     </SafeAreaView>
   );
 }
+
+/** True when the address is on this host. */
+const hostIs = (url: string, host: string): boolean => {
+  try {
+    return new URL(url).hostname === host;
+  } catch {
+    return false;
+  }
+};
 
 function StepPill({ n, label, state }: { n: number; label: string; state: 'done' | 'current' | 'todo' }) {
   const bg = state === 'current' ? colors.accent : colors.surface;
@@ -729,6 +882,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   alert: { gap: 8, padding: 10, borderRadius: 12, backgroundColor: colors.clashSoft, alignItems: 'flex-start' },
+  trial: { gap: 8, padding: 10, borderRadius: 12, backgroundColor: colors.clashSoft, alignItems: 'flex-start' },
   privacy: { alignItems: 'center', gap: 6 },
   privacyText: { flex: 1 },
   chooseBody: { padding: 16, gap: 14 },

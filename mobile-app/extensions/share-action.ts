@@ -8,9 +8,9 @@
  * Bundled with the course extractor into targets/share-import/index.js by
  * scripts/build-extractor.mjs. Run `npm run build:extractor` after changing it.
  */
-import { extractCoursesFromDom } from '../../src/content/extractCourses';
+import { extractCoursesFromDom, fillSectionTimes } from '../../src/content/extractCourses';
+import { universityAtHost } from '../src/lib/portal/universities';
 
-const PORTAL_HOST = 'stu-gate.qu.edu.sa';
 /** The app's import screen. `h` changes on every hand-off, so a screen already open reloads (iPad Split View). */
 const appLink = () => `qustudent://import-shared?h=${Date.now()}`;
 
@@ -20,14 +20,26 @@ interface RunArgs {
 
 class ImportAction {
   run(args: RunArgs) {
-    if (location.hostname !== PORTAL_HOST) {
+    // Only the universities' portals (QU's stu-gate and the others on the same system).
+    if (!universityAtHost(location.hostname)) {
       args.completionFunction({ count: 0, reason: 'site' });
       return;
     }
     try {
-      const courses = extractCoursesFromDom(document);
-      args.completionFunction(
-        courses.length > 0 ? { count: courses.length, courses: JSON.stringify(courses) } : { count: 0, reason: 'empty' },
+      const courses: Parameters<typeof fillSectionTimes>[0] = extractCoursesFromDom(document);
+      if (courses.length === 0) {
+        args.completionFunction({ count: 0, reason: 'empty' });
+        return;
+      }
+      const send = (list: unknown[]) => args.completionFunction({ count: list.length, courses: JSON.stringify(list) });
+      // King Saud's portal leaves the times out of its rows: ask for them first (elsewhere there is nothing to ask).
+      if (!courses.some((c) => c.__details)) {
+        send(courses);
+        return;
+      }
+      fillSectionTimes(courses).then(
+        (r) => send(r.courses),
+        () => send(courses),
       );
     } catch {
       args.completionFunction({ count: 0, reason: 'error' });
@@ -41,7 +53,7 @@ class ImportAction {
     }
     alert(
       args?.reason === 'site'
-        ? 'افتح صفحة «المقررات المطروحة وفق الخطة» في البوابة الأكاديمية (stu-gate.qu.edu.sa) بعد تسجيل الدخول، ثم اختر «استيراد إلى QU Student» مرة أخرى.'
+        ? 'افتح صفحة «المقررات المطروحة» في البوابة الأكاديمية لجامعتك بعد تسجيل الدخول، ثم اختر «استيراد إلى QU Student» مرة أخرى.'
         : args?.reason === 'empty'
           ? 'لم نجد مقررات في هذه الصفحة. افتح «المقررات المطروحة وفق الخطة» وانتظر ظهور الجدول، ثم حاول مرة أخرى.'
           : 'تعذّر إرسال المقررات إلى التطبيق. حدّث الصفحة ثم حاول مرة أخرى.',

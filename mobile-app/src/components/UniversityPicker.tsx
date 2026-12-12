@@ -12,8 +12,8 @@ import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { Tag } from '@/components/ui';
 import { tr } from '@/lib/i18n';
-import { normalizeName } from '@/lib/portal/plans';
 import { UNIVERSITIES, universityById, type University } from '@/lib/portal/universities';
+import { searchUniversities } from '@/lib/portal/universitySearch';
 import { UNIVERSITY_LOGOS } from '@/lib/portal/universityLogos';
 import { row, textStart } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
@@ -71,11 +71,10 @@ export function UniversityPicker({ onPick }: { onPick: (university: University) 
     void lastUniversity().then(setLast);
   }, []);
 
-  const query = normalizeName(q).toLowerCase();
+  const query = q.trim();
   const shown = useMemo(() => {
     const all = last ? [universityById(last)!, ...UNIVERSITIES.filter((u) => u.id !== last)] : UNIVERSITIES;
-    if (!query) return all;
-    return all.filter((u) => normalizeName(u.name).includes(query) || u.nameEn.toLowerCase().includes(query));
+    return searchUniversities(all, query);
   }, [last, query]);
 
   const columns = width >= 680 ? 4 : width >= 480 ? 3 : 2;
@@ -105,14 +104,16 @@ export function UniversityPicker({ onPick }: { onPick: (university: University) 
       </View>
       <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={[styles.grid, { flexDirection: row }]}>
         {tileWidth > 0
-          ? shown.map((u) => {
+          ? shown.map(({ university: u, alias }) => {
               const isLast = u.id === last && !query;
+              // Found by another of its names (Jubail Industrial College): say so under its own.
+              const also = alias ? tr(`ومنها ${alias.name}`, `Includes ${alias.nameEn}`) : null;
               return (
                 <Pressable
                   key={u.id}
                   onPress={() => pick(u)}
                   accessibilityRole="button"
-                  accessibilityLabel={isLast ? `${tr(u.name, u.nameEn)}، ${tr('آخر استخدام', 'Last used')}` : tr(u.name, u.nameEn)}
+                  accessibilityLabel={[tr(u.name, u.nameEn), also, isLast ? tr('آخر استخدام', 'Last used') : null].filter(Boolean).join('، ')}
                   style={({ pressed }) => [
                     styles.tile,
                     { width: tileWidth },
@@ -123,6 +124,11 @@ export function UniversityPicker({ onPick }: { onPick: (university: University) 
                   <AppText size={12.5} weight="semibold" align="center" numberOfLines={2}>
                     {tr(u.name, u.nameEn)}
                   </AppText>
+                  {also ? (
+                    <AppText size={11.5} weight="semibold" color={colors.accent} align="center" numberOfLines={2}>
+                      {also}
+                    </AppText>
+                  ) : null}
                   {isLast ? (
                     <View style={styles.tag}>
                       <Tag label={tr('آخر استخدام', 'Last used')} tone="accent" />

@@ -1,5 +1,5 @@
 {
-  "//": "Strict checker for code that runs in plain Node: the pure notebook core (src/notebook/core), its tests and the config plugins. Run with: npx tsc -p tsconfig.core.json",
+  "//": "Strict checker for code that runs in plain Node: the pure notebook core (src/notebook/core), its tests and the config plugins. Run with: npx tsc -p tsconfig.core.json. Left out: the test of the browser-side course reader (sectionTimesFetch), which needs the DOM types.",
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "erasableSyntaxOnly": true,
@@ -17,6 +17,7 @@
     "node_modules",
     "android",
     "ios",
-    "dist"
+    "dist",
+    "tests/lib/sectionTimesFetch.test.ts"
   ]
 }

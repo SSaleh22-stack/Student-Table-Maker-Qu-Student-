@@ -1,5 +1,6 @@
 /**
- * Safari extension content script (iPhone / iPad), on stu-gate.qu.edu.sa only.
+ * Safari extension content script (iPhone / iPad), on the universities' portals only (QU's
+ * stu-gate.qu.edu.sa and the others of src/lib/portal/universities.ts; manifest.json lists them).
  *
  * The student signs in in Safari themselves. When the page shows offered sections, a button
  * "استيراد إلى QU Student" appears at the bottom; tapping it (or the extension's toolbar popup)
@@ -9,7 +10,7 @@
  * Bundled with the course extractor into targets/safari/assets/content.js by
  * scripts/build-extractor.mjs. Run `npm run build:extractor` after changing it.
  */
-import { extractCoursesFromDom } from '../../src/content/extractCourses';
+import { extractCoursesFromDom, fillSectionTimes } from '../../src/content/extractCourses';
 
 declare const browser: {
   runtime: {
@@ -34,11 +35,23 @@ function current(): { count: number; json: string } {
 
 const count = (): number => current().count;
 
-/** Sends the sections to the app; ok when the app has them. */
-async function sendToApp(): Promise<{ ok: boolean; count: number }> {
+/**
+ * Sends the sections to the app; ok when the app has them. Where the page leaves the times out of its
+ * rows (King Saud's portal), they are asked for first, section by section (onProgress).
+ */
+async function sendToApp(onProgress?: (done: number, total: number) => void): Promise<{ ok: boolean; count: number }> {
   const now = current();
   if (now.count === 0) return { ok: false, count: 0 };
-  const reply = (await browser.runtime.sendMessage({ type: 'qu-import', courses: now.json })) as
+  let payload = now.json;
+  const courses = JSON.parse(now.json) as Parameters<typeof fillSectionTimes>[0];
+  if (courses.some((c) => c.__details)) {
+    try {
+      payload = JSON.stringify((await fillSectionTimes(courses, onProgress)).courses);
+    } catch {
+      // Sent without the times the portal didn't give.
+    }
+  }
+  const reply = (await browser.runtime.sendMessage({ type: 'qu-import', courses: payload })) as
     | { ok?: boolean }
     | undefined;
   if (reply?.ok) sentJson = now.json;
@@ -99,7 +112,9 @@ function ensureButton(): void {
     button.disabled = true;
     label.textContent = 'جارٍ الإرسال إلى التطبيق…';
     try {
-      const r = await sendToApp();
+      const r = await sendToApp((done, total) => {
+        if (label) label.textContent = `جارٍ قراءة أوقات الشعب: ${done} من ${total}…`;
+      });
       if (r.ok) {
         sent = true;
         label.textContent = 'تم الإرسال. اضغط لفتح QU Student';

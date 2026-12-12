@@ -673,7 +673,8 @@ export function GuestImport({ university, onBack, onChangeUniversity }: { univer
 }
 
 /** KSU: the ticked courses' times, read one section at a time. */
-function TimesProgress({ done, total }: { done: number; total: number }) {
+/** "قراءة أوقات الشعب: 12 من 40", with a bar; also the sign-in import's (app/import.tsx), with its own note. */
+export function TimesProgress({ done, total, note }: { done: number; total: number; note?: string }) {
   const share = total > 0 ? Math.min(1, done / total) : 0;
   return (
     <View style={styles.progress} accessibilityLiveRegion="polite">
@@ -691,7 +692,8 @@ function TimesProgress({ done, total }: { done: number; total: number }) {
         <View style={[styles.barFill, { width: `${Math.round(share * 100)}%` }]} />
       </View>
       <AppText size={12} color={colors.muted}>
-        {tr('هذه الجامعة تعطي وقت كل شعبة على حدة، فنقرأ أوقات مقرراتك المختارة فقط.', 'This university gives each section’s time on its own, so we read only your chosen courses’ times.')}
+        {note ??
+          tr('هذه الجامعة تعطي وقت كل شعبة على حدة، فنقرأ أوقات مقرراتك المختارة فقط.', 'This university gives each section’s time on its own, so we read only your chosen courses’ times.')}
       </AppText>
     </View>
   );

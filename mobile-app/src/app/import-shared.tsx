@@ -154,7 +154,7 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
   const onPageMessage = useCallback(
     (data: string) => {
       const msg = parsePortalMessage(data);
-      if (msg?.type === 'scan' || msg?.type === 'studentPortal') return;
+      if (msg?.type === 'scan' || msg?.type === 'studentPortal' || msg?.type === 'times') return;
       // PageExtractor answers once: anything unreadable is a failure, never a wait.
       if (!msg || msg.type === 'error') {
         setState({ kind: 'error', message: tr('تعذّر قراءة المقررات من هذه الصفحة.', 'Could not read the courses from this page.') });
