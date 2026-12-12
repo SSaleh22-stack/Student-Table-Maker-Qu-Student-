@@ -6,7 +6,17 @@
  * Runs in plain Node too (the tests).
  */
 import { normalizeName } from './plans.ts';
-import type { University } from './universities.ts';
+import { QU_ID, type University } from './universities.ts';
+
+/**
+ * The picker's order: QU always first (the app's own university), then the one picked last time
+ * (tagged «آخر استخدام»), then the rest as listed.
+ */
+export function pickerOrder(list: University[], lastId: string | null): University[] {
+  const qu = list.filter((u) => u.id === QU_ID);
+  const last = lastId && lastId !== QU_ID ? list.filter((u) => u.id === lastId) : [];
+  return [...qu, ...last, ...list.filter((u) => u.id !== QU_ID && u.id !== lastId)];
+}
 
 export interface UniversityHit {
   university: University;

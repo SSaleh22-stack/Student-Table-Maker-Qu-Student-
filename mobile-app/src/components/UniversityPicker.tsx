@@ -1,7 +1,8 @@
 /**
  * «اختر جامعتك أو كليتك»: the import's first step (app/import.tsx). Every university the import
- * reads (lib/portal/universities.ts), as a grid of logo tiles with a search box for the name. The
- * university picked last time comes first, tagged «آخر استخدام»; the picker still shows each time.
+ * reads (lib/portal/universities.ts), as a grid of logo tiles with a search box for the name. QU
+ * always comes first; the university picked last time right after it, tagged «آخر استخدام» (the
+ * picker still shows each time).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
@@ -13,7 +14,7 @@ import { Icon } from '@/components/Icon';
 import { Tag } from '@/components/ui';
 import { tr } from '@/lib/i18n';
 import { UNIVERSITIES, universityById, type University } from '@/lib/portal/universities';
-import { searchUniversities } from '@/lib/portal/universitySearch';
+import { pickerOrder, searchUniversities } from '@/lib/portal/universitySearch';
 import { UNIVERSITY_LOGOS } from '@/lib/portal/universityLogos';
 import { row, textStart } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
@@ -72,10 +73,7 @@ export function UniversityPicker({ onPick }: { onPick: (university: University) 
   }, []);
 
   const query = q.trim();
-  const shown = useMemo(() => {
-    const all = last ? [universityById(last)!, ...UNIVERSITIES.filter((u) => u.id !== last)] : UNIVERSITIES;
-    return searchUniversities(all, query);
-  }, [last, query]);
+  const shown = useMemo(() => searchUniversities(pickerOrder(UNIVERSITIES, last), query), [last, query]);
 
   const columns = width >= 680 ? 4 : width >= 480 ? 3 : 2;
   const tileWidth = width ? Math.floor((width - GAP * (columns - 1)) / columns) : 0;
