@@ -69,11 +69,22 @@ ${
 
 describe('reading the guest page', () => {
   test('the main form: absolute action and its view state', () => {
-    assert.deepEqual(readForm(lists), {
-      action: 'https://stu-gate.qu.edu.sa/qu/ui/guest/timetable/index/scheduleTreeCoursesIndex.faces;jsessionid=abc!1!2',
-      viewState: '-1:2',
-    });
+    const f = readForm(lists);
+    assert.equal(f?.id, 'main');
+    assert.equal(f?.action, 'https://stu-gate.qu.edu.sa/qu/ui/guest/timetable/index/scheduleTreeCoursesIndex.faces;jsessionid=abc!1!2');
+    assert.equal(f?.viewState, '-1:2');
+    assert.match(f?.body ?? '', /<select id="select2"/);
     assert.equal(readForm('<html>no form</html>'), null);
+  });
+
+  test('the page’s own form whatever its id (the header and menu forms aside)', () => {
+    const html = `<form id="headerForm" action="/x/h.faces"><input type="hidden" name="javax.faces.ViewState" value="1:1" /></form>
+<form id="j_id_id68" action="/x/plans.faces;jsessionid=s1"><input type="hidden" name="javax.faces.ViewState" value="7:8" /></form>
+<form id="menuForm" action="/x/m.faces"><input type="hidden" name="javax.faces.ViewState" value="2:2" /></form>`;
+    const f = readForm(html, { id: null, origin: 'https://edugate.example.edu.sa' });
+    assert.equal(f?.id, 'j_id_id68');
+    assert.equal(f?.action, 'https://edugate.example.edu.sa/x/plans.faces;jsessionid=s1');
+    assert.equal(f?.viewState, '7:8');
   });
 
   test('select options and the selected one', () => {

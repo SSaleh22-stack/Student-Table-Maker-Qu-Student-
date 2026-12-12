@@ -10,6 +10,7 @@ import { padSides } from '@/lib/insets';
 import {
   activityLabel,
   creditHours,
+  examHeading,
   formatDays,
   formatExam,
   formatTimeRangeWithPeriod,
@@ -135,7 +136,7 @@ function Details({
             {section.instructor || tr('غير محدد', 'Not set')}
           </AppText>
         </InfoRow>
-        <InfoRow icon="fileText" label={tr('فترة الاختبار', 'Exam period')}>
+        <InfoRow icon="fileText" label={examHeading(section.finalExam)}>
           <AppText size={14} color={exam ? colors.text : colors.muted}>
             {exam ?? tr('غير محددة', 'Not set')}
           </AppText>

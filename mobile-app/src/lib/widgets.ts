@@ -10,7 +10,7 @@
 import { noClassRanges, type NoClassRange } from '@/lib/calendar/classDays';
 import type { CalendarSection } from '@/lib/calendar/parse';
 import { buildCarData, guessTaskKind, type AbsenceSettings, type CarData, type NotebookInfo, type TaskKind } from '@/lib/carData';
-import { activityLabel, courseWeeklyHours, fromMinutes, getCourseTheme, groupCourses } from '@/lib/courses';
+import { activityLabel, courseWeeklyHours, fromMinutes, getCourseTheme, groupCourses, isDatedExam } from '@/lib/courses';
 import type { Lang } from '@/lib/i18n';
 import { blocksOf } from '@/lib/schedule';
 import { dateKey, type Task } from '@/lib/tasks';
@@ -147,7 +147,8 @@ export function buildWidgetSnapshot(p: {
           text: theme.text,
           bar: theme.bar,
           ...(course.classType === 'practical' ? { lab: true } : {}),
-          ...(course.finalExam?.date ? { exam: course.finalExam.date } : {}),
+          // The widgets and car screen show an exam period number; a dated exam (another university) has none.
+          ...(course.finalExam?.date && !isDatedExam(course.finalExam) ? { exam: course.finalExam.date } : {}),
         }),
       );
   });

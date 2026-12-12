@@ -12,6 +12,7 @@ import { Icon } from '@/components/Icon';
 import { ImportedSheet } from '@/components/ImportedSheet';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { GuestImport } from '@/components/GuestImport';
+import { ChosenUniversity, UniversityPicker } from '@/components/UniversityPicker';
 import { Button, IconButton, Tag } from '@/components/ui';
 import { WebFrame, type WebFrameHandle } from '@/components/WebFrame';
 import {
@@ -27,6 +28,7 @@ import {
   SCAN_SCRIPT,
 } from '@/lib/portal/portal';
 import { importPageHref, setIncomingPage } from '@/lib/portal/sharedImport';
+import { QU_ID, type University } from '@/lib/portal/universities';
 import { row } from '@/lib/rtl';
 import { SAMPLE_COURSES } from '@/lib/sampleCourses';
 import { colors, shadow } from '@/lib/theme';
@@ -42,9 +44,10 @@ type IconName = ComponentProps<typeof Icon>['name'];
 
 /**
  * Where the courses come from: the student's own browser (no sign-in in the app), the portal inside
- * the app, or the university's public guest page (any major, no sign-in at all, no exam periods).
+ * the app, or a university's public guest page (QU or another university on the same system: any
+ * major, no sign-in at all).
  */
-type Mode = 'choose' | 'browser' | 'portal' | 'guest';
+type Mode = 'university' | 'choose' | 'browser' | 'portal' | 'guest';
 
 /** Safari (iPhone/iPad) and Chrome (Android) can hand the page to the app; the web preview cannot. */
 const BROWSER_IMPORT = Platform.OS === 'ios' || Platform.OS === 'android';
@@ -56,11 +59,11 @@ const BROWSER_IMPORT = Platform.OS === 'ios' || Platform.OS === 'android';
  */
 const SAMPLE_HOLD_MS = 3000;
 
-/** Universities whose portal the import reads. Add one here when it is supported. */
-const SUPPORTED_UNIVERSITIES = [{ ar: 'جامعة القصيم', en: 'Qassim University' }];
 
 export default function ImportScreen() {
-  const [mode, setMode] = useState<Mode>(BROWSER_IMPORT ? 'choose' : 'portal');
+  // The university comes first (QU then picks a way in; the others go to the no-sign-in fields).
+  const [mode, setMode] = useState<Mode>(BROWSER_IMPORT ? 'university' : 'portal');
+  const [university, setUniversity] = useState<University | null>(null);
   const { importCourses } = useAppData();
   const [sample, setSample] = useState<Course[] | null>(null);
   const win = useWindowDimensions();
@@ -71,17 +74,26 @@ export default function ImportScreen() {
   };
 
   if (mode === 'portal') return <PortalImport onBack={BROWSER_IMPORT ? () => setMode('choose') : undefined} />;
-  if (mode === 'guest') return <GuestImport onBack={() => setMode('choose')} />;
+  if (mode === 'guest' && university) {
+    return (
+      <GuestImport
+        university={university}
+        onBack={() => setMode(university.id === QU_ID ? 'choose' : 'university')}
+        onChangeUniversity={() => setMode('university')}
+      />
+    );
+  }
 
   const browser = mode === 'browser';
+  const picking = mode === 'university';
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
       <View style={[styles.top, { flexDirection: row }]}>
         <IconButton
-          icon={browser ? 'back' : 'x'}
-          label={browser ? tr('رجوع', 'Back') : tr('إغلاق', 'Close')}
+          icon={picking ? 'x' : 'back'}
+          label={picking ? tr('إغلاق', 'Close') : tr('رجوع', 'Back')}
           tone="muted"
-          onPress={browser ? () => setMode('choose') : goBack}
+          onPress={picking ? goBack : () => setMode(browser ? 'choose' : 'university')}
         />
         <Pressable
           style={{ flex: 1 }}
@@ -99,8 +111,21 @@ export default function ImportScreen() {
         <View style={{ width: 40 }} />
       </View>
       <ScrollView contentContainerStyle={styles.chooseBody}>
-        {!browser ? (
-          <ChooseMethod onBrowser={() => setMode('browser')} onPortal={() => setMode('portal')} onGuest={() => setMode('guest')} />
+        {picking ? (
+          <UniversityPicker
+            onPick={(u) => {
+              setUniversity(u);
+              setMode(u.id === QU_ID ? 'choose' : 'guest');
+            }}
+          />
+        ) : !browser ? (
+          <ChooseMethod
+            university={university}
+            onChangeUniversity={() => setMode('university')}
+            onBrowser={() => setMode('browser')}
+            onPortal={() => setMode('portal')}
+            onGuest={() => setMode('guest')}
+          />
         ) : Platform.OS === 'ios' ? (
           <SafariSteps />
         ) : (
@@ -123,9 +148,22 @@ export default function ImportScreen() {
  * The ways in, as one simple list: the easiest first (tagged), the student's own browser, then any
  * major without signing in (the guest page; tagged new).
  */
-function ChooseMethod({ onBrowser, onPortal, onGuest }: { onBrowser: () => void; onPortal: () => void; onGuest: () => void }) {
+function ChooseMethod({
+  university,
+  onChangeUniversity,
+  onBrowser,
+  onPortal,
+  onGuest,
+}: {
+  university: University | null;
+  onChangeUniversity: () => void;
+  onBrowser: () => void;
+  onPortal: () => void;
+  onGuest: () => void;
+}) {
   return (
     <>
+      {university ? <ChosenUniversity university={university} onChange={onChangeUniversity} /> : null}
       <AppText size={12.5} weight="semibold" color={colors.faint} style={styles.chooseLabel}>
         {tr('اختر طريقة الاستيراد', 'Choose how to import')}
       </AppText>
@@ -148,7 +186,7 @@ function ChooseMethod({ onBrowser, onPortal, onGuest }: { onBrowser: () => void;
         <MethodRow
           icon="book"
           title={tr('بدون تسجيل الدخول', 'Without signing in')}
-          body={tr('اختر تخصصك ونجلب المقررات المطروحة', 'Pick your major and we bring its offered courses')}
+          body={tr('اختر تخصصك ونجلب المقررات المطروحة', 'Pick your major, and we bring its offered courses')}
           tag={tr('جديد', 'New')}
           tagTone="accent"
           onPress={onGuest}
@@ -160,35 +198,7 @@ function ChooseMethod({ onBrowser, onPortal, onGuest }: { onBrowser: () => void;
           {tr('في أول طريقتين تسجّل دخولك في موقع الجامعة نفسه.', 'With the first two, you sign in on the university website itself.')}
         </AppText>
       </View>
-      <SupportedUniversities />
     </>
-  );
-}
-
-/** "الجامعات المدعومة": the universities the import works with, and more on the way. */
-function SupportedUniversities() {
-  return (
-    <View style={styles.universities}>
-      <AppText size={12.5} weight="semibold" color={colors.faint} style={styles.chooseLabel}>
-        {tr('الجامعات المدعومة', 'Supported universities')}
-      </AppText>
-      <View style={[styles.chips, { flexDirection: row }]}>
-        {SUPPORTED_UNIVERSITIES.map((u) => (
-          <View key={u.en} style={[styles.chip, styles.chipOn, { flexDirection: row }]}>
-            <Icon name="check" size={13} color={colors.success} strokeWidth={2.6} />
-            <AppText size={12.5} weight="semibold" color={colors.success}>
-              {tr(u.ar, u.en)}
-            </AppText>
-          </View>
-        ))}
-        <View style={[styles.chip, styles.chipSoon, { flexDirection: row }]}>
-          <Icon name="clock" size={13} color={colors.faint} />
-          <AppText size={12.5} weight="medium" color={colors.faint}>
-            {tr('جامعات أخرى قريبًا', 'More universities soon')}
-          </AppText>
-        </View>
-      </View>
-    </View>
   );
 }
 
@@ -723,11 +733,6 @@ const styles = StyleSheet.create({
   privacyText: { flex: 1 },
   chooseBody: { padding: 16, gap: 14 },
   chooseLabel: { paddingHorizontal: 6 },
-  universities: { gap: 8, marginTop: 6 },
-  chips: { flexWrap: 'wrap', gap: 8, paddingHorizontal: 4 },
-  chip: { alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999 },
-  chipOn: { backgroundColor: colors.successSoft },
-  chipSoon: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   methodGroup: {
     borderRadius: 18,
     backgroundColor: colors.surface,

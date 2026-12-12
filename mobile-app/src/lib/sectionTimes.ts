@@ -3,7 +3,23 @@
  * Node tests and the timetable builder (lib/builder) can use them. courses.ts re-exports them for
  * the screens.
  */
-import type { Course, TimeSlot } from './types.ts';
+import type { Course, Exam, TimeSlot } from './types.ts';
+
+/**
+ * A final exam with its date ("1449-01-09", "2027-04-29": other universities' public pages) rather
+ * than QU's exam period number ("2").
+ */
+export const isDatedExam = (exam?: Exam): boolean => /^\d{4}-\d{2}-\d{2}$/.test(exam?.date?.trim() ?? '');
+
+/**
+ * What makes two final exams fall at the same time: QU's period number, or a date with its start
+ * time. null when the section has no exam.
+ */
+export const examKeyOf = (c: Course): string | null => {
+  const date = c.finalExam?.date?.trim();
+  if (!date) return null;
+  return isDatedExam(c.finalExam) ? `${date} ${c.finalExam?.startTime ?? ''}`.trim() : date;
+};
 
 export const toMinutes = (time: string): number => {
   const [h, m] = time.split(':').map(Number);

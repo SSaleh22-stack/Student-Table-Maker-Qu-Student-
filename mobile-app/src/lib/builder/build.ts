@@ -36,7 +36,7 @@
  *
  * Plain functions with no app imports, so the Node tests can run them.
  */
-import { creditHours, slotsOf, toMinutes } from '../sectionTimes.ts';
+import { creditHours, examKeyOf, slotsOf, toMinutes } from '../sectionTimes.ts';
 import type { Course } from '../types.ts';
 import { courseOptions } from './linked.ts';
 
@@ -278,7 +278,8 @@ const blocksOf = (sections: Course[]): Block[] =>
 
 const selfClash = (blocks: Block[]) => blocks.some((b, i) => blocks.some((c, j) => j > i && overlap(b, c)));
 
-const periodOf = (s: Course): string | null => s.finalExam?.date?.trim() || null;
+/** A section's exam slot: QU's period, or another university's date and start time. */
+const periodOf = (s: Course): string | null => examKeyOf(s);
 
 /** The exam periods of an option's sections, each once, sorted. */
 const periodsOf = (opt: Course[]): string[] => [...new Set(opt.map(periodOf).filter((p): p is string => !!p))].sort();

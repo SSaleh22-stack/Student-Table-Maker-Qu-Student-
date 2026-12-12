@@ -6,10 +6,10 @@ import { isLecture, LECTURE, lectureOf } from './builder/linked';
 import { isEnglish, tr } from './i18n';
 import { ltr } from './rtl';
 import type { SectionLink } from './sectionLinks';
-import { activityKey, activityRaw, creditHours, hasSchedule, slotsOf, toMinutes } from './sectionTimes';
+import { activityKey, activityRaw, creditHours, hasSchedule, isDatedExam, slotsOf, toMinutes } from './sectionTimes';
 import type { Course, Exam } from './types';
 
-export { activityKey, creditHours, hasSchedule, slotsOf, toMinutes };
+export { activityKey, creditHours, hasSchedule, isDatedExam, slotsOf, toMinutes };
 
 /** Teaching days shown in the weekly grid, in order. */
 export const WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'] as const;
@@ -225,11 +225,53 @@ export const formatScheduleShort = (course: Course): string => {
 };
 
 /** The portal only gives an exam period, so we never show a guessed time. */
-export const formatExam = (exam?: Exam): string | null => {
-  if (!exam) return null;
-  if (exam.date) return tr(`الفترة ${exam.date}`, `Period ${exam.date}`);
-  return null;
+const HIJRI_MONTHS = ['محرم', 'صفر', 'ربيع الأول', 'ربيع الآخر', 'جمادى الأولى', 'جمادى الآخرة', 'رجب', 'شعبان', 'رمضان', 'شوال', 'ذو القعدة', 'ذو الحجة'];
+const HIJRI_MONTHS_EN = ['Muharram', 'Safar', 'Rabi al-Awwal', 'Rabi al-Thani', 'Jumada al-Ula', 'Jumada al-Akhirah', 'Rajab', 'Shaban', 'Ramadan', 'Shawwal', 'Dhu al-Qadah', 'Dhu al-Hijjah'];
+const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "1449-01-09" → "9 محرم 1449هـ", "2027-04-29" → "29 أبريل 2027" (an exam's date as the page gives it). */
+export const formatExamDate = (date: string): string => {
+  const [y, m, d] = date.split('-').map(Number);
+  if (!y || !m || !d) return date;
+  if (y < 1600) return tr(`${d} ${HIJRI_MONTHS[m - 1] ?? m} ${y}هـ`, `${d} ${HIJRI_MONTHS_EN[m - 1] ?? m} ${y} AH`);
+  return tr(`${d} ${MONTHS[m - 1] ?? m} ${y}`, `${d} ${MONTHS_EN[m - 1] ?? m} ${y}`);
 };
+
+/** A dated exam's time: "1:00–3:00 م", "2:00 م", or empty. */
+const examTimeText = (exam: Exam): string => {
+  if (exam.startTime && exam.endTime) return formatTimeRangeWithPeriod(exam.startTime, exam.endTime);
+  if (exam.startTime) return `${ltr(time12(exam.startTime))}${NBSP}${dayPeriod(exam.startTime)}`;
+  return '';
+};
+
+/**
+ * A final exam in full: QU's period ("الفترة 2"), or another university's date
+ * ("الاثنين 9 محرم 1449هـ، 1:00–3:00 م"). null when there is none.
+ */
+export const formatExam = (exam?: Exam): string | null => {
+  if (!exam?.date) return null;
+  if (isDatedExam(exam)) {
+    const day = exam.day ? `${dayName(exam.day)} ` : '';
+    const time = examTimeText(exam);
+    return `${day}${formatExamDate(exam.date.trim())}${time ? `${listSep()}${time}` : ''}`;
+  }
+  return tr(`الفترة ${exam.date}`, `Period ${exam.date}`);
+};
+
+/** A short tag for a section: "فترة الاختبار 2", or "الاختبار 9 محرم 1449هـ". */
+export const examTag = (exam?: Exam): string | null => {
+  if (!exam?.date) return null;
+  if (isDatedExam(exam)) return tr(`الاختبار ${formatExamDate(exam.date.trim())}`, `Exam ${formatExamDate(exam.date.trim())}`);
+  return tr(`فترة الاختبار ${exam.date}`, `Exam period ${exam.date}`);
+};
+
+/** What a section's exam row is called: «فترة الاختبار» (QU), «الاختبار النهائي» (a date). */
+export const examHeading = (exam?: Exam): string => (isDatedExam(exam) ? tr('الاختبار النهائي', 'Final exam') : tr('فترة الاختبار', 'Exam period'));
+
+/** «نفس فترة الاختبار مع» (QU), «نفس موعد الاختبار مع» (a date). */
+export const sameExamWords = (exam?: Exam): string =>
+  isDatedExam(exam) ? tr('نفس موعد الاختبار مع', 'Same exam time as') : tr('نفس فترة الاختبار مع', 'Same exam period as');
 
 /** A course's credit hours, counted once even when several of its sections are chosen (نظري + عملي). */
 export const courseHours = (sections: Course[]): number => Math.max(0, ...sections.map(creditHours));

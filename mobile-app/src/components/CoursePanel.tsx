@@ -12,6 +12,7 @@ import {
   activityLabel,
   activityName,
   courseHours,
+  examTag,
   formatDaysCompact,
   formatExam,
   formatTimeRange,
@@ -20,6 +21,7 @@ import {
   hoursLabel,
   lectureLinkText,
   neededHint,
+  sameExamWords,
   sectionsLabel,
   slotsOf,
   type CourseGroup,
@@ -346,7 +348,7 @@ function SectionTile({
       ) : null}
       {period ? (
         <AppText size={11} weight="bold" color={examClash ? colors.clash : '#3730A3'} style={styles.tight} numberOfLines={1}>
-          {tr('فترة الاختبار', 'Exam period')} {period}
+          {examTag(section.finalExam)}
         </AppText>
       ) : null}
       {examClash ? (
@@ -422,7 +424,7 @@ function SectionRow({
             </AppText>
           ))}
           <AppText size={11.5} color={colors.muted} numberOfLines={1}>
-            {[activityLabel(section), section.instructor, section.location, exam ? `${tr('فترة الاختبار:', 'Exam period:')} ${section.finalExam?.date}` : null]
+            {[activityLabel(section), section.instructor, section.location, exam ? examTag(section.finalExam) : null]
               .filter(Boolean)
               .join(' · ')}
           </AppText>
@@ -434,7 +436,7 @@ function SectionRow({
           ) : null}
           {examClash ? (
             <AppText size={11.5} color={colors.clash} numberOfLines={1}>
-              {tr('نفس فترة الاختبار مع', 'Same exam period as')} {displayCode(examClash.code)}
+              {sameExamWords(section.finalExam)} {displayCode(examClash.code)}
             </AppText>
           ) : null}
         </View>

@@ -32,7 +32,8 @@ export interface PlanCourse {
 }
 
 export interface Plan {
-  source: 'website' | 'stu-gate';
+  /** QU's college website, QU's stu-gate, or another university's portal (./edugate.ts) */
+  source: 'website' | 'stu-gate' | 'portal';
   /** Each course once, in the plan's order */
   courses: PlanCourse[];
 }
@@ -60,13 +61,17 @@ const ORDINALS: [string, number][] = [
   ['العاشر', 10],
 ];
 
-/** "المستوى السادس" → 6; electives and anything unknown sort last. */
+/**
+ * "المستوى السادس" → 6 ("ثاني" without its ال too); a preparatory level («تحضيري ثاني») before the
+ * first; electives and anything unknown sort last.
+ */
 export function levelOrder(level: string): number {
   const text = level.replace(/\s+/g, ' ');
+  const prep = /تحضير/.test(text) ? -20 : 0;
   const digits = text.match(/\d+/);
-  if (digits) return Number(digits[0]);
-  for (const [word, n] of ORDINALS) if (text.includes(word)) return n;
-  return 99;
+  if (digits) return prep + Number(digits[0]);
+  for (const [word, n] of ORDINALS) if (text.includes(word) || text.includes(word.replace(/^ال/, ''))) return prep + n;
+  return prep || 99;
 }
 
 /** Arabic spelled the same way: no diacritics or tatweel, one alef, ة→ه, ى→ي, - and – alike. */

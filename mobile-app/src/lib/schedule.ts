@@ -3,6 +3,7 @@
  * Same rule as the extension: two sections clash when they share a day and their times overlap.
  */
 import { slotsOf, toMinutes, WEEK_DAYS } from './courses';
+import { examKeyOf } from './sectionTimes';
 import type { Course } from './types';
 
 export interface Block {
@@ -124,8 +125,11 @@ export interface ExamClash {
   courses: Course[];
 }
 
-/** A section's final-exam period as the portal gives it (e.g. "3"), or null when it has none. */
-export const examPeriodOf = (c: Course): string | null => c.finalExam?.date?.trim() || null;
+/**
+ * A section's final-exam slot: the period as QU's portal gives it (e.g. "3"), or another
+ * university's exam date and start time; null when it has none.
+ */
+export const examPeriodOf = (c: Course): string | null => examKeyOf(c);
 
 /** A chosen section of another course whose final exam is in the same period as `section`, if any. */
 export const findExamClash = (section: Course, chosen: Course[]): Course | null => {

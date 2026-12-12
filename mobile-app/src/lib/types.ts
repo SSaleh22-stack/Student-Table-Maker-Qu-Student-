@@ -4,8 +4,13 @@
  */
 
 export interface Exam {
+  /** "Mon" when the page gives the day; empty for QU */
   day: string;
-  /** The portal only gives an exam period number, stored here (e.g. "2"). */
+  /**
+   * QU's portal gives an exam period number, stored here ("2"). Other universities' public pages
+   * give the date: yyyy-mm-dd, Hijri when the year is below 1600 ("1449-01-09"). See
+   * sectionTimes.ts isDatedExam.
+   */
   date?: string;
   startTime: string;
   endTime: string;

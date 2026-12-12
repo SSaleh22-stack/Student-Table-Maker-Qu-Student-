@@ -20,7 +20,7 @@ import { SafeAreaView } from '@/components/SafeAreaView';
 import { Button, CodeBadge, IconButton, Tag } from '@/components/ui';
 import { displayCode } from '@/lib/courseCode';
 import { coursesLabel, getCourseTheme, sectionsLabel } from '@/lib/courses';
-import { tr } from '@/lib/i18n';
+import { isEnglish, tr } from '@/lib/i18n';
 import { ELECTIVES, levelOrder, normalizeName, planCode, type Plan } from '@/lib/portal/plans';
 import { row, textStart } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
@@ -30,7 +30,10 @@ const OTHERS = 'others';
 const TIMETABLE = 'timetable';
 
 interface Item {
+  /** Without spaces, as plans and offered courses are matched */
   code: string;
+  /** As the portal writes it («101 عرب»); code when it isn't offered */
+  shown?: string;
   name: string;
   hours?: string;
   /** Offered sections this term (none: not offered) */
@@ -50,6 +53,14 @@ const hoursText = (hours?: string): string | null => {
   if (n === 1) return tr('ساعة واحدة', '1 hour');
   if (n === 2) return tr('ساعتان', '2 hours');
   return n <= 10 ? tr(`${n} ساعات`, `${n} hours`) : tr(`${n} ساعة`, `${n} hours`);
+};
+
+/** A level's heading: «المستوى الأول» as it is ("Level 1" in English), electives by name. */
+const levelTitle = (level: string): string => {
+  if (level === ELECTIVES) return tr('المقررات الاختيارية', 'Electives');
+  const n = levelOrder(level);
+  if (isEnglish() && level.startsWith('المستوى') && n >= 1 && n < 99) return `Level ${n}`;
+  return level;
 };
 
 /** «استيراد 3 مقررات», «استيراد مقررين» … */
@@ -91,12 +102,12 @@ export function PlanPicker({
   onImport: (codes: string[]) => void;
 }) {
   const offered = useMemo(() => {
-    const byCode = new Map<string, { name: string; hours?: string; sections: number }>();
+    const byCode = new Map<string, { name: string; hours?: string; sections: number; shown: string }>();
     for (const c of courses) {
       const code = planCode(c.code);
       const had = byCode.get(code);
       if (had) had.sections++;
-      else byCode.set(code, { name: c.name, hours: c.hours, sections: 1 });
+      else byCode.set(code, { name: c.name, hours: c.hours, sections: 1, shown: c.code.replace(/\s+/g, ' ').trim() });
     }
     return byCode;
   }, [courses]);
@@ -110,17 +121,17 @@ export function PlanPicker({
       for (const c of plan.courses) {
         inPlan.add(c.code);
         const items = levels.get(c.level) ?? [];
-        items.push({ code: c.code, name: c.name, hours: c.hours ?? offered.get(c.code)?.hours, sections: offered.get(c.code)?.sections ?? 0 });
+        items.push({ code: c.code, shown: offered.get(c.code)?.shown, name: c.name, hours: c.hours ?? offered.get(c.code)?.hours, sections: offered.get(c.code)?.sections ?? 0 });
         levels.set(c.level, items);
       }
       [...levels.keys()]
         .sort((a, b) => levelOrder(a) - levelOrder(b))
-        .forEach((level) => out.push({ key: level, title: level === ELECTIVES ? tr('المقررات الاختيارية', 'Electives') : level, items: levels.get(level)! }));
+        .forEach((level) => out.push({ key: level, title: levelTitle(level), items: levels.get(level)! }));
     }
     const rest = [...offered]
       .filter(([code]) => !inPlan.has(code))
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([code, o]) => ({ code, name: o.name, hours: o.hours, sections: o.sections }));
+      .map(([code, o]) => ({ code, shown: o.shown, name: o.name, hours: o.hours, sections: o.sections }));
     const mine = rest.filter((i) => inTimetable.has(i.code));
     const others = rest.filter((i) => !inTimetable.has(i.code));
     if (mine.length) out.unshift({ key: TIMETABLE, title: tr('في جدولك', 'In your timetable'), items: mine });
@@ -331,7 +342,7 @@ export function PlanPicker({
         <AppText size={12.5} color={colors.muted} align="center" numberOfLines={2}>
           {pickedList.length === 0
             ? tr('لم تختر مقررات، فنستورد كل المقررات المطروحة', 'Nothing chosen, so we import all the offered courses')
-            : pickedList.slice(0, 5).map(displayCode).join(' · ') + (pickedList.length > 5 ? tr(` و${pickedList.length - 5} أخرى`, ` and ${pickedList.length - 5} more`) : '')}
+            : pickedList.slice(0, 5).map((c) => displayCode(offered.get(c)?.shown ?? c)).join(' · ') + (pickedList.length > 5 ? tr(` و${pickedList.length - 5} أخرى`, ` and ${pickedList.length - 5} more`) : '')}
         </AppText>
         <Button
           label={pickedList.length === 0 ? tr(`استيراد كل المقررات (${offered.size})`, `Import all courses (${offered.size})`) : importLabel(pickedList.length)}
@@ -365,7 +376,7 @@ function CourseRow({ item, picked, mine, onPress }: { item: Item; picked: boolea
       onPress={onPress}
       disabled={off}
       accessibilityRole="checkbox"
-      accessibilityLabel={`${displayCode(item.code)} ${item.name}`}
+      accessibilityLabel={`${displayCode(item.shown ?? item.code)} ${item.name}`}
       accessibilityHint={detail}
       accessibilityState={{ checked: picked, disabled: off }}
       style={({ pressed }) => [
@@ -387,7 +398,7 @@ function CourseRow({ item, picked, mine, onPress }: { item: Item; picked: boolea
           {detail}
         </AppText>
       </View>
-      <CodeBadge code={item.code} bg={off ? colors.surfaceMuted : theme.bg} fg={off ? colors.faint : theme.text} />
+      <CodeBadge code={item.shown ?? item.code} bg={off ? colors.surfaceMuted : theme.bg} fg={off ? colors.faint : theme.text} />
     </Pressable>
   );
 }

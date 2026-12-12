@@ -1,11 +1,14 @@
 /**
- * «بدون تسجيل الدخول»: the offered courses of any major, read from stu-gate's guest page
- * (lib/portal/guest.ts) with no sign-in. The student picks the campus, degree, major and term in four
- * fields (each opens a list), then «جلب المقررات». The guest page has no exam periods, and the result
- * sheet says so.
+ * «بدون تسجيل الدخول»: the offered courses of any major, read from a university's public guest
+ * page with no sign-in: QU's stu-gate or one of the other universities on the same academic system
+ * (lib/portal/universities.ts, read through lib/portal/offered.ts). The university comes from the
+ * import's first step (components/UniversityPicker.tsx); here the student picks the campus, degree,
+ * major and term in four fields (each opens a list), then «جلب المقررات». They start empty each time.
  *
  * Picking a major already reads its page in the background (that is where the term list comes from),
- * so «جلب المقررات» usually answers at once. The last pick is remembered for next time.
+ * so «جلب المقررات» usually answers at once. QU's guest page has no exam periods, and the result
+ * sheet says so; some other universities give exam dates. KSU's list has no lecture times: they are
+ * read after «اختر المقررات», for the ticked courses only («قراءة أوقات الشعب»).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
@@ -17,16 +20,16 @@ import { Icon } from '@/components/Icon';
 import { ImportedSheet } from '@/components/ImportedSheet';
 import { PlanPicker } from '@/components/PlanPicker';
 import { SafeAreaView } from '@/components/SafeAreaView';
+import { ChosenUniversity } from '@/components/UniversityPicker';
 import { PickerSheet } from '@/components/tasks/PickerSheet';
 import { Button, IconButton } from '@/components/ui';
 import { tr } from '@/lib/i18n';
+import { isManualCourse } from '@/lib/manualCourses';
+import { loadBackupCourses, loadBackupDirectory, type BackupCourses, type BackupDirectory } from '@/lib/portal/backup';
+import type { ClassicCourses } from '@/lib/portal/edugate';
 import {
   GuestError,
-  loadGuestCourses,
-  loadGuestLists,
-  loadGuestMajors,
   type GuestCollege,
-  type GuestCourses,
   type GuestFailure,
   type GuestLists,
   type GuestMajor,
@@ -34,18 +37,19 @@ import {
   type GuestPick,
   type GuestStep,
 } from '@/lib/portal/guest';
-import { isManualCourse } from '@/lib/manualCourses';
-import { loadBackupCourses, loadBackupDirectory, type BackupCourses, type BackupDirectory } from '@/lib/portal/backup';
+import { loadCourses, loadLists, loadMajorPlan, loadMajors } from '@/lib/portal/offered';
+import { normalizeName, planCode, type Plan } from '@/lib/portal/plans';
+import { QU_ID, type University } from '@/lib/portal/universities';
 import { durationWords, formatTaskDate, formatTime, todayKey } from '@/lib/tasks';
-import { loadPlan, normalizeName, planCode, type Plan } from '@/lib/portal/plans';
 import { row, textStart } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 import { useAppData } from '@/store/AppData';
 
 type IconName = ComponentProps<typeof Icon>['name'];
+type ReadTimes = ClassicCourses['readTimes'];
 
-/** The courses ticked last time, by major (campus|degree|college|major → codes) */
+/** The courses ticked last time, by major (campus|degree|college|major → codes; other universities' keys start with their id) */
 const COURSES_KEY = 'qu-student:guest-import-courses';
 /** A window this short (a phone on its side) lets the result sheet scroll as a whole. */
 const SHORT_WINDOW = 520;
@@ -61,12 +65,16 @@ interface Saved {
 type Phase =
   | { kind: 'idle' }
   | { kind: 'loading' }
-  /** QU couldn't be read; `backup`: the server's copy to offer instead (ask first) */
+  /** The university couldn't be read; `backup` (QU only): the server's copy to offer instead (ask first) */
   | { kind: 'error'; failure: GuestFailure; backup?: BackupCourses | null }
   | { kind: 'empty'; term: string }
-  /** «اختر المقررات»: the term's offered sections, before importing */
-  | { kind: 'pick'; all: Course[]; term: string; saved?: Saved }
-  | { kind: 'done'; courses: Course[]; lost: Course[]; all: Course[]; term: string; saved?: Saved };
+  /** «اختر المقررات»: the term's offered sections, before importing; `readTimes`: KSU's times come after */
+  | { kind: 'pick'; all: Course[]; term: string; saved?: Saved; readTimes?: ReadTimes }
+  /** KSU: the ticked courses' times being read, one section at a time */
+  | { kind: 'times'; done: number; total: number }
+  /** KSU: some sections' times couldn't be read */
+  | { kind: 'timesFailed'; missing: number; retry: () => void }
+  | { kind: 'done'; courses: Course[]; lost: Course[]; all: Course[]; term: string; saved?: Saved; readTimes?: ReadTimes };
 type Sheet = 'campus' | 'degree' | 'major' | 'term' | null;
 
 /** "تخصص واحد", "تخصصان", "3 تخصصات", "11 تخصصًا" (as lib/courses.ts counts sections and courses) */
@@ -75,6 +83,14 @@ const majorsLabel = (n: number): string => {
   if (n === 2) return tr('تخصصان', '2 majors');
   if (n >= 3 && n <= 10) return tr(`${n} تخصصات`, `${n} majors`);
   return tr(`${n} تخصصًا`, `${n} majors`);
+};
+
+/** "شعبة واحدة", "شعبتين", "3 شعب", "11 شعبة" */
+const sectionsCount = (n: number): string => {
+  if (n === 1) return tr('شعبة واحدة', '1 section');
+  if (n === 2) return tr('شعبتين', '2 sections');
+  if (n >= 3 && n <= 10) return tr(`${n} شعب`, `${n} sections`);
+  return tr(`${n} شعبة`, `${n} sections`);
 };
 
 const failureOf = (e: unknown): GuestFailure => (e instanceof GuestError ? e.kind : 'portal');
@@ -93,7 +109,7 @@ const savedWhen = (savedAt: number): string => {
   const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   return tr(`${formatTaskDate(todayKey(d))}، ${formatTime(hhmm)}`, `${formatTaskDate(todayKey(d))}, ${formatTime(hhmm)}`);
 };
-const keyOf = (p: GuestPick) => [p.campus, p.degree, p.collegeId, p.major, p.term].join('|');
+const keyOf = (uni: string, p: GuestPick) => [uni, p.campus, p.degree, p.collegeId, p.major, p.term].join('|');
 const labelOf = (list: GuestOption[] | undefined, value: string) => list?.find((o) => o.value === value)?.label ?? '';
 
 function failureText(failure: GuestFailure): string {
@@ -103,10 +119,13 @@ function failureText(failure: GuestFailure): string {
   if (failure === 'noMajor') {
     return tr('لم يعد هذا التخصص في قائمة الجامعة. اختر تخصصك مرة أخرى.', 'This major is no longer on the university’s list. Choose your major again.');
   }
+  if (failure === 'closed') {
+    return tr('الجامعة لا تعرض المقررات المطروحة للزوار الآن.', 'The university isn’t showing its offered courses to visitors right now.');
+  }
   return tr('تعذّر قراءة صفحة الجامعة. حاول مرة أخرى بعد قليل.', 'Could not read the university’s page. Try again in a moment.');
 }
 
-export function GuestImport({ onBack }: { onBack: () => void }) {
+export function GuestImport({ university, onBack, onChangeUniversity }: { university: University; onBack: () => void; onChangeUniversity: () => void }) {
   const { importCourses, courses: current, chosen } = useAppData();
   /** Courses with a section in the timetable: a partial import keeps them (they start ticked) */
   const inTimetable = useMemo(() => new Set(chosen.filter((c) => !isManualCourse(c)).map((c) => planCode(c.code))), [chosen]);
@@ -116,9 +135,13 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     return [...offered, ...current.filter((c) => !isManualCourse(c) && inTimetable.has(planCode(c.code)) && !here.has(planCode(c.code)))];
   };
   const win = useWindowDimensions();
+  /** Picked in the import's first step (components/UniversityPicker.tsx) */
+  const uni = university;
+  const uniId = university.id;
+  const isQu = uniId === QU_ID;
   const [pick, setPick] = useState<GuestPick>(EMPTY_PICK);
-  const [lists, setLists] = useState<Load<GuestLists>>({ kind: 'loading' });
   /** The last answers, each for the pick it was read for (a newer pick reads as still loading) */
+  const [listsRead, setListsRead] = useState<{ key: string; load: Load<GuestLists> } | null>(null);
   const [majorsRead, setMajorsRead] = useState<{ key: string; load: Load<{ colleges: GuestCollege[]; majors: GuestMajor[] }> } | null>(null);
   const [termsRead, setTermsRead] = useState<{ key: string; load: Load<GuestOption[]> } | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
@@ -129,8 +152,16 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
   const [planRead, setPlanRead] = useState<{ key: string; plan: Plan | null } | null>(null);
   const [savedCourses, setSavedCourses] = useState<Record<string, string[]>>({});
   /** The read of the picked major and term, shared by the term list and «جلب المقررات». */
-  const reading = useRef<{ key: string; promise: Promise<GuestCourses> } | null>(null);
-  /** The server's backup of the campus, degree and major lists, read once when QU can't be (lib/portal/backup.ts) */
+  const reading = useRef<{ key: string; promise: Promise<ClassicCourses> } | null>(null);
+  /** False once the screen is left: a times read still running then imports nothing. */
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+    },
+    [],
+  );
+  /** QU only: the server's backup of the campus, degree and major lists, read once when QU can't be (lib/portal/backup.ts) */
   const backupDir = useRef<Promise<BackupDirectory | null> | null>(null);
   const directory = () => {
     if (!backupDir.current) {
@@ -142,23 +173,32 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     return backupDir.current;
   };
 
-  const campusLabel = labelOf(lists.kind === 'ready' ? lists.value.campuses : undefined, pick.campus);
-  const listKey = `${pick.campus}|${pick.degree}`;
-  const majorKey = [pick.campus, pick.degree, pick.collegeId, pick.major].join('|');
+  const lists: Load<GuestLists> | null = uni ? (listsRead?.key === uniId ? listsRead.load : { kind: 'loading' }) : null;
+  const campusLabel = labelOf(lists?.kind === 'ready' ? lists.value.campuses : undefined, pick.campus);
+  const listKey = `${uniId}|${pick.campus}|${pick.degree}`;
+  const baseKey = [pick.campus, pick.degree, pick.collegeId, pick.major].join('|');
+  const majorKey = `${uniId}|${baseKey}`;
+  /** Where the ticked courses are remembered (QU's keys from before other universities came stay as they were) */
+  const savedKey = isQu ? baseKey : majorKey;
   const majors: Load<{ colleges: GuestCollege[]; majors: GuestMajor[] }> = majorsRead?.key === listKey ? majorsRead.load : { kind: 'loading' };
   const terms: Load<GuestOption[]> = termsRead?.key === majorKey ? termsRead.load : { kind: 'loading' };
-  const termList = terms.kind === 'ready' ? terms.value : undefined;
+  // A portal without a term list shows one term, sometimes without a name.
+  const termList = useMemo(() => {
+    const load = termsRead?.key === majorKey ? termsRead.load : null;
+    return load?.kind === 'ready' ? load.value.map((t) => (t.label ? t : { ...t, label: tr('الفصل الحالي', 'Current term') })) : undefined;
+  }, [termsRead, majorKey]);
   const termLabel = labelOf(termList, pick.term);
 
   /** Reads the pick's sections once: a second ask for the same pick waits for the same read. */
   const read = useCallback(
-    (p: GuestPick): Promise<GuestCourses> => {
-      const key = keyOf(p);
+    (p: GuestPick): Promise<ClassicCourses> => {
+      if (!uni) return Promise.reject(new GuestError('portal'));
+      const key = keyOf(uni.id, p);
       if (reading.current?.key === key) return reading.current.promise;
       // In place before the read starts: it reports its first step at once.
-      const entry: { key: string; promise: Promise<GuestCourses> } = { key, promise: Promise.resolve() as never };
+      const entry: { key: string; promise: Promise<ClassicCourses> } = { key, promise: Promise.resolve() as never };
       reading.current = entry;
-      entry.promise = loadGuestCourses(p, {
+      entry.promise = loadCourses(uni, p, {
         campusLabel: campusLabel || undefined,
         onStep: (s) => {
           if (reading.current === entry || reading.current?.promise === entry.promise) setStep(s);
@@ -167,7 +207,7 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
       entry.promise.then(
         (r) => {
           // An empty term resolves to a real one: the same read answers for it.
-          if (reading.current === entry && r.term !== p.term) reading.current = { key: keyOf({ ...p, term: r.term }), promise: entry.promise };
+          if (reading.current === entry && r.term !== p.term) reading.current = { key: keyOf(uni.id, { ...p, term: r.term }), promise: entry.promise };
         },
         () => {
           if (reading.current === entry) reading.current = null;
@@ -175,45 +215,45 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
       );
       return entry.promise;
     },
-    [campusLabel],
+    [uni, campusLabel],
   );
 
-  // The courses ticked last time (the four fields always start empty: the student chooses each).
+  // The courses ticked last time (the five fields always start empty: the student chooses each).
   useEffect(() => {
     AsyncStorage.getItem(COURSES_KEY)
       .then((raw) => raw && setSavedCourses(JSON.parse(raw) as Record<string, string[]>))
       .catch(() => {});
   }, []);
 
-  // The campus and degree lists: QU first; when it can't be read, the server's backup of them.
+  // The campus and degree lists: the university first; for QU, when it can't be read, the server's backup of them.
   useEffect(() => {
+    if (!uni) return;
     let live = true;
-    loadGuestLists()
+    const key = uni.id;
+    loadLists(uni)
       .catch(async (e) => {
-        const dir = await directory();
+        const dir = uni.id === QU_ID ? await directory() : null;
         if (!dir) throw e;
         return { campuses: dir.campuses, degrees: dir.degrees };
       })
       .then(
-        (value) => {
-          if (!live) return;
-          setLists({ kind: 'ready', value });
-        },
-        (e) => live && setLists({ kind: 'error', failure: failureOf(e) }),
+        (value) => live && setListsRead({ key, load: { kind: 'ready', value } }),
+        (e) => live && setListsRead({ key, load: { kind: 'error', failure: failureOf(e) } }),
       );
     return () => {
       live = false;
     };
-  }, [attempt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uniId, attempt]);
 
   // The majors of the campus and degree.
   useEffect(() => {
-    if (!pick.campus || !pick.degree) return;
+    if (!uni || !pick.campus || !pick.degree) return;
     let live = true;
-    const key = `${pick.campus}|${pick.degree}`;
-    loadGuestMajors(pick.campus, pick.degree)
+    const key = listKey;
+    loadMajors(uni, pick.campus, pick.degree)
       .catch(async (e) => {
-        const found = (await directory())?.majors[key];
+        const found = uni.id === QU_ID ? (await directory())?.majors[`${pick.campus}|${pick.degree}`] : undefined;
         if (!found) throw e;
         return found;
       })
@@ -231,17 +271,18 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     return () => {
       live = false;
     };
-  }, [pick.campus, pick.degree, attempt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uniId, pick.campus, pick.degree, attempt]);
 
   // The picked major's terms, for the student to choose from (its page is read now, so «جلب المقررات» is quick).
   useEffect(() => {
-    if (!pick.major) return;
+    if (!uni || !pick.major) return;
     let live = true;
     const key = majorKey;
     read(pick)
       .catch(async (e) => {
         // QU can't be read: the terms of the server's copy (its sections are only used if the student agrees).
-        const backup = await loadBackupCourses(pick);
+        const backup = uni.id === QU_ID ? await loadBackupCourses(pick) : null;
         if (!backup) throw e;
         return backup;
       })
@@ -259,13 +300,15 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [majorKey, attempt]);
 
-  const degreeLabel = labelOf(lists.kind === 'ready' ? lists.value.degrees : undefined, pick.degree);
+  const degreeLabel = labelOf(lists?.kind === 'ready' ? lists.value.degrees : undefined, pick.degree);
+  const majorsHere = majors.kind === 'ready' ? majors.value : null;
+  const collegeName = majorsHere?.colleges.find((c) => c.id === pick.collegeId)?.name ?? '';
   // The picked major's study plan, read in the background (never fails: no plan is null).
   useEffect(() => {
-    if (!pick.major || !degreeLabel) return;
+    if (!uni || !pick.major || !degreeLabel) return;
     let live = true;
     const key = majorKey;
-    void loadPlan({ campus: pick.campus, degree: pick.degree, collegeId: pick.collegeId, major: pick.major }, degreeLabel).then(
+    void loadMajorPlan(uni, { campus: pick.campus, degree: pick.degree, collegeId: pick.collegeId, major: pick.major }, { degreeLabel, collegeName }).then(
       (plan) => live && setPlanRead({ key, plan }),
     );
     return () => {
@@ -275,16 +318,33 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
   }, [majorKey, degreeLabel]);
   const plan = planRead?.key === majorKey ? planRead.plan : undefined;
 
-  const importPicked = (all: Course[], term: string, codes: string[], saved?: Saved) => {
+  /** Imports the ticked courses (all when none is ticked); for KSU, after reading their times. */
+  const importPicked = async (all: Course[], term: string, codes: string[], saved?: Saved, readTimes?: ReadTimes) => {
     const wanted = new Set(codes);
-    const courses = codes.length ? all.filter((c) => wanted.has(planCode(c.code))) : all;
-    const next = { ...savedCourses, [majorKey]: codes };
+    let courses = codes.length ? all.filter((c) => wanted.has(planCode(c.code))) : all;
+    if (readTimes) {
+      setPhase({ kind: 'times', done: 0, total: 0 });
+      const retry = () => void importPicked(all, term, codes, saved, readTimes);
+      try {
+        const r = await readTimes(courses, (done, total) => alive.current && setPhase({ kind: 'times', done, total }));
+        if (!alive.current) return;
+        if (r.missing > 0) {
+          setPhase({ kind: 'timesFailed', missing: r.missing, retry });
+          return;
+        }
+        courses = r.courses;
+      } catch {
+        setPhase({ kind: 'timesFailed', missing: 0, retry });
+        return;
+      }
+    }
+    const next = { ...savedCourses, [savedKey]: codes };
     setSavedCourses(next);
     AsyncStorage.setItem(COURSES_KEY, JSON.stringify(next)).catch(() => {});
-    setPhase({ kind: 'done', courses, lost: importCourses(courses), all, term, saved });
+    setPhase({ kind: 'done', courses, lost: importCourses(courses), all, term, saved, readTimes });
   };
 
-  /** The server's copy, after the student chose it on the error screen. */
+  /** The server's copy (QU), after the student chose it on the error screen. */
   const takeBackup = (backup: BackupCourses) => {
     setPick((p) => ({ ...p, term: backup.term }));
     setPhase({ kind: 'pick', all: backup.courses, term: backup.term, saved: { savedAt: backup.savedAt, terms: backup.terms, plan: backup.plan } });
@@ -325,7 +385,7 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
         setPhase({ kind: 'empty', term: r.term });
         return;
       }
-      setPhase({ kind: 'pick', all: r.courses, term: r.term });
+      setPhase({ kind: 'pick', all: r.courses, term: r.term, readTimes: r.readTimes });
     } catch (e) {
       const failure = failureOf(e);
       if (failure === 'noMajor') {
@@ -334,26 +394,26 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
         return;
       }
       // QU can't be read: offer the server's copy (14 days at most), if it has one.
-      setPhase({ kind: 'error', failure, backup: await loadBackupCourses(p) });
+      setPhase({ kind: 'error', failure, backup: isQu ? await loadBackupCourses(p) : null });
     }
   };
 
   const retry = () => {
     reading.current = null;
     setPhase({ kind: 'idle' });
-    if (lists.kind === 'error') setLists({ kind: 'loading' });
+    setListsRead((r) => (r?.load.kind === 'error' ? null : r));
     setMajorsRead((r) => (r?.load.kind === 'error' ? null : r));
     setTermsRead((r) => (r?.load.kind === 'error' ? null : r));
     setAttempt((n) => n + 1);
   };
 
-  const loading = phase.kind === 'loading';
-  const listsReady = lists.kind === 'ready';
-  const majorsHere = majors.kind === 'ready' ? majors.value : null;
-  const majorName = pick.major ? `${majorsHere?.colleges.find((c) => c.id === pick.collegeId)?.name ?? ''} · ${pick.major}`.replace(/^ · /, '') : '';
+  const loading = phase.kind === 'loading' || phase.kind === 'times';
+  const listsReady = lists?.kind === 'ready';
+  const majorShown = majorsHere?.majors.find((m) => m.collegeId === pick.collegeId && m.name === pick.major);
+  const majorName = pick.major ? `${collegeName} · ${majorShown?.label ?? pick.major}`.replace(/^ · /, '') : '';
   /** After an empty term: the other term to try, if there is one */
   const otherTerm = phase.kind === 'empty' ? termList?.find((t) => t.value !== phase.term) : undefined;
-  const pageFailure = lists.kind === 'error' ? lists.failure : majors.kind === 'error' ? majors.failure : null;
+  const pageFailure = lists?.kind === 'error' ? lists.failure : majors.kind === 'error' && pick.campus && pick.degree ? majors.failure : null;
 
   const fieldValue = (load: Load<unknown> | null, value: string, empty: string) =>
     value || (load?.kind === 'loading' ? tr('جارٍ التحميل…', 'Loading…') : empty);
@@ -362,20 +422,28 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
     const saved = phase.saved;
     return (
       <PlanPicker
-        major={pick.major}
+        major={majorShown?.label ?? pick.major}
         termLabel={labelOf(termList, phase.term) || labelOf(saved?.terms, phase.term)}
         courses={withKept(phase.all)}
         plan={plan ?? saved?.plan ?? plan}
-        initial={savedCourses[majorKey] ?? []}
+        initial={savedCourses[savedKey] ?? []}
         inTimetable={inTimetable}
         savedAgo={saved ? savedAgo(saved.savedAt) : undefined}
         onRefresh={saved ? () => refreshFromQu(phase.term) : undefined}
         onBack={() => setPhase({ kind: 'idle' })}
-        onImport={(codes) => importPicked(withKept(phase.all), phase.term, codes, saved)}
+        onImport={(codes) => void importPicked(withKept(phase.all), phase.term, codes, saved, phase.readTimes)}
       />
     );
   }
   const backup = phase.kind === 'error' ? phase.backup : null;
+  const failure = phase.kind === 'error' ? phase.failure : pageFailure;
+  /** What the result sheet says about exams: QU's guest page has none; another university's may give dates. */
+  const examNotice = (courses: Course[]): string =>
+    isQu
+      ? tr('فترات الاختبار لا تظهر بدون تسجيل الدخول. لإضافتها، استورد مرة أخرى بتسجيل الدخول.', 'Exam periods don’t show without signing in. To add them, import again by signing in.')
+      : courses.some((c) => c.finalExam)
+        ? ''
+        : tr('لا تنشر الجامعة مواعيد الاختبارات في هذه الصفحة.', 'The university doesn’t publish exam dates on this page.');
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
@@ -389,14 +457,16 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <AppText size={13.5} color={colors.muted} style={styles.side}>
-          {tr('اختر تخصصك، ونجلب المقررات المطروحة له من موقع الجامعة.', 'Choose your major, and we bring its offered courses from the university website.')}
+          {tr('اختر تخصصك، ونجلب المقررات المطروحة من موقع الجامعة.', 'Choose your major, and we bring its offered courses from the university website.')}
         </AppText>
+
+        <ChosenUniversity university={university} onChange={onChangeUniversity} />
 
         <View style={styles.group}>
           <Field
             icon="mapPin"
             label={tr('المقر', 'Campus')}
-            value={fieldValue(lists, campusLabel, tr('اختر المقر', 'Choose the campus'))}
+            value={uni ? fieldValue(lists, campusLabel, tr('اختر المقر', 'Choose the campus')) : tr('اختر الجامعة أولًا', 'Choose the university first')}
             placeholder={!campusLabel}
             disabled={!listsReady || loading}
             onPress={() => setSheet('campus')}
@@ -405,7 +475,7 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
           <Field
             icon="layers"
             label={tr('الدرجة العلمية', 'Degree')}
-            value={fieldValue(lists, degreeLabel, tr('اختر الدرجة العلمية', 'Choose the degree'))}
+            value={uni ? fieldValue(lists, degreeLabel, tr('اختر الدرجة العلمية', 'Choose the degree')) : tr('اختر الجامعة أولًا', 'Choose the university first')}
             placeholder={!degreeLabel}
             disabled={!listsReady || loading}
             onPress={() => setSheet('degree')}
@@ -419,11 +489,13 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
               (!pick.campus || !pick.degree
                 ? tr('اختر المقر والدرجة أولًا', 'Choose the campus and degree first')
                 : majorsHere
-                  ? tr('اختر التخصص', 'Choose the major')
+                  ? majorsHere.majors.length
+                    ? tr('اختر التخصص', 'Choose the major')
+                    : tr('لا توجد تخصصات لهذا المقر والدرجة', 'No majors for this campus and degree')
                   : tr('جارٍ التحميل…', 'Loading…'))
             }
             placeholder={!majorName}
-            disabled={!majorsHere || loading}
+            disabled={!majorsHere?.majors.length || loading}
             onPress={() => setSheet('major')}
           />
           <View style={styles.divider} />
@@ -447,8 +519,19 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
           />
         </View>
 
-        {loading ? (
+        {phase.kind === 'loading' ? (
           <Progress step={step} termLabel={termLabel} />
+        ) : phase.kind === 'times' ? (
+          <TimesProgress done={phase.done} total={phase.total} />
+        ) : phase.kind === 'timesFailed' ? (
+          <Note icon="alert" tone="danger">
+            {phase.missing > 0
+              ? tr(
+                  `تعذّر قراءة أوقات ${sectionsCount(phase.missing)} من موقع الجامعة. حاول مرة أخرى.`,
+                  `Could not read the times of ${sectionsCount(phase.missing)} from the university website. Try again.`,
+                )
+              : tr('تعذّر قراءة أوقات الشعب من موقع الجامعة. حاول مرة أخرى.', 'Could not read the section times from the university website. Try again.')}
+          </Note>
         ) : backup ? (
           <>
             <Note icon="wifi" tone="danger">
@@ -466,26 +549,31 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
               </View>
             </View>
           </>
-        ) : phase.kind === 'error' || pageFailure ? (
-          <Note icon={(phase.kind === 'error' ? phase.failure : pageFailure) === 'network' ? 'wifi' : 'alert'} tone="danger">
-            {failureText(phase.kind === 'error' ? phase.failure : pageFailure!) +
-              ((phase.kind === 'error' ? phase.failure : pageFailure) === 'noMajor'
-                ? ''
-                : tr(' ولا توجد نسخة محفوظة لهذا التخصص من آخر 14 يومًا.', ' There’s no saved copy of this major from the last 14 days.'))}
+        ) : failure ? (
+          <Note icon={failure === 'network' ? 'wifi' : 'alert'} tone="danger">
+            {failureText(failure) +
+              (isQu && failure !== 'noMajor' && failure !== 'closed'
+                ? tr(' ولا توجد نسخة محفوظة لهذا التخصص من آخر 14 يومًا.', ' There’s no saved copy of this major from the last 14 days.')
+                : '')}
           </Note>
         ) : phase.kind === 'empty' ? (
           <Note icon="alert" tone="warn">
             {tr(
-              `لا توجد مقررات مطروحة لـ${pick.major} في ${labelOf(termList, phase.term)}.${otherTerm ? ` جرّب ${otherTerm.label}.` : ''}`,
-              `No offered courses for ${pick.major} in ${labelOf(termList, phase.term)}.${otherTerm ? ` Try ${otherTerm.label}.` : ''}`,
+              `لا توجد مقررات مطروحة لـ${majorShown?.label ?? pick.major} في ${labelOf(termList, phase.term)}.${otherTerm ? ` جرّب ${otherTerm.label}.` : ''}`,
+              `No offered courses for ${majorShown?.label ?? pick.major} in ${labelOf(termList, phase.term)}.${otherTerm ? ` Try ${otherTerm.label}.` : ''}`,
             )}
           </Note>
         ) : (
           <Note icon="info">
-            {tr(
-              'بعد الجلب تختار مقرراتك من الخطة الدراسية حسب المستوى، أو تستوردها كلها. فترات الاختبار لا تظهر بدون تسجيل الدخول.',
-              'Next you choose your courses from the study plan by level, or import them all. Exam periods don’t show without signing in.',
-            )}
+            {isQu
+              ? tr(
+                  'بعد الجلب تختار مقرراتك من الخطة الدراسية حسب المستوى، أو تستوردها كلها. فترات الاختبار لا تظهر بدون تسجيل الدخول في جامعة القصيم.',
+                  'Next you choose your courses from the study plan by level, or import them all. At Qassim University, exam periods don’t show without signing in.',
+                )
+              : tr(
+                  'بعد الجلب تختار مقرراتك من الخطة الدراسية حسب المستوى إن نشرتها الجامعة، أو تستوردها كلها.',
+                  'Next you choose your courses from the study plan by level when the university publishes it, or import them all.',
+                )}
           </Note>
         )}
       </ScrollView>
@@ -496,7 +584,9 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
             <Button label={tr(`استخدام نسخة ${savedAgo(backup.savedAt)}`, `Use the copy from ${savedAgo(backup.savedAt)}`)} icon="cloud" onPress={() => takeBackup(backup)} />
             <Button label={tr('إعادة المحاولة', 'Try again')} icon="refresh" variant="outline" onPress={retry} />
           </>
-        ) : phase.kind === 'error' || pageFailure ? (
+        ) : phase.kind === 'timesFailed' ? (
+          <Button label={tr('إعادة المحاولة', 'Try again')} icon="refresh" onPress={phase.retry} />
+        ) : failure ? (
           <Button label={tr('إعادة المحاولة', 'Try again')} icon="refresh" onPress={retry} />
         ) : otherTerm ? (
           <Button
@@ -510,10 +600,16 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
           />
         ) : (
           <Button
-            label={loading ? tr('جارٍ جلب المقررات…', 'Getting the courses…') : tr('جلب المقررات', 'Get the courses')}
+            label={
+              phase.kind === 'times'
+                ? tr('جارٍ قراءة أوقات الشعب…', 'Reading the section times…')
+                : loading
+                  ? tr('جارٍ جلب المقررات…', 'Getting the courses…')
+                  : tr('جلب المقررات', 'Get the courses')
+            }
             icon="download"
             loading={loading}
-            disabled={!pick.campus || !pick.degree || !pick.major || !pick.term || !listsReady}
+            disabled={!uni || !pick.campus || !pick.degree || !pick.major || !pick.term || !listsReady}
             onPress={() => void fetchCourses()}
           />
         )}
@@ -565,18 +661,39 @@ export function GuestImport({ onBack }: { onBack: () => void }) {
                   `هذه المقررات من نسخة محفوظة، آخر تحديث لها ${savedAgo(phase.saved.savedAt)}، فقد تكون حالة الشعب تغيّرت. `,
                   `These courses come from a saved copy, last updated ${savedAgo(phase.saved.savedAt)}, so sections may have changed. `,
                 )
-              : '') +
-            tr(
-              'فترات الاختبار لا تظهر بدون تسجيل الدخول. لإضافتها، استورد مرة أخرى بتسجيل الدخول.',
-              'Exam periods don’t show without signing in. To add them, import again by signing in.',
-            )
+              : '') + examNotice(phase.courses)
           }
           onDone={() => router.dismissTo('/timetable')}
-          onAgain={() => setPhase({ kind: 'pick', all: phase.all, term: phase.term, saved: phase.saved })}
+          onAgain={() => setPhase({ kind: 'pick', all: phase.all, term: phase.term, saved: phase.saved, readTimes: phase.readTimes })}
           againLabel={tr('تغيير المقررات', 'Change the courses')}
         />
       ) : null}
     </SafeAreaView>
+  );
+}
+
+/** KSU: the ticked courses' times, read one section at a time. */
+function TimesProgress({ done, total }: { done: number; total: number }) {
+  const share = total > 0 ? Math.min(1, done / total) : 0;
+  return (
+    <View style={styles.progress} accessibilityLiveRegion="polite">
+      <View style={{ flexDirection: row, alignItems: 'center', gap: 10 }}>
+        <View style={[styles.stepDot, { backgroundColor: colors.accentSoft }]}>
+          <Icon name="refresh" size={13} color={colors.accent} />
+        </View>
+        <AppText size={13.5} weight="semibold" style={{ flex: 1 }}>
+          {total > 0
+            ? tr(`قراءة أوقات الشعب: ${done} من ${total}`, `Reading the section times: ${done} of ${total}`)
+            : tr('قراءة أوقات الشعب…', 'Reading the section times…')}
+        </AppText>
+      </View>
+      <View style={styles.bar}>
+        <View style={[styles.barFill, { width: `${Math.round(share * 100)}%` }]} />
+      </View>
+      <AppText size={12} color={colors.muted}>
+        {tr('هذه الجامعة تعطي وقت كل شعبة على حدة، فنقرأ أوقات مقرراتك المختارة فقط.', 'This university gives each section’s time on its own, so we read only your chosen courses’ times.')}
+      </AppText>
+    </View>
   );
 }
 
@@ -754,11 +871,15 @@ function MajorList({
       .map((c) => ({
         college: c,
         majors: majors.filter(
-          (m) => m.collegeId === c.id && (!query || normalizeName(c.name).includes(query) || normalizeName(m.name).includes(query)),
+          (m) =>
+            m.collegeId === c.id &&
+            (!query || normalizeName(c.name).includes(query) || normalizeName(m.name).includes(query) || normalizeName(m.label ?? '').includes(query)),
         ),
       }))
       .filter((g) => g.majors.length > 0);
   }, [colleges, majors, query]);
+  // One college (a small college's own name, or none): its majors without a heading to open first.
+  const single = groups.length === 1;
   const toggle = (id: string) =>
     setOpen((s) => {
       const next = new Set(s);
@@ -788,29 +909,29 @@ function MajorList({
       ) : (
         <View style={[styles.list, { marginBottom: 8 }]}>
           {groups.map((g, gi) => {
-            const expanded = !!query || open.has(g.college.id);
+            const expanded = !!query || single || open.has(g.college.id);
             return (
               <View key={g.college.id}>
                 <Pressable
                   onPress={() => toggle(g.college.id)}
-                  disabled={!!query}
+                  disabled={!!query || single}
                   accessibilityRole="button"
                   accessibilityState={{ expanded }}
                   style={[styles.collegeHead, gi > 0 && styles.collegeGap, { flexDirection: row }]}>
                   <AppText size={13.5} weight="bold" color={colors.muted} style={{ flex: 1 }}>
-                    {g.college.name}
+                    {g.college.name || tr('التخصصات', 'Majors')}
                   </AppText>
                   <AppText size={11.5} color={colors.faint}>
                     {majorsLabel(g.majors.length)}
                   </AppText>
-                  {!query ? <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={18} color={colors.faint} /> : null}
+                  {!query && !single ? <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={18} color={colors.faint} /> : null}
                 </Pressable>
                 {expanded
                   ? g.majors.map((m, i) => (
                       <View key={`${m.collegeId}-${m.index}`}>
                         {i > 0 ? <View style={styles.divider} /> : null}
                         <Choice
-                          label={m.name}
+                          label={m.label ?? m.name}
                           selected={m.collegeId === collegeId && m.name === major}
                           onPress={() => {
                             onPick(m);
@@ -869,6 +990,8 @@ const styles = StyleSheet.create({
   note: { gap: 8, padding: 12, borderRadius: 14, alignItems: 'flex-start' },
   progress: { gap: 10, padding: 14, borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   stepDot: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  bar: { height: 6, borderRadius: 3, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
+  barFill: { height: 6, borderRadius: 3, backgroundColor: colors.accent },
   savedCard: { gap: 10, padding: 14, borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'flex-start' },
   bottom: { gap: 8, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
   list: { borderRadius: 18, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },

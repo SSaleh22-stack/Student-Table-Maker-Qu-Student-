@@ -42,6 +42,8 @@ export interface GuestMajor {
   index: string;
   name: string;
   collegeId: string;
+  /** The name to show when it differs from `name` (the other universities' code prefix dropped) */
+  label?: string;
 }
 
 /** What the student picked; the major by its college and name. */
@@ -54,7 +56,8 @@ export interface GuestPick {
   term: string;
 }
 
-export type GuestFailure = 'network' | 'portal' | 'noMajor';
+/** network: no answer; portal: an answer we can't read; noMajor: the major left the list; closed: the university keeps the page from guests */
+export type GuestFailure = 'network' | 'portal' | 'noMajor' | 'closed';
 
 export class GuestError extends Error {
   readonly kind: GuestFailure;
@@ -86,9 +89,35 @@ const attr = (tag: string, name: string): string | null => {
   return m ? decodeHtml(m[1]) : null;
 };
 
-/** The <form id="main"> of a page: where to post next, and its view state. */
-export function readForm(html: string): { action: string; viewState: string } | null {
-  const start = html.search(/<form\b[^>]*\bid="main"/i);
+/** The page's own forms around the content: never the one to post to. */
+const CHROME_FORMS = /^(headerForm|menuForm|menu-form)$/;
+
+/** A page's form, as ./guest.ts and ./edugate.ts post to it. */
+export interface PageForm {
+  id: string;
+  action: string;
+  viewState: string;
+  /** The form's HTML (its fields and links) */
+  body: string;
+}
+
+/**
+ * A page's form: <form id="main"> by default; `id: null` takes the page's last form that isn't
+ * the header or menu (the other universities' pages rename it on some steps). `origin` resolves
+ * its action.
+ */
+export function readForm(html: string, { id = 'main', origin = ORIGIN }: { id?: string | null; origin?: string } = {}): PageForm | null {
+  let start = -1;
+  let formId = id ?? '';
+  if (id) {
+    start = html.search(new RegExp(`<form\\b[^>]*\\bid="${id}"`, 'i'));
+  } else {
+    for (const m of html.matchAll(/<form\b[^>]*\bid="([^"]+)"/gi)) {
+      if (CHROME_FORMS.test(m[1])) continue;
+      start = m.index ?? -1;
+      formId = m[1];
+    }
+  }
   if (start < 0) return null;
   const end = html.indexOf('</form>', start);
   const form = html.slice(start, end < 0 ? undefined : end);
@@ -96,12 +125,14 @@ export function readForm(html: string): { action: string; viewState: string } | 
   const vs = form.match(/<input\b[^>]*name="javax\.faces\.ViewState"[^>]*>/i);
   const viewState = vs ? attr(vs[0], 'value') : null;
   if (!action || !viewState) return null;
-  return { action: new URL(action, ORIGIN).toString(), viewState };
+  return { id: formId, action: new URL(action, origin).toString(), viewState, body: form };
 }
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** A <select id="…">'s options, and the selected one (the first when none is marked). */
 export function readSelect(html: string, id: string): { options: GuestOption[]; selected: string } | null {
-  const m = html.match(new RegExp(`<select\\b[^>]*\\bid="${id}"[^>]*>([\\s\\S]*?)</select>`, 'i'));
+  const m = html.match(new RegExp(`<select\\b[^>]*\\bid="${escapeRe(id)}"[^>]*>([\\s\\S]*?)</select>`, 'i'));
   if (!m) return null;
   const options: GuestOption[] = [];
   let selected = '';
@@ -143,30 +174,69 @@ export function readMajors(html: string): { colleges: GuestCollege[]; majors: Gu
 export const latestTerm = (terms: GuestOption[]): string =>
   terms.reduce((best, t) => (Number(t.value) > Number(best.value) ? t : best), terms[0])?.value ?? '';
 
-const DAY: Record<string, string> = { '1': 'Sun', '2': 'Mon', '3': 'Tue', '4': 'Wed', '5': 'Thu' };
+/**
+ * A day as the portals write it: a number (1 = Sunday), or on some portals a letter or two
+ * («ح ثن ثل ر خ»: الأحد، الاثنين، الثلاثاء، الأربعاء، الخميس).
+ */
+const DAY: Record<string, string> = {
+  '1': 'Sun',
+  '2': 'Mon',
+  '3': 'Tue',
+  '4': 'Wed',
+  '5': 'Thu',
+  '6': 'Fri',
+  '7': 'Sat',
+  ح: 'Sun',
+  ن: 'Mon',
+  ثن: 'Mon',
+  ث: 'Tue',
+  ثل: 'Tue',
+  ر: 'Wed',
+  خ: 'Thu',
+  ج: 'Fri',
+  س: 'Sat',
+};
 
+/** ص/AM before noon, م/PM after it. */
 const to24 = (h: string, m: string, period: string | undefined): string => {
   let hour = parseInt(h, 10);
-  if (period === 'م' && hour !== 12) hour += 12;
-  if (period === 'ص' && hour === 12) hour = 0;
+  const pm = period === 'م' || period?.toUpperCase() === 'PM';
+  const am = period === 'ص' || period?.toUpperCase() === 'AM';
+  if (pm && hour !== 12) hour += 12;
+  if (am && hour === 12) hour = 0;
   return `${String(hour).padStart(2, '0')}:${m}`;
 };
+
+/** "08:00 ص - 09:40 ص" or "08:00 AM - 09:40 AM": the start and end, 24-hour. */
+export function parseRange(text: string): { startTime: string; endTime: string } | null {
+  const t = text.match(/(\d{1,2}):(\d{2})\s*([صم]|[AaPp][Mm])?\s*-\s*(\d{1,2}):(\d{2})\s*([صم]|[AaPp][Mm])?/);
+  if (!t) return null;
+  // "10:00 - 11:50 ص": the end's period applies to the start too.
+  return { startTime: to24(t[1], t[2], t[3] ?? t[6]), endTime: to24(t[4], t[5], t[6] ?? t[3]) };
+}
 
 /** " 1 2 3 @t 08:00 ص - 09:40 ص @r B1-F171 @n 5 @t …": one slot per "@n" part. */
 export function parseSlots(text: string): TimeSlot[] {
   const slots: TimeSlot[] = [];
   for (const part of text.split('@n')) {
-    const days = [...new Set((part.match(/^\s*((?:\d+\s*)+)@t/)?.[1] ?? '').trim().split(/\s+/).map((d) => DAY[d]).filter(Boolean))];
-    const t = part.match(/@t\s+(\d{1,2}):(\d{2})\s*([صم])?\s*-\s*(\d{1,2}):(\d{2})\s*([صم])?/);
-    if (!days.length || !t) continue;
+    const days = [...new Set((part.match(/^\s*([^@]*)@t/)?.[1] ?? '').trim().split(/\s+/).map((d) => DAY[d]).filter(Boolean))];
+    const time = parseRange(part.match(/@t([^@]*)/)?.[1] ?? '');
+    if (!days.length || !time) continue;
     const location = part.match(/@r\s+(.+?)\s*$/)?.[1]?.trim();
-    slots.push({ days, startTime: to24(t[1], t[2], t[3]), endTime: to24(t[4], t[5], t[6]), location: location || undefined });
+    slots.push({ days, ...time, location: location || undefined });
   }
   return slots;
 }
 
-const classTypeOf = (activity: string): ClassType | undefined =>
-  activity.includes('نظري') ? 'theoretical' : activity.includes('عملي') ? 'practical' : /تدريب|تمرين/.test(activity) ? 'exercise' : undefined;
+/** The kind of class an activity is, in the portals' Arabic or English words. */
+export const classTypeOf = (activity: string): ClassType | undefined =>
+  /نظري|محاضر|lecture|theor/i.test(activity)
+    ? 'theoretical'
+    : /عملي|معمل|مختبر|\blab|practic/i.test(activity)
+      ? 'practical'
+      : /تدريب|تمرين|تمارين|tutorial|exercise|training/i.test(activity)
+        ? 'exercise'
+        : undefined;
 
 /** The text inside the first element with this class (empty when there is none). */
 const byClass = (row: string, cls: string): string => {
@@ -175,7 +245,7 @@ const byClass = (row: string, cls: string): string => {
 };
 
 /** The page writes "---" for a field it has no value for. */
-const blank = (s: string): string => (/^-+$/.test(s) ? '' : s);
+export const blank = (s: string): string => (/^-+$/.test(s) ? '' : s);
 
 /**
  * The sections on a major's page (div.ocSRow), as the app's courses. `campus` is the campus the
@@ -237,26 +307,63 @@ export function cookiesFrom(setCookie: string | null, jar: Map<string, string>):
   }
 }
 
-/** One guest visit: its cookies, and where the page said to post next (also used by ./plans.ts). */
+/**
+ * "…/page.faces?x=1" with the session in its path ("…/page.faces;jsessionid=ID?x=1"), replacing
+ * one already there. The portals write their own links this way when they can't rely on a cookie.
+ */
+export function withSessionId(url: string, id: string | undefined): string {
+  if (!id) return url;
+  const q = url.indexOf('?');
+  const path = (q < 0 ? url : url.slice(0, q)).replace(/;jsessionid=[^;?#]*/i, '');
+  return `${path};jsessionid=${id}${q < 0 ? '' : url.slice(q)}`;
+}
+
+/**
+ * One guest visit: its cookies, and where the page said to post next (also used by ./plans.ts and
+ * ./edugate.ts). `formId`: the form to post to (null: the page's own form, whatever its id);
+ * `origin`: the portal's address, for the form's relative action; `sessionInPath`: every request
+ * also names the session in its address (the other universities' load balancers route by it: on
+ * Tabuk's, a request that names its session only in the cookie can reach a server without it).
+ */
 export class Visit {
   private jar = new Map<string, string>();
-  private form: { action: string; viewState: string } | null = null;
+  private page: PageForm | null = null;
   private readonly fetchImpl: Fetch;
+  private readonly formId: string | null;
+  private readonly origin: string;
+  private readonly sessionInPath: boolean;
 
-  constructor(fetchImpl: Fetch) {
+  constructor(
+    fetchImpl: Fetch,
+    { formId = 'main', origin = ORIGIN, sessionInPath = false }: { formId?: string | null; origin?: string; sessionInPath?: boolean } = {},
+  ) {
     this.fetchImpl = fetchImpl;
+    this.formId = formId;
+    this.origin = origin;
+    this.sessionInPath = sessionInPath;
   }
 
-  private async load(url: string, body?: URLSearchParams): Promise<string> {
-    const headers: Record<string, string> = { Accept: 'text/html', 'Accept-Language': 'ar' };
-    if (this.jar.size) headers.Cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
-    if (body) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  /** The cookies to send, as a Cookie header (empty before the first answer). */
+  get cookie(): string {
+    return [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+
+  /** The form the last page gave (its fields and links), or null before the first page. */
+  get form(): PageForm | null {
+    return this.page;
+  }
+
+  /** A request in this visit (its cookies), keeping the cookies it sets; throws GuestError. */
+  async request(url: string, init: { method?: 'GET' | 'POST'; body?: string; contentType?: string; accept?: string } = {}): Promise<Response> {
+    const headers: Record<string, string> = { Accept: init.accept ?? 'text/html', 'Accept-Language': 'ar' };
+    if (this.jar.size) headers.Cookie = this.cookie;
+    if (init.contentType) headers['Content-Type'] = init.contentType;
     let res: Response;
     try {
-      res = await this.fetchImpl(url, {
-        method: body ? 'POST' : 'GET',
+      res = await this.fetchImpl(this.sessionInPath ? withSessionId(url, this.jar.get('JSESSIONID')) : url, {
+        method: init.method ?? 'GET',
         headers,
-        body: body?.toString(),
+        body: init.body,
         credentials: 'omit',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
@@ -264,10 +371,17 @@ export class Visit {
       throw new GuestError('network');
     }
     cookiesFrom(res.headers.get('set-cookie'), this.jar);
+    return res;
+  }
+
+  private async load(url: string, body?: URLSearchParams): Promise<string> {
+    const res = await this.request(url, body ? { method: 'POST', body: body.toString(), contentType: 'application/x-www-form-urlencoded' } : {});
     if (!res.ok) throw new GuestError('portal');
     const html = await res.text();
-    this.form = readForm(html);
-    if (!this.form) throw new GuestError('portal');
+    // A page the portal keeps from guests sends them on to its "access denied" page.
+    if (/\/accessDenied\.faces/i.test(res.url)) throw new GuestError('closed');
+    this.page = readForm(html, { id: this.formId, origin: this.origin });
+    if (!this.page) throw new GuestError('portal');
     return html;
   }
 
@@ -276,9 +390,9 @@ export class Visit {
   }
 
   post(fields: Record<string, string>): Promise<string> {
-    if (!this.form) throw new GuestError('portal');
-    const body = new URLSearchParams({ main: 'main', ...fields, 'javax.faces.ViewState': this.form.viewState });
-    return this.load(this.form.action, body);
+    if (!this.page) throw new GuestError('portal');
+    const body = new URLSearchParams({ [this.page.id]: this.page.id, ...fields, 'javax.faces.ViewState': this.page.viewState });
+    return this.load(this.page.action, body);
   }
 }
 

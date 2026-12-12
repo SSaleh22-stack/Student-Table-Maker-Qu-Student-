@@ -9,6 +9,7 @@ import { SectionBell, WatchBell } from '@/components/WatchBell';
 import { tr } from '@/lib/i18n';
 import {
   activityLabel,
+  examTag,
   formatDaysCompact,
   formatTimeRangeShort,
   formatTimeRangeShortWithPeriod,
@@ -342,7 +343,7 @@ function SectionCard({
           activity,
           link ? lectureLinkText(link) : null,
           badge?.label,
-          period ? tr(`فترة الاختبار ${period}`, `Exam period ${period}`) : null,
+          examTag(section.finalExam),
           clash && !chosen ? tr(`تتعارض مع ${displayCode(clash.code)}`, `Clashes with ${displayCode(clash.code)}`) : null,
         ]
           .filter(Boolean)
@@ -399,7 +400,7 @@ function SectionCard({
               color={examClash ? colors.clash : EXAM_FG}
               numberOfLines={1}
               style={{ flexShrink: 1 }}>
-              {tr('فترة الاختبار', 'Exam period')} {period}
+              {examTag(section.finalExam)}
               {examClash ? ` · ${tr('مع', 'with')} ${displayCode(examClash.code)}` : ''}
             </AppText>
           </View>
