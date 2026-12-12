@@ -70,6 +70,32 @@ export const UNIVERSITIES: University[] = [
   },
 ];
 
+/**
+ * Left out of the picker for now: their portals answer, but publish no sections yet (checked on a
+ * phone, 13 December 2026), so every major would come back empty. They usually publish when
+ * registration opens: take an id out of this list to show it again (an over-the-air update is
+ * enough). The rest of the app still knows them (the Safari extension, a page shared from them).
+ */
+export const HIDDEN_UNIVERSITIES = new Set([
+  'psau',
+  'ub',
+  'ut',
+  'mu',
+  'uom',
+  'um',
+  'kku',
+  'vision',
+  'amc',
+  'aec',
+  'gc',
+  'inaya',
+  'jic',
+  'rcjy',
+]);
+
+/** The universities the import's picker offers. */
+export const PICKER_UNIVERSITIES: University[] = UNIVERSITIES.filter((u) => !HIDDEN_UNIVERSITIES.has(u.id));
+
 export const universityById = (id: string): University | undefined => UNIVERSITIES.find((u) => u.id === id);
 
 /**

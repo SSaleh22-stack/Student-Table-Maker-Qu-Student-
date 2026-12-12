@@ -1,6 +1,6 @@
 /**
- * «اختر جامعتك أو كليتك»: the import's first step (app/import.tsx). Every university the import
- * reads (lib/portal/universities.ts), as a grid of logo tiles with a search box for the name. QU
+ * «اختر جامعتك أو كليتك»: the import's first step (app/import.tsx). The universities the import
+ * offers (PICKER_UNIVERSITIES in lib/portal/universities.ts: those publishing sections), as a grid of logo tiles with a search box for the name. QU
  * always comes first; the university picked last time right after it, tagged «آخر استخدام» (the
  * picker still shows each time).
  */
@@ -13,7 +13,7 @@ import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { Tag } from '@/components/ui';
 import { tr } from '@/lib/i18n';
-import { UNIVERSITIES, universityById, type University } from '@/lib/portal/universities';
+import { PICKER_UNIVERSITIES, universityById, type University } from '@/lib/portal/universities';
 import { pickerOrder, searchUniversities } from '@/lib/portal/universitySearch';
 import { UNIVERSITY_LOGOS } from '@/lib/portal/universityLogos';
 import { row, textStart } from '@/lib/rtl';
@@ -73,7 +73,7 @@ export function UniversityPicker({ onPick }: { onPick: (university: University) 
   }, []);
 
   const query = q.trim();
-  const shown = useMemo(() => searchUniversities(pickerOrder(UNIVERSITIES, last), query), [last, query]);
+  const shown = useMemo(() => searchUniversities(pickerOrder(PICKER_UNIVERSITIES, last), query), [last, query]);
 
   const columns = width >= 680 ? 4 : width >= 480 ? 3 : 2;
   const tileWidth = width ? Math.floor((width - GAP * (columns - 1)) / columns) : 0;

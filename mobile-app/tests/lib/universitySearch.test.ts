@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { UNIVERSITIES } from '../../src/lib/portal/universities.ts';
+import { HIDDEN_UNIVERSITIES, PICKER_UNIVERSITIES, UNIVERSITIES } from '../../src/lib/portal/universities.ts';
 import { pickerOrder, searchUniversities } from '../../src/lib/portal/universitySearch.ts';
 
 const ids = (q: string) => searchUniversities(UNIVERSITIES, q).map((h) => h.university.id);
@@ -52,5 +52,20 @@ describe('the picker’s order', () => {
   test('QU picked last time: the usual order; an unknown id changes nothing', () => {
     assert.deepEqual(order('qu'), UNIVERSITIES.map((u) => u.id));
     assert.deepEqual(order('gone'), UNIVERSITIES.map((u) => u.id));
+  });
+});
+
+describe('the universities the picker offers', () => {
+  test('only those publishing sections, QU first', () => {
+    assert.deepEqual(PICKER_UNIVERSITIES.map((u) => u.id), ['qu', 'iu', 'psu', 'ksu', 'fayha']);
+  });
+
+  test('every hidden id is a real university, and QU is never hidden', () => {
+    for (const id of HIDDEN_UNIVERSITIES) assert.ok(UNIVERSITIES.some((u) => u.id === id), id);
+    assert.ok(!HIDDEN_UNIVERSITIES.has('qu'));
+  });
+
+  test('a hidden university picked last time adds nothing to the order', () => {
+    assert.deepEqual(pickerOrder(PICKER_UNIVERSITIES, 'rcjy').map((u) => u.id), PICKER_UNIVERSITIES.map((u) => u.id));
   });
 });
