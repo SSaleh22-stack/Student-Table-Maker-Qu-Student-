@@ -35,6 +35,7 @@ import type { ClassStatus, Course, Exam, TimeSlot } from '../types';
 import {
   blank,
   classTypeOf,
+  dayOf,
   GuestError,
   parseRange,
   parseSlots,
@@ -215,8 +216,6 @@ export function parseExamDate(text: string): { date: string; startTime: string }
   return { date, startTime: start };
 }
 
-const DAY_NUMBER: Record<string, string> = { '1': 'Sun', '2': 'Mon', '3': 'Tue', '4': 'Wed', '5': 'Thu', '6': 'Fri', '7': 'Sat' };
-
 /** A Gregorian date's week day (Hijri dates, years below 1600, have none here). */
 const weekDayOf = (date: string): string => {
   const [y, m, d] = date.split('-').map(Number);
@@ -315,7 +314,7 @@ export function readSectionDetails(text: string): { instructor?: string; slots: 
   if (parts.length < 6) return null;
   const date = parseExamDate(textOf(parts[4]))?.date;
   const range = parseRange(textOf(parts[3]));
-  const day = DAY_NUMBER[textOf(parts[2])] ?? '';
+  const day = dayOf(textOf(parts[2])) ?? '';
   return {
     instructor: instructorOf(textOf(parts[1])),
     slots: parseSlots(textOf(parts[5])),

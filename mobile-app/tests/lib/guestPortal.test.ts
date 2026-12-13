@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 
 import {
   cookiesFrom,
+  dayOf,
   decodeHtml,
   GuestError,
   latestTerm,
@@ -121,6 +122,25 @@ describe('reading the guest page', () => {
     ]);
     assert.deepEqual(parseSlots('---'), []);
   });
+
+  test('days as numbers, letters or names, in Arabic or English', () => {
+    for (const d of ['3', '٣', 'ث', 'ثل', 'الثلاثاء', 'ثلاثاء', 'Tue', 'tues', 'Tuesday', 'TUESDAY']) assert.equal(dayOf(d), 'Tue', d);
+    for (const d of ['1', 'ح', 'الأحد', 'الاحد', 'Sunday']) assert.equal(dayOf(d), 'Sun', d);
+    for (const d of ['2', 'ن', 'ثن', 'الاثنين', 'الإثنين', 'Mon']) assert.equal(dayOf(d), 'Mon', d);
+    for (const d of ['4', 'ر', 'الأربعاء', 'الاربعاء', 'Wed']) assert.equal(dayOf(d), 'Wed', d);
+    for (const d of ['5', 'خ', 'الخميس', 'Thurs']) assert.equal(dayOf(d), 'Thu', d);
+    for (const d of ['6', 'الجمعة', 'Fri']) assert.equal(dayOf(d), 'Fri', d);
+    for (const d of ['7', 'السبت', 'Saturday']) assert.equal(dayOf(d), 'Sat', d);
+    for (const d of ['0', '8', '35', 'ب', 'A', '', 'Room']) assert.equal(dayOf(d), undefined, d);
+  });
+
+  test('time slots with day names or commas between the days', () => {
+    assert.deepEqual(parseSlots('الأحد الثلاثاء @t 10:00 ص - 11:40 ص @r ب (13-1) @n Wed, Thu @t 01:00 PM - 01:50 PM @r A1'), [
+      { days: ['Sun', 'Tue'], startTime: '10:00', endTime: '11:40', location: 'ب (13-1)' },
+      { days: ['Wed', 'Thu'], startTime: '13:00', endTime: '13:50', location: 'A1' },
+    ]);
+  });
+
 
   test('sections become courses; a lab row takes its course hours', () => {
     const courses = readSections(termPage('482'), 'مقر الجامعة الرئيس طلاب');

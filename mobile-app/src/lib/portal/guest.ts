@@ -175,8 +175,10 @@ export const latestTerm = (terms: GuestOption[]): string =>
   terms.reduce((best, t) => (Number(t.value) > Number(best.value) ? t : best), terms[0])?.value ?? '';
 
 /**
- * A day as the portals write it: a number (1 = Sunday), or on some portals a letter or two
- * («ح ثن ثل ر خ»: الأحد، الاثنين، الثلاثاء، الأربعاء، الخميس).
+ * A day as the portals write it: a number (1 = Sunday; Arabic-Indic digits too), on some portals a
+ * letter or two («ح ثن ثل ر خ»: الأحد، الاثنين، الثلاثاء، الأربعاء، الخميس), or the day's name in
+ * Arabic or English. The same words as dayOf in src/content/extractCourses.ts (the sign-in reader):
+ * keep the two in step.
  */
 const DAY: Record<string, string> = {
   '1': 'Sun',
@@ -195,7 +197,46 @@ const DAY: Record<string, string> = {
   خ: 'Thu',
   ج: 'Fri',
   س: 'Sat',
+  احد: 'Sun',
+  اثنين: 'Mon',
+  اثنان: 'Mon',
+  ثلاثاء: 'Tue',
+  ثلثاء: 'Tue',
+  اربعاء: 'Wed',
+  خميس: 'Thu',
+  جمعه: 'Fri',
+  سبت: 'Sat',
+  sun: 'Sun',
+  sunday: 'Sun',
+  mon: 'Mon',
+  monday: 'Mon',
+  tue: 'Tue',
+  tues: 'Tue',
+  tuesday: 'Tue',
+  wed: 'Wed',
+  wednesday: 'Wed',
+  thu: 'Thu',
+  thur: 'Thu',
+  thurs: 'Thu',
+  thursday: 'Thu',
+  fri: 'Fri',
+  friday: 'Fri',
+  sat: 'Sat',
+  saturday: 'Sat',
 };
+
+/** "3", "٣", "ث", "الثلاثاء", "Tue", "Tuesday" → "Tue"; undefined for anything else. */
+export function dayOf(token: string): string | undefined {
+  const t = token
+    .trim()
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[.,،؛:]+$/, '')
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة$/, 'ه')
+    .replace(/^ال(?=..)/, '');
+  return DAY[t];
+}
 
 /** ص/AM before noon, م/PM after it. */
 const to24 = (h: string, m: string, period: string | undefined): string => {
@@ -219,7 +260,7 @@ export function parseRange(text: string): { startTime: string; endTime: string }
 export function parseSlots(text: string): TimeSlot[] {
   const slots: TimeSlot[] = [];
   for (const part of text.split('@n')) {
-    const days = [...new Set((part.match(/^\s*([^@]*)@t/)?.[1] ?? '').trim().split(/\s+/).map((d) => DAY[d]).filter(Boolean))];
+    const days = [...new Set((part.match(/^\s*([^@]*)@t/)?.[1] ?? '').trim().split(/[\s,،/]+/).map(dayOf).filter((d): d is string => !!d))];
     const time = parseRange(part.match(/@t([^@]*)/)?.[1] ?? '');
     if (!days.length || !time) continue;
     const location = part.match(/@r\s+(.+?)\s*$/)?.[1]?.trim();

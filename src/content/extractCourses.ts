@@ -145,13 +145,31 @@ function parseTime(timeText: string): string {
 }
 
 /**
- * The days before "@t": 1=Sun … 5=Thu (6=Fri and 7=Sat on portals with weekend classes), or the
- * Arabic letters some portals write instead (ح ن ث ر خ, ثن and ثل too).
+ * A day as a portal writes it: a number (1=Sun … 5=Thu; 6=Fri and 7=Sat on portals with weekend
+ * classes; Arabic-Indic digits too), an Arabic letter (ح ن ث ر خ, ثن and ثل too), or the day's
+ * name in Arabic (الأحد, الاثنين / الإثنين, …) or English (Sun, Sunday, …). The same words as
+ * dayOf in mobile-app/src/lib/portal/guest.ts: keep the two in step.
  */
-const SLOT_DAYS: Record<string, string> = {
+const DAY_WORDS: Record<string, string> = {
   '1': 'Sun', '2': 'Mon', '3': 'Tue', '4': 'Wed', '5': 'Thu', '6': 'Fri', '7': 'Sat',
   'ح': 'Sun', 'ن': 'Mon', 'ثن': 'Mon', 'ث': 'Tue', 'ثل': 'Tue', 'ر': 'Wed', 'خ': 'Thu', 'ج': 'Fri', 'س': 'Sat',
+  'احد': 'Sun', 'اثنين': 'Mon', 'اثنان': 'Mon', 'ثلاثاء': 'Tue', 'ثلثاء': 'Tue', 'اربعاء': 'Wed', 'خميس': 'Thu', 'جمعه': 'Fri', 'سبت': 'Sat',
+  sun: 'Sun', sunday: 'Sun', mon: 'Mon', monday: 'Mon', tue: 'Tue', tues: 'Tue', tuesday: 'Tue', wed: 'Wed', wednesday: 'Wed',
+  thu: 'Thu', thur: 'Thu', thurs: 'Thu', thursday: 'Thu', fri: 'Fri', friday: 'Fri', sat: 'Sat', saturday: 'Sat',
 };
+
+/** "3", "٣", "ث", "الثلاثاء", "Tue", "Tuesday" → "Tue"; undefined for anything else. */
+export function dayOf(token: string): string | undefined {
+  const t = token
+    .trim()
+    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[.,،؛:]+$/, '')
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة$/, 'ه')
+    .replace(/^ال(?=..)/, '');
+  return DAY_WORDS[t];
+}
 
 /** AM / PM as the Arabic page writes them (ص / م). */
 function periodOf(p: string | undefined): string | undefined {
@@ -187,8 +205,8 @@ function parseTimeSlot(slotText: string): {
   const dayTokensMatch = slotText.match(/^\s*([^@]*?)\s*@t/);
   if (dayTokensMatch) {
     const parsedDays: string[] = [];
-    dayTokensMatch[1].split(/\s+/).forEach(token => {
-      const day = SLOT_DAYS[token];
+    dayTokensMatch[1].split(/[\s,،/]+/).forEach(token => {
+      const day = dayOf(token);
       if (day && !parsedDays.includes(day)) {
         parsedDays.push(day);
       }
@@ -416,7 +434,7 @@ const text = (el: Element | null | undefined): string => el?.textContent?.trim()
 const inputValue = (el: Element | null | undefined): string => ((el as HTMLInputElement | null | undefined)?.value || '').trim();
 
 /** A column of the old layout's table. */
-type Column = 'code' | 'name' | 'campus' | 'section' | 'activity' | 'hours' | 'status' | 'instructor' | 'details';
+type Column = 'code' | 'name' | 'campus' | 'section' | 'activity' | 'hours' | 'status' | 'instructor' | 'details' | 'exam';
 
 /**
  * Header words for each column, tried in this order: a header takes the first that matches, and a
@@ -433,6 +451,7 @@ const COLUMN_HEADERS: Array<[Column, RegExp]> = [
   ['hours', /ساعات|hours|credit/i],
   ['status', /حالة|status/i],
   ['details', /تفاصيل|details/i],
+  ['exam', /اختبار|امتحان|exam/i],
   ['campus', /مقر|campus|فرع|branch/i],
 ];
 
@@ -516,6 +535,25 @@ const hiddenOf = (row: Element, field: string): string =>
   inputValue(row.querySelector(`input[name$=":${field}"], input[id$=":${field}"]`));
 
 /**
+ * The exam, under whatever name the portal gives it: examPeriod (QU), finalExamDate, examDate, or
+ * another field whose name says "exam"; else a column headed «فترة الاختبار». Those last two only
+ * count with a number in them (a period or a date). Empty for "---".
+ */
+function examOfRow(row: Element, detailsCell: Element | undefined, column: string): string {
+  const other = Array.from(row.querySelectorAll('input')).find(
+    input => /exam/i.test((input.getAttribute('name') || input.getAttribute('id') || '').split(':').pop() || '') && /\d/.test(inputValue(input)),
+  );
+  const value =
+    hiddenOf(row, 'examPeriod') ||
+    inputValue(detailsCell?.querySelector('input[name*="examPeriod"]')) ||
+    hiddenOf(row, 'finalExamDate') ||
+    hiddenOf(row, 'examDate') ||
+    inputValue(other) ||
+    (/\d/.test(column) ? column : '');
+  return isDashes(value) ? '' : value;
+}
+
+/**
  * Old portal layout: a table with one row per section.
  * - Rows: <tr class="ROW1">, <tr class="ROW2">, …
  * - Columns at QU: رمز المقرر, اسم المقرر, المقر, الشعبة, النشاط, الساعات, الحالة, التفاصيل. Other
@@ -579,11 +617,7 @@ function extractFromSectionTable(rows: Element[]): Course[] {
           statusText: cell('status'),
           instructor:
             hiddenOf(row, 'instructor') || inputValue(detailsCell?.querySelector('input[name*="instructor"]')) || cell('instructor'),
-          examPeriod:
-            hiddenOf(row, 'examPeriod') ||
-            inputValue(detailsCell?.querySelector('input[name*="examPeriod"]')) ||
-            hiddenOf(row, 'finalExamDate') ||
-            hiddenOf(row, 'examDate'),
+          examPeriod: examOfRow(row, detailsCell, cell('exam')),
           sectionDetails,
         });
       if (campusDet && !sectionDetails) course.__details = { row: domIndex, campus: inputValue(campusDet) };
@@ -636,7 +670,7 @@ function extractFromSectionCards(doc: Document): Course[] {
             hours: text(f.get('hrs')),
             statusText: text(f.get('stT')) || text(f.get('st')) || f.get('st')?.className || '',
             instructor: inputValue(f.get('instructor')),
-            examPeriod: inputValue(f.get('examPeriod')),
+            examPeriod: inputValue(f.get('examPeriod') ?? Array.from(f.entries()).find(([name]) => /exam/i.test(name))?.[1]),
             sectionDetails: inputValue(f.get('section')),
           })
         );
@@ -694,7 +728,7 @@ export function readDetailsAnswer(text: string): { instructor: string; slots: Ti
     instructor: instructor && !NO_INSTRUCTOR.test(instructor) ? instructor : '',
     slots: parseSectionDetails(plain(parts[5])).map(slot => ({ ...slot, location: slot.location || undefined })),
     exam: /\d/.test(examDate)
-      ? { day: SLOT_DAYS[plain(parts[2])] || '', date: examDate, startTime: range?.startTime ?? '', endTime: range?.endTime ?? '' }
+      ? { day: dayOf(plain(parts[2])) || '', date: examDate, startTime: range?.startTime ?? '', endTime: range?.endTime ?? '' }
       : undefined,
   };
 }

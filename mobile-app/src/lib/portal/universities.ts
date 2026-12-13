@@ -30,6 +30,11 @@ export interface University {
    * Commission's portal is Jubail and Yanbu Industrial College's too). The picker's search finds them.
    */
   aliases?: { name: string; nameEn: string }[];
+  /**
+   * Its guest page lists no sections at all, though signed-in students see them (Prince Sattam: 16
+   * majors over 4 campuses, 13 December 2026). Only the two sign-in ways are offered there.
+   */
+  signInOnly?: boolean;
 }
 
 export const QU_ID = 'qu';
@@ -38,7 +43,7 @@ export const QU_ID = 'qu';
 export const UNIVERSITIES: University[] = [
   { id: QU_ID, name: 'جامعة القصيم', nameEn: 'Qassim University', base: 'https://stu-gate.qu.edu.sa/qu', layout: 'qu' },
   { id: 'iu', name: 'الجامعة الإسلامية بالمدينة المنورة', nameEn: 'Islamic University of Madinah', base: 'https://eduportal.iu.edu.sa/iu', layout: 'classic' },
-  { id: 'psau', name: 'جامعة الأمير سطام بن عبدالعزيز', nameEn: 'Prince Sattam bin Abdulaziz University', base: 'https://eserve.psau.edu.sa/ku', layout: 'classic' },
+  { id: 'psau', name: 'جامعة الأمير سطام بن عبدالعزيز', nameEn: 'Prince Sattam bin Abdulaziz University', base: 'https://eserve.psau.edu.sa/ku', layout: 'classic', signInOnly: true },
   { id: 'psu', name: 'جامعة الأمير سلطان', nameEn: 'Prince Sultan University', base: 'https://edugate.psu.edu.sa/psu', layout: 'classic' },
   { id: 'ub', name: 'جامعة بيشة', nameEn: 'University of Bisha', base: 'https://registration.ub.edu.sa/bisha', layout: 'classic' },
   { id: 'ut', name: 'جامعة تبوك', nameEn: 'University of Tabuk', base: 'https://myut.ut.edu.sa/ut', layout: 'classic' },
@@ -72,12 +77,11 @@ export const UNIVERSITIES: University[] = [
 
 /**
  * Left out of the picker for now: their portals answer, but publish no sections yet (checked on a
- * phone, 13 December 2026), so every major would come back empty. They usually publish when
+ * phone, 13 December 2026; Prince Sattam shows its sections to signed-in students only: signInOnly), so every major would come back empty. They usually publish when
  * registration opens: take an id out of this list to show it again (an over-the-air update is
  * enough). The rest of the app still knows them (the Safari extension, a page shared from them).
  */
 export const HIDDEN_UNIVERSITIES = new Set([
-  'psau',
   'ub',
   'ut',
   'mu',

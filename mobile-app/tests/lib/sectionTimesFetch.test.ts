@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 
-import { fillSectionTimes, readDetailsAnswer } from '../../../src/content/extractCourses.ts';
+import { dayOf, fillSectionTimes, readDetailsAnswer } from '../../../src/content/extractCourses.ts';
 
 /**
  * The sign-in reader's time fetch (King Saud's portal leaves the times out of its rows). It runs
@@ -100,5 +100,21 @@ describe('fillSectionTimes', () => {
     const r = await fillSectionTimes([section('ARAB 101')]);
     assert.equal(calls, 0);
     assert.equal(r.missing, 0);
+  });
+});
+
+describe('the sign-in reader’s days', () => {
+  test('numbers, letters or names, in Arabic or English', () => {
+    for (const d of ['3', '٣', 'ث', 'الثلاثاء', 'Tue', 'Tuesday']) assert.equal(dayOf(d), 'Tue', d);
+    for (const d of ['1', 'ح', 'الأحد', 'Sunday']) assert.equal(dayOf(d), 'Sun', d);
+    for (const d of ['0', '8', '35', 'ب', '']) assert.equal(dayOf(d), undefined, d);
+  });
+
+  test('a details answer with day names (and its exam day as a name)', () => {
+    const r = readDetailsAnswer('x#__#د. سارة#__#الثلاثاء#__#10:30 ص - 12:30 م#__#1449-01-11#__# الأحد الثلاثاء @t 08:00 ص - 08:50 ص @r A1 @n Wed @t 01:00 PM - 02:15 PM @r B2');
+    assert.ok(r);
+    assert.deepEqual(r.slots.map((s) => s.days), [['Sun', 'Tue'], ['Wed']]);
+    assert.equal(r.slots[1].startTime, '13:00');
+    assert.equal(r.exam?.day, 'Tue');
   });
 });

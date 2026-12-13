@@ -149,7 +149,7 @@ export default function ImportScreen() {
 
 /**
  * The ways in, as one simple list: the easiest first (tagged), the student's own browser, then any
- * major without signing in (the guest page; tagged new).
+ * major without signing in (the guest page; tagged new), except where that page lists no sections.
  */
 function ChooseMethod({
   university,
@@ -174,6 +174,8 @@ function ChooseMethod({
     if (Platform.OS === 'ios' && trial) void safariExtensionHosts().then(setSafariHosts);
   }, [trial]);
   const browserWay = Platform.OS !== 'ios' || !trial || (!!university && !!safariHosts?.has(portalHostOf(university)));
+  // A university whose guest page lists no sections (lib/portal/universities.ts: signInOnly)
+  const guestWay = !university?.signInOnly;
   return (
     <>
       {university ? <ChosenUniversity university={university} onChange={onChangeUniversity} /> : null}
@@ -202,22 +204,41 @@ function ChooseMethod({
             />
           </>
         ) : null}
-        <View style={styles.methodDivider} />
-        <MethodRow
-          icon="book"
-          title={tr('بدون تسجيل الدخول', 'Without signing in')}
-          body={tr('اختر تخصصك ونجلب المقررات المطروحة', 'Pick your major, and we bring its offered courses')}
-          tag={tr('جديد', 'New')}
-          tagTone="accent"
-          onPress={onGuest}
-        />
+        {guestWay ? (
+          <>
+            <View style={styles.methodDivider} />
+            <MethodRow
+              icon="book"
+              title={tr('بدون تسجيل الدخول', 'Without signing in')}
+              body={tr('اختر تخصصك ونجلب المقررات المطروحة', 'Pick your major, and we bring its offered courses')}
+              tag={tr('جديد', 'New')}
+              tagTone="accent"
+              onPress={onGuest}
+            />
+          </>
+        ) : null}
       </View>
+      {!guestWay && university ? (
+        <View style={[styles.privacy, styles.chooseLabel, { flexDirection: row }]}>
+          <Icon name="info" size={12} color={colors.faint} />
+          <AppText size={11.5} color={colors.faint} style={styles.privacyText}>
+            {tr(
+              `${university.name} لا تعرض المقررات المطروحة إلا بعد تسجيل الدخول.`,
+              `${university.nameEn} shows its offered courses only after you sign in.`,
+            )}
+          </AppText>
+        </View>
+      ) : null}
       <View style={[styles.privacy, styles.chooseLabel, { flexDirection: row }]}>
         <Icon name="lock" size={12} color={colors.faint} />
         <AppText size={11.5} color={colors.faint} style={styles.privacyText}>
-          {browserWay
-            ? tr('في أول طريقتين تسجّل دخولك في موقع الجامعة نفسه.', 'With the first two, you sign in on the university website itself.')
-            : tr('في الطريقة الأولى تسجّل دخولك في موقع الجامعة نفسه.', 'With the first one, you sign in on the university website itself.')}
+          {!guestWay && !browserWay
+            ? tr('تسجّل دخولك في موقع الجامعة نفسه.', 'You sign in on the university website itself.')
+            : !guestWay
+              ? tr('في الطريقتين تسجّل دخولك في موقع الجامعة نفسه.', 'Either way, you sign in on the university website itself.')
+              : browserWay
+                ? tr('في أول طريقتين تسجّل دخولك في موقع الجامعة نفسه.', 'With the first two, you sign in on the university website itself.')
+                : tr('في الطريقة الأولى تسجّل دخولك في موقع الجامعة نفسه.', 'With the first one, you sign in on the university website itself.')}
         </AppText>
       </View>
     </>
