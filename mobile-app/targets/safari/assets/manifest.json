@@ -1,22 +1,46 @@
 {
   "manifest_version": 3,
   "name": "QU Student",
-  "description": "استيراد المقررات المطروحة من البوابة الأكاديمية إلى تطبيق QU Student دون تسجيل الدخول داخل التطبيق.",
-  "version": "1.0.0",
+  "description": "استيراد المقررات المطروحة من البوابة الأكاديمية لجامعتك إلى تطبيق QU Student دون تسجيل الدخول داخل التطبيق.",
+  "version": "1.1.0",
   "icons": {
     "48": "images/icon-48.png",
     "128": "images/icon-128.png",
     "512": "images/icon-512.png"
   },
   "background": {
-    "scripts": ["background.js"],
+    "scripts": [
+      "background.js"
+    ],
     "type": "module",
     "persistent": false
   },
   "content_scripts": [
     {
-      "js": ["content.js"],
-      "matches": ["https://stu-gate.qu.edu.sa/*"],
+      "js": [
+        "content.js"
+      ],
+      "matches": [
+        "*://stu-gate.qu.edu.sa/*",
+        "*://eduportal.iu.edu.sa/*",
+        "*://eserve.psau.edu.sa/*",
+        "*://edugate.psu.edu.sa/*",
+        "*://registration.ub.edu.sa/*",
+        "*://myut.ut.edu.sa/*",
+        "*://edugate.mu.edu.sa/*",
+        "*://gate.uom.edu.sa/*",
+        "*://portal.um.edu.sa/*",
+        "*://registration.kku.edu.sa/*",
+        "*://edugate.ksu.edu.sa/*",
+        "*://gate.vision.edu.sa/*",
+        "*://sis.amc.edu.sa/*",
+        "*://portal.arabeast.edu.sa/*",
+        "*://mygate.gc.edu.sa/*",
+        "*://medgate.inaya.edu.sa/*",
+        "*://edugate.fayha.edu.sa/*",
+        "*://egate.jicollege.edu.sa/*",
+        "*://edugate.rcjy.edu.sa/*"
+      ],
       "run_at": "document_idle"
     }
   ],
@@ -27,6 +51,28 @@
       "32": "images/toolbar-32.png"
     }
   },
-  "permissions": ["nativeMessaging"],
-  "host_permissions": ["https://stu-gate.qu.edu.sa/*"]
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "*://stu-gate.qu.edu.sa/*",
+    "*://eduportal.iu.edu.sa/*",
+    "*://eserve.psau.edu.sa/*",
+    "*://edugate.psu.edu.sa/*",
+    "*://registration.ub.edu.sa/*",
+    "*://myut.ut.edu.sa/*",
+    "*://edugate.mu.edu.sa/*",
+    "*://gate.uom.edu.sa/*",
+    "*://portal.um.edu.sa/*",
+    "*://registration.kku.edu.sa/*",
+    "*://edugate.ksu.edu.sa/*",
+    "*://gate.vision.edu.sa/*",
+    "*://sis.amc.edu.sa/*",
+    "*://portal.arabeast.edu.sa/*",
+    "*://mygate.gc.edu.sa/*",
+    "*://medgate.inaya.edu.sa/*",
+    "*://edugate.fayha.edu.sa/*",
+    "*://egate.jicollege.edu.sa/*",
+    "*://edugate.rcjy.edu.sa/*"
+  ]
 }

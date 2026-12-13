@@ -19,6 +19,7 @@ import { row } from '@/lib/rtl';
 import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 import { takeIncoming } from '@/notebook/import/incoming';
+import { watchLatestTerm } from '@/lib/watchSource';
 import { useAppData } from '@/store/AppData';
 
 type State =
@@ -95,6 +96,8 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
         return;
       }
       const lost = importCourses(courses);
+      // A signed-in page (the registration term's): the section watch follows the latest term.
+      watchLatestTerm();
       setState({ kind: 'done', courses, lost });
     },
     [importCourses],
@@ -154,7 +157,7 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
   const onPageMessage = useCallback(
     (data: string) => {
       const msg = parsePortalMessage(data);
-      if (msg?.type === 'scan' || msg?.type === 'studentPortal') return;
+      if (msg?.type === 'scan' || msg?.type === 'studentPortal' || msg?.type === 'times') return;
       // PageExtractor answers once: anything unreadable is a failure, never a wait.
       if (!msg || msg.type === 'error') {
         setState({ kind: 'error', message: tr('تعذّر قراءة المقررات من هذه الصفحة.', 'Could not read the courses from this page.') });

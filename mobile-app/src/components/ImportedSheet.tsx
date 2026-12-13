@@ -18,8 +18,14 @@ export function ImportedSheet({
   onAgain,
   againLabel,
   lost = [],
+  lostReason = 'portal',
+  notice,
 }: {
+  /** Why `lost` sections left the timetable: the portal stopped offering them, or this import didn't take them */
+  lostReason?: 'portal' | 'notPicked';
   courses: Course[];
+  /** Something this import left out, shown above the list's notes (the guest import: no exam periods) */
+  notice?: string;
   /** Sections of the timetable the new import no longer offers (they were taken off it). */
   lost?: Course[];
   /** A short window (phone on its side): the whole sheet scrolls, so the list and buttons stay reachable. */
@@ -49,10 +55,15 @@ export function ImportedSheet({
           <View style={[styles.lost, { flexDirection: row }]}>
             <Icon name="alert" size={16} color={colors.danger} />
             <AppText size={12.5} color={colors.danger} style={{ flex: 1 }}>
-              {tr(
-                `لم تعد هذه الشعب من جدولك في البوابة، فأُزيلت منه: ${lost.map((c) => codeAndSection(c)).join('، ')}`,
-                `These sections from your timetable are no longer on the portal, so they were taken off it: ${lost.map((c) => codeAndSection(c)).join(', ')}`,
-              )}
+              {lostReason === 'notPicked'
+                ? tr(
+                    `أُزيلت هذه الشعب من جدولك لأنك لم تختر مقرراتها في هذا الاستيراد: ${lost.map((c) => codeAndSection(c)).join('، ')}`,
+                    `These sections were taken off your timetable because you didn’t choose their courses in this import: ${lost.map((c) => codeAndSection(c)).join(', ')}`,
+                  )
+                : tr(
+                    `لم تعد هذه الشعب من جدولك في البوابة، فأُزيلت منه: ${lost.map((c) => codeAndSection(c)).join('، ')}`,
+                    `These sections from your timetable are no longer on the portal, so they were taken off it: ${lost.map((c) => codeAndSection(c)).join(', ')}`,
+                  )}
             </AppText>
           </View>
         ) : null}
@@ -77,6 +88,14 @@ export function ImportedSheet({
             );
           })}
         </List>
+        {notice ? (
+          <View style={[styles.info, styles.notice, { flexDirection: row }]}>
+            <Icon name="info" size={16} color={colors.warning} />
+            <AppText size={12.5} color={colors.warning} style={{ flex: 1 }}>
+              {notice}
+            </AppText>
+          </View>
+        ) : null}
         <View style={[styles.info, { flexDirection: row }]}>
           <Icon name="clock" size={16} color={colors.muted} />
           <AppText size={12.5} color={colors.muted} style={{ flex: 1 }}>
@@ -146,4 +165,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     alignItems: 'flex-start',
   },
+  notice: { backgroundColor: colors.warningSoft },
 });

@@ -1,11 +1,12 @@
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { setStatusBarStyle, useVerticalBarEdgeIOS } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { Announcements } from '@/components/Announcements';
+import { WatchHomeCard } from '@/components/watch/WatchHomeCard';
 import { HomeTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
@@ -115,6 +116,19 @@ const features = (): Feature[] => [
     text: tr('المقررات المطروحة من MyQU', 'Offered courses from MyQU'),
     href: '/import',
   },
+  // The section watch (app/watch.tsx): phones only, the website has no watch.
+  ...(Platform.OS !== 'web'
+    ? [
+        {
+          icon: 'bell' as IconName,
+          label: tr('مراقبة الشعب', 'Section watch'),
+          title: tr('مراقبة الشعب', 'Section watch'),
+          text: tr('نخبرك عندما تُفتح الشعب أو تُغلق', 'Know when sections open or close'),
+          href: '/watch' as Href,
+          badge: tr('جديد', 'New'),
+        },
+      ]
+    : []),
   {
     icon: 'calendarDays',
     label: tr('التقويم', 'Calendar'),
@@ -450,6 +464,8 @@ export default function HomeScreen() {
             ))}
           </View>
 
+          <WatchHomeCard />
+
           {/* A problem or an idea: one tap to the feedback form */}
           <Pressable
             onPress={() => router.push('/feedback')}
@@ -598,6 +614,8 @@ function TabletHome({
               </Pressable>
             ))}
           </View>
+
+          <WatchHomeCard tablet />
 
           {/* Announcements and "problem or idea?" side by side */}
           <View style={[tabStyles.bottom, { flexDirection: row }]}>

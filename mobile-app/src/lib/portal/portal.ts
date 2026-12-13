@@ -6,7 +6,9 @@
  */
 import type { ClassStatus, ClassType, Course, Exam, TimeSlot } from '@/lib/types';
 
-import { EXTRACTOR_BUNDLE } from './extractor.generated';
+import { parseExamDate } from './edugate.ts';
+import { EXTRACTOR_BUNDLE } from './extractor.generated.ts';
+import { offeredCoursesUrl, portalHostOf, QU_ID, universityDomainOf, type University } from './universities.ts';
 
 export const PORTAL_HOST = 'stu-gate.qu.edu.sa';
 export const OFFERED_COURSES_URL =
@@ -51,8 +53,8 @@ export const isLoginPage = (url: string): boolean => {
 
 const POST_FN = `function __quPost(m){try{window.ReactNativeWebView.postMessage(JSON.stringify(m));}catch(e){}}`;
 
-/** The course scripts only ever look at stu-gate pages, never at login pages. */
-const ON_PORTAL = `location.hostname === ${JSON.stringify(PORTAL_HOST)}`;
+/** The course scripts only ever look at the portal's own pages (stu-gate at QU), never at login pages. */
+const onPortal = (host: string) => `location.hostname === ${JSON.stringify(host)}`;
 
 const MYQU_HOST = 'myqu.qu.edu.sa';
 
@@ -68,7 +70,7 @@ export const isPortalUrl = (url: string): boolean => hostOf(url) === PORTAL_HOST
  * student is signed in there. MyQU's home and its login page share one address, so on MyQU that is
  * read from the page: its "بوابة الطالب" tile appears (after the page has loaded) once signed in.
  */
-export const SCAN_SCRIPT = `(function(){
+export const scanScriptFor = (portalHost: string): string => `(function(){
   ${POST_FN}
   if (location.hostname === ${JSON.stringify(MYQU_HOST)}) {
     if (window.__quMyQuInstalled) { return; }
@@ -85,7 +87,7 @@ export const SCAN_SCRIPT = `(function(){
     try { new MutationObserver(report).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
     return;
   }
-  if (!(${ON_PORTAL})) { __quPost({ type: 'scan', count: 0, url: location.href }); return; }
+  if (!(${onPortal(portalHost)})) { __quPost({ type: 'scan', count: 0, url: location.href }); return; }
   if (window.__quScanInstalled) { return; }
   window.__quScanInstalled = true;
   ;${EXTRACTOR_BUNDLE};
@@ -115,24 +117,85 @@ export const SCAN_SCRIPT = `(function(){
   } catch (e) {}
 })(); true;`;
 
-/** Runs when the student taps "extract": sends every section on the page. */
-export const EXTRACT_SCRIPT = `(function(){
+export const SCAN_SCRIPT = scanScriptFor(PORTAL_HOST);
+
+/**
+ * Runs when the student taps "extract": sends every section on the page. Where the page leaves the
+ * times out of its rows (King Saud's portal), it first asks the portal for them, section by section,
+ * in the student's own session, reporting { type: 'times', done, total } as it goes.
+ */
+export const extractScriptFor = (portalHost: string): string => `(function(){
   ${POST_FN}
-  if (!(${ON_PORTAL})) { __quPost({ type: 'courses', courses: [] }); return; }
+  if (!(${onPortal(portalHost)})) { __quPost({ type: 'courses', courses: [] }); return; }
   try {
     if (!window.__quExtract) { ;${EXTRACTOR_BUNDLE}; }
-    __quPost({ type: 'courses', courses: window.__quExtract(document) });
+    var courses = window.__quExtract(document);
+    var need = 0;
+    for (var i = 0; i < courses.length; i++) { if (courses[i].__details) need++; }
+    if (!need || !window.__quFillTimes) { __quPost({ type: 'courses', courses: courses }); return; }
+    __quPost({ type: 'times', done: 0, total: need });
+    window.__quFillTimes(courses, function(done, total){ __quPost({ type: 'times', done: done, total: total }); }).then(
+      function(r){ __quPost({ type: 'courses', courses: r.courses, missingTimes: r.missing }); },
+      function(){ __quPost({ type: 'courses', courses: courses, missingTimes: need }); }
+    );
   } catch (e) {
     __quPost({ type: 'error', message: String((e && e.message) || e) });
   }
 })(); true;`;
+
+export const EXTRACT_SCRIPT = extractScriptFor(PORTAL_HOST);
+
+/**
+ * A university's portal for the sign-in import inside the app. QU's goes through MyQU (its own
+ * constants above); the others sign in on the portal itself, or on another site of the university
+ * (login.psau.edu.sa), sometimes through Nafath.
+ */
+export interface PortalSite {
+  university: University;
+  isQu: boolean;
+  /** stu-gate.qu.edu.sa, edugate.ksu.edu.sa, … */
+  host: string;
+  /** The signed-in «المقررات المطروحة» page */
+  offeredUrl: string;
+  /** Where the sign-in starts: MyQU for QU; elsewhere the courses page, which sends a signed-out student to the portal's login */
+  startUrl: string;
+  scanScript: string;
+  extractScript: string;
+  allowUrl: (url: string) => boolean;
+}
+
+export function portalSiteOf(u: University): PortalSite {
+  const isQu = u.id === QU_ID;
+  const host = portalHostOf(u);
+  const domain = universityDomainOf(u);
+  const offeredUrl = isQu ? OFFERED_COURSES_URL : offeredCoursesUrl(u);
+  return {
+    university: u,
+    isQu,
+    host,
+    offeredUrl,
+    startUrl: isQu ? MYQU_LOGIN_URL : offeredUrl,
+    scanScript: isQu ? SCAN_SCRIPT : scanScriptFor(host),
+    extractScript: isQu ? EXTRACT_SCRIPT : extractScriptFor(host),
+    allowUrl: isQu
+      ? allowImportFrame
+      : (url) => {
+          if (url === 'about:blank') return true;
+          const h = hostOf(url);
+          return !!h && (isUnder(h, domain) || isUnder(h, 'iam.gov.sa'));
+        },
+  };
+}
 
 export type PortalMessage =
   /** signedIn: a stu-gate page with the student signed in (no login form, a log-out link). */
   | { type: 'scan'; count: number; url: string; signedIn: boolean }
   /** OPEN_STUDENT_PORTAL_SCRIPT's answer: whether MyQU's "بوابة الطالب" was found (and opened). */
   | { type: 'studentPortal'; found: boolean }
-  | { type: 'courses'; courses: Course[] }
+  /** missingTimes: sections the portal gave no times for when asked (King Saud's) */
+  | { type: 'courses'; courses: Course[]; missingTimes?: number }
+  /** The section times being asked for, one by one (King Saud's portal) */
+  | { type: 'times'; done: number; total: number }
   | { type: 'error'; message: string };
 
 const MAX_COURSES = 2000;
@@ -157,6 +220,21 @@ const slot = (v: unknown): TimeSlot | null => {
   return { days: days(o.days), startTime: time(o.startTime), endTime: time(o.endTime), location: str(o.location) };
 };
 
+/**
+ * The exam as the page gave it: QU's period number (kept as it is), or on other portals the exam's
+ * date and time as the page writes it ("29-04-2027  02:00 م"), which becomes yyyy-mm-dd and 24-hour.
+ */
+const examOf = (exam: Record<string, unknown>): Exam => {
+  const raw = str(exam.date, 60);
+  const dated = raw && /\d{1,4}[-/]\d{1,2}[-/]\d{1,4}/.test(raw) ? parseExamDate(raw) : null;
+  if (dated) {
+    const [y, m, d] = dated.date.split('-').map(Number);
+    const day = y >= 1600 ? (['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? '') : '';
+    return { day: str(exam.day, 10) || day, date: dated.date, startTime: time(exam.startTime) || dated.startTime, endTime: time(exam.endTime) };
+  }
+  return { day: str(exam.day, 10) ?? '', date: raw?.slice(0, 20), startTime: time(exam.startTime), endTime: time(exam.endTime) };
+};
+
 /** Keeps only the fields the app uses, with the expected types. */
 const toCourse = (v: unknown): Course | null => {
   if (!v || typeof v !== 'object') return null;
@@ -167,9 +245,7 @@ const toCourse = (v: unknown): Course | null => {
   if (!id || !code || !name) return null;
 
   const exam = o.finalExam && typeof o.finalExam === 'object' ? (o.finalExam as Record<string, unknown>) : null;
-  const finalExam: Exam | undefined = exam
-    ? { day: str(exam.day, 10) ?? '', date: str(exam.date, 20), startTime: time(exam.startTime), endTime: time(exam.endTime) }
-    : undefined;
+  const finalExam: Exam | undefined = exam ? examOf(exam) : undefined;
 
   const status = o.status === 'open' || o.status === 'closed' ? (o.status as ClassStatus) : undefined;
   const classType =
@@ -209,6 +285,9 @@ const inPortalOrder = (courses: Course[]): Course[] =>
     .sort((a, b) => (a.c.order ?? Infinity) - (b.c.order ?? Infinity) || a.i - b.i)
     .map((x) => x.c);
 
+/** A whole number of things from a message, 0 when it isn't one. */
+const whole = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+
 /** Parses a WebView message; returns null for anything unexpected. */
 export const parsePortalMessage = (data: string): PortalMessage | null => {
   let msg: unknown;
@@ -226,7 +305,13 @@ export const parsePortalMessage = (data: string): PortalMessage | null => {
   }
   if (m.type === 'courses' && Array.isArray(m.courses)) {
     const courses = m.courses.slice(0, MAX_COURSES).map(toCourse).filter((c): c is Course => !!c);
-    return { type: 'courses', courses: inPortalOrder(courses) };
+    const missingTimes = whole(m.missingTimes);
+    return missingTimes > 0
+      ? { type: 'courses', courses: inPortalOrder(courses), missingTimes }
+      : { type: 'courses', courses: inPortalOrder(courses) };
+  }
+  if (m.type === 'times') {
+    return { type: 'times', done: whole(m.done), total: whole(m.total) };
   }
   if (m.type === 'error') {
     return { type: 'error', message: str(m.message, 300) ?? '' };

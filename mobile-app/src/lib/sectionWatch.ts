@@ -1,5 +1,5 @@
 /**
- * "متابعة الشعب": the student rings the bell on a course or on one section and picks what to hear
+ * "مراقبة الشعب": the student rings the bell on a course or on one section and picks what to hear
  * about (a section opened, closed, was added or removed, or its time or instructor changed). The app
  * re-reads the offered courses page every few minutes (components/SectionWatcher.tsx), and so does
  * the server while the app is closed (section-watch-worker/). These are the plain functions behind
@@ -36,6 +36,58 @@ export interface Watch {
   code: string;
   section?: string;
   events: WatchEvent[];
+  /** The course's name, for the watch page (app/watch.tsx) */
+  name?: string;
+}
+
+/**
+ * The page the watch reads: QU's public «المقررات المطروحة» for one campus, degree and major
+ * (lib/portal/guest.ts), for a term (empty: the latest one). No sign-in: the same page the
+ * no-sign-in import reads. Set by that import (its pick and term), or picked once on the watch's own
+ * screen (app/watch-major.tsx) after a sign-in import, which watches the latest term. The labels are
+ * for the screens only.
+ */
+export interface WatchSource {
+  campus: string;
+  degree: string;
+  collegeId: string;
+  major: string;
+  term: string;
+  campusLabel?: string;
+  degreeLabel?: string;
+  /** The college's name alone, to find the major's study plan */
+  collegeName?: string;
+  /** "الحاسب · علوم الحاسب" */
+  majorLabel?: string;
+  termLabel?: string;
+}
+
+/**
+ * One read of the page: which major and which term. Section numbers repeat from one term to the
+ * next with a different open / closed state, so reads with different keys are never compared.
+ */
+export const sourceKey = (s: Pick<WatchSource, 'campus' | 'degree' | 'collegeId' | 'major' | 'term'>): string =>
+  [s.campus, s.degree, s.collegeId, s.major, s.term].join('|');
+
+const field = (v: unknown, max: number, allowEmpty = false): string | null =>
+  typeof v === 'string' && v.length <= max && (allowEmpty || v.trim() !== '') ? v : null;
+
+/** A source as saved or sent, checked (null when it isn't one). */
+export function cleanSource(raw: unknown): WatchSource | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const campus = field(r.campus, 20);
+  const degree = field(r.degree, 20);
+  const collegeId = field(r.collegeId, 20, true);
+  const major = field(r.major, 200);
+  const term = field(r.term, 20, true);
+  if (campus === null || degree === null || collegeId === null || major === null || term === null) return null;
+  const out: WatchSource = { campus, degree, collegeId, major, term };
+  for (const k of ['campusLabel', 'degreeLabel', 'collegeName', 'majorLabel', 'termLabel'] as const) {
+    const v = field(r[k], 200);
+    if (v) out[k] = v;
+  }
+  return out;
 }
 
 /** One change found, with the section as the page shows it now (as it was, for a removed one). */
@@ -218,7 +270,7 @@ export function cleanWatches(raw: unknown): Watch[] {
   for (const item of raw) {
     const w: unknown = typeof item === 'string' ? { code: item, events: DEFAULT_EVENTS } : item;
     if (!w || typeof w !== 'object') continue;
-    const { code, section, events } = w as { code?: unknown; section?: unknown; events?: unknown };
+    const { code, section, events, name } = w as { code?: unknown; section?: unknown; events?: unknown; name?: unknown };
     if (typeof code !== 'string' || !code.trim() || code.length > 30) continue;
     if (section !== undefined && (typeof section !== 'string' || !section || section.length > 80)) continue;
     const allowed = section ? SECTION_EVENTS : COURSE_EVENTS;
@@ -227,6 +279,7 @@ export function cleanWatches(raw: unknown): Watch[] {
       : [];
     if (picked.length === 0) continue;
     const watch: Watch = section ? { code: code.trim(), section, events: picked } : { code: code.trim(), events: picked };
+    if (typeof name === 'string' && name.trim() && name.length <= 120) watch.name = name.trim();
     if (out.some((o) => sameTarget(o, watch))) continue;
     out.push(watch);
     if (out.length >= MAX_WATCHED) break;

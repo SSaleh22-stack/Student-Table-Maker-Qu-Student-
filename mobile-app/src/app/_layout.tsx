@@ -119,6 +119,7 @@ export default function RootLayout() {
                   <Stack.Screen name="(tabs)" />
                   <Stack.Screen name="import" options={{ presentation: 'fullScreenModal' }} />
                   <Stack.Screen name="import-shared" options={{ presentation: 'fullScreenModal' }} />
+                  <Stack.Screen name="watch" />
                   <Stack.Screen name="add-course" />
                   <Stack.Screen name="builder" />
                   <Stack.Screen name="builder-results" />

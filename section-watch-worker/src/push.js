@@ -31,38 +31,17 @@ export function changeMessages(changes, lang) {
     ]
       .filter(Boolean)
       .join('\n'),
-    data: { kind: 'section-watch', signIn: false },
+    data: { kind: 'section-watch' },
   }));
   if (rest.length) {
     out.push({
       title: moreTitle(rest.length, tt),
       body: [...new Set(rest.map((c) => displayCode(c.section.code)))].join(tt('، ', ', ')),
-      data: { kind: 'section-watch', signIn: false },
+      data: { kind: 'section-watch' },
     });
   }
   return out;
 }
-
-export const signedOutMessage = (lang) => ({
-  title: t(lang, 'توقفت متابعة الشعب', 'Section watch paused'),
-  body: t(
-    lang,
-    'انتهت جلستك في بوابة الطالب. سجّل دخولك مرة أخرى لنواصل متابعة الشعب.',
-    'Your student portal session ended. Sign in again so we can keep watching your sections.',
-  ),
-  data: { kind: 'section-watch', signIn: true },
-});
-
-/** An hour without reaching the portal: the watch stopped, and signing in again starts it. */
-export const lostMessage = (lang) => ({
-  title: t(lang, 'انقطع الاتصال ببوابة الطالب', 'Lost connection to the student portal'),
-  body: t(
-    lang,
-    'تعذّر الوصول إلى البوابة منذ ساعة، فتوقفت متابعة الشعب. سجّل دخولك في التطبيق لإعادة الاتصال.',
-    "We couldn't reach the portal for an hour, so the section watch stopped. Sign in in the app to reconnect.",
-  ),
-  data: { kind: 'section-watch', signIn: true },
-});
 
 /**
  * Sends the messages to one phone. Returns 'gone' when Expo says the app was removed (the token is

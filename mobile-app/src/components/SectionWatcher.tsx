@@ -1,212 +1,206 @@
 /**
  * The section watch: while the student watches a course or a section (the bells on the course list)
- * and the app is open, the offered courses page is read again every WATCH_INTERVAL_MS in a hidden web
- * view, with the portal session the import screen signed in to (web views share their cookies). The
- * changes the student chose (a section opened, closed, was added or removed, or changed) get a
- * notification (lib/sectionAlerts.ts), and the saved sections take the page's open / closed state.
+ * and the app is open, QU's public «المقررات المطروحة» page for their major and term
+ * (lib/watchSource.ts) is read again every WATCH_INTERVAL_MS, with no sign-in: the same page and
+ * reader as the no-sign-in import (lib/portal/guest.ts). The changes the student chose (a section
+ * opened, closed, was added or removed, or changed) get a notification (lib/sectionAlerts.ts), and
+ * the saved sections take the page's open / closed state.
  *
- * Each read is compared with the one before (kept in storage, see readBase), so a change is told
- * once; a course watched since then is compared with the imported sections.
+ * Each read is compared with the one before (kept in storage with the major and term it was read
+ * for, see readBase), so a change is told once. A read of another major or term is never compared
+ * with it (section numbers repeat from one term to the next with another state): a course watched
+ * since, or a new major or term, is compared with the imported sections instead.
  *
- * The app keeps no password, so the watch only lasts as long as the portal session. Reading the page
- * every few minutes keeps that session alive while the app is open; once the portal asks to sign in
- * again, the watch says so (and sends one notification if it had been working), and starts again by
- * itself after the student signs in on the import screen.
- *
- * The web view is mounted only for one check, then removed. Mounted once in the root layout; renders
- * nothing on web.
+ * Mounted once in the root layout; renders nothing.
  */
-import { usePathname } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ComponentType, type Ref } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppState, Platform, StyleSheet, View } from 'react-native';
-import RNWebView, { type WebViewProps } from 'react-native-webview';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 
-import {
-  clearSignedOutNotice,
-  getWatchStatus,
-  notifySectionChanges,
-  notifyWatchSignedOut,
-  setCheckNow,
-  setWatchStatus,
-  type WatchStatus,
-} from '@/lib/sectionAlerts';
-import {
-  allowImportFrame,
-  EXTRACT_SCRIPT,
-  isLoginPage,
-  isMyQuPage,
-  isPortalUrl,
-  OFFERED_COURSES_URL,
-  parsePortalMessage,
-  SCAN_SCRIPT,
-} from '@/lib/portal/portal';
 import { displayCode } from '@/lib/courseCode';
-import { CHECK_TIMEOUT_MS, findChanges, WATCH_INTERVAL_MS, watchedCodes, type Watch } from '@/lib/sectionWatch';
+import { loadGuestCourses } from '@/lib/portal/guest';
+import {
+  clearLastChange,
+  getWatchStatus,
+  loadLastChange,
+  noteLastChange,
+  notifySectionChanges,
+  setCheckNow,
+  setWatchRead,
+  setWatchStatus,
+} from '@/lib/sectionAlerts';
+import { CHECK_TIMEOUT_MS, findChanges, sourceKey, WATCH_INTERVAL_MS, watchedCodes, type Watch, type WatchSource } from '@/lib/sectionWatch';
 import { refreshServerStatus, serverIsWatching, syncServerWatch } from '@/lib/serverWatch';
 import type { Course } from '@/lib/types';
-import { httpsUpgrade } from '@/lib/webNav';
+import { loadWatchSource, useWatchSource } from '@/lib/watchSource';
 import { useAppData } from '@/store/AppData';
 
-interface WebViewInstance {
-  injectJavaScript: (script: string) => void;
-}
-
-// Same alias as WebFrame: the library's default generic turns its props into `never` under TypeScript 6.
-const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebViewInstance> }>;
-
-/** A page that shows no sections this long after its last change has nothing more to show. */
-const SETTLE_MS = 10_000;
-
-/** The sections of the watched courses as the last read found them. */
+/** The sections of the watched courses as the last read found them, with the major and term read. */
 const BASE_KEY = 'qu-student:section-watch-base';
 
-const readBase = async (): Promise<Course[] | null> => {
+interface Base {
+  key: string;
+  courses: Course[];
+  /** When it was read (ms) */
+  at?: number;
+}
+
+const readBase = async (): Promise<Base | null> => {
   try {
     const raw = await AsyncStorage.getItem(BASE_KEY);
-    const v: unknown = raw ? JSON.parse(raw) : null;
-    return Array.isArray(v) ? (v as Course[]) : null;
+    const v = raw ? (JSON.parse(raw) as Partial<Base>) : null;
+    // Reads saved before the watch knew its page (a plain list) start afresh.
+    return v && typeof v.key === 'string' && Array.isArray(v.courses) ? (v as Base) : null;
   } catch {
     return null;
   }
 };
 
 /**
- * What a new read is compared with: the last read, for the courses it had; the imported sections for
- * a course watched since (so a section that opened since the import is still news).
+ * What a new read is compared with: the last read of the same page and term, for the courses it had;
+ * the imported sections for a course watched since (so a section that opened since the import is
+ * still news), and for every course when the last read was of another page or term.
  */
-function previousRead(base: readonly Course[] | null, saved: readonly Course[], watches: readonly Watch[]): Course[] {
+function previousRead(base: Base | null, key: string, saved: readonly Course[], watches: readonly Watch[]): Course[] {
   const codes = new Set(watchedCodes(watches).map(displayCode));
-  const inBase = new Set((base ?? []).map((c) => displayCode(c.code)));
+  const last = base?.key === key ? base.courses : [];
+  const inBase = new Set(last.map((c) => displayCode(c.code)));
   return [
-    ...(base ?? []).filter((c) => codes.has(displayCode(c.code))),
+    ...last.filter((c) => codes.has(displayCode(c.code))),
     ...saved.filter((c) => codes.has(displayCode(c.code)) && !inBase.has(displayCode(c.code))),
   ];
 }
 
-/** Screens with their own portal page: the watch waits until the student leaves them. */
-const BUSY_PATHS = new Set(['/import', '/reviews']);
+/** The page's sections for the source, or null when it couldn't be read (or showed none). */
+async function readPage(source: WatchSource): Promise<{ courses: Course[]; term: string } | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), CHECK_TIMEOUT_MS);
+  });
+  try {
+    const r = await Promise.race([
+      loadGuestCourses(
+        { campus: source.campus, degree: source.degree, collegeId: source.collegeId, major: source.major, term: source.term },
+        { campusLabel: source.campusLabel },
+      ),
+      timeout,
+    ]);
+    // A page that came back without sections (QU's answer cut short) tells nothing: keep the last read.
+    return r && r.courses.length > 0 ? { courses: r.courses, term: r.term } : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function SectionWatcher() {
   if (Platform.OS === 'web') return null;
   return <Watching />;
 }
 
-type Outcome = { kind: 'courses'; courses: Course[] } | { kind: 'signedOut' } | { kind: 'failed' };
-
 function Watching() {
   const { ready, watches, courses, applyStatuses } = useAppData();
-  const pathname = usePathname();
+  const source = useWatchSource();
+  const [sourceReady, setSourceReady] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
-  /** Bumped for each check; the web view is shown while it is set. */
-  const [check, setCheck] = useState<number | null>(null);
+  const [checking, setChecking] = useState(false);
   /** When the last check started (ms); the next one is due WATCH_INTERVAL_MS later. */
   const [lastStart, setLastStart] = useState(0);
   /** A check was asked for while the watch couldn't run; it runs as soon as it can. */
   const pending = useRef(false);
 
-  const latest = useRef({ courses, watches });
+  const latest = useRef({ courses, watches, source });
   useEffect(() => {
-    latest.current = { courses, watches };
+    latest.current = { courses, watches, source };
   });
 
-  /** One check's progress, reset when it starts. */
-  const run = useRef<{
-    extracted: boolean;
-    done: boolean;
-    lastScan: { url: string; signedIn: boolean } | null;
-    /** The status before this check, put back if it is cut short */
-    before: WatchStatus;
-  }>({ extracted: false, done: false, lastScan: null, before: { state: 'idle' } });
-  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const web = useRef<WebViewInstance>(null);
-
-  const busy = BUSY_PATHS.has(pathname);
-  const active = ready && watches.length > 0 && foreground && !busy;
+  useEffect(() => {
+    void loadWatchSource().then(() => setSourceReady(true));
+    loadLastChange();
+    // The last read, for the watch page's counts until the next one.
+    void readBase().then((b) => b && setWatchRead({ sections: b.courses, at: b.at ?? 0 }));
+  }, []);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       setForeground(s === 'active');
-      // Back in the app: what the server found meanwhile (signed out, last read).
+      // Back in the app: what the server found meanwhile.
       if (s === 'active' && latest.current.watches.length) void refreshServerStatus();
     });
     return () => sub.remove();
   }, []);
 
-  // The watches changed (or the app started): tell the server. The session goes with the next
-  // successful read in the app.
-  const watchesKey = JSON.stringify(watches);
+  // The watches or the page changed (or the app started): tell the server.
+  const syncKey = JSON.stringify([watches, source]);
   useEffect(() => {
-    if (!ready) return;
-    void syncServerWatch(JSON.parse(watchesKey) as Watch[], { withSession: false });
-  }, [ready, watchesKey]);
+    if (!ready || !sourceReady) return;
+    const [w, s] = JSON.parse(syncKey) as [Watch[], WatchSource | null];
+    void syncServerWatch(w, s);
+  }, [ready, sourceReady, syncKey]);
+
+  const active = ready && sourceReady && watches.length > 0 && foreground;
 
   const start = useCallback(() => {
-    const before = getWatchStatus();
-    run.current = { extracted: false, done: false, lastScan: null, before };
+    const { source: s } = latest.current;
     setLastStart(Date.now());
-    setCheck((n) => (n ?? 0) + 1);
-    if (before.state !== 'signedOut') setWatchStatus({ ...before, state: 'checking' });
-  }, []);
-
-  const finish = useCallback(
-    (outcome: Outcome) => {
-      if (run.current.done) return;
-      run.current.done = true;
-      clearTimeout(settle.current);
-      setCheck(null);
-      const before = run.current.before;
-      if (outcome.kind === 'courses') {
-        const { courses: saved, watches } = latest.current;
-        const read = outcome.courses;
-        void (async () => {
-          const changes = findChanges(previousRead(await readBase(), saved, watches), read, watches);
-          // The server watch sends the same news as a push: one notification is enough.
-          if (changes.length && !serverIsWatching()) void notifySectionChanges(changes);
-          const codes = new Set(watchedCodes(watches).map(displayCode));
-          await AsyncStorage.setItem(BASE_KEY, JSON.stringify(read.filter((c) => codes.has(displayCode(c.code))))).catch(() => {});
-        })();
-        applyStatuses(read);
-        if (before.state === 'signedOut') clearSignedOutNotice();
-        setWatchStatus({ state: 'ok', lastRead: Date.now() });
-        // Signed in right now: hand the server the fresh session, so it can go on while the app is closed.
-        void syncServerWatch(watches, { withSession: true });
-      } else if (outcome.kind === 'signedOut') {
-        // Only a session that ended while the watch was working is worth a notification; at app
-        // start the line under the course list says it.
-        if (before.lastRead && before.state !== 'signedOut' && !serverIsWatching()) void notifyWatchSignedOut();
-        setWatchStatus({ state: 'signedOut', lastRead: before.lastRead });
-      } else {
-        setWatchStatus({ state: before.state === 'signedOut' ? 'signedOut' : 'failed', lastRead: before.lastRead });
+    if (!s) {
+      setWatchStatus({ state: 'noSource' });
+      return;
+    }
+    const before = getWatchStatus();
+    setChecking(true);
+    setWatchStatus({ state: 'checking', lastRead: before.lastRead });
+    void (async () => {
+      const read = await readPage(s);
+      setChecking(false);
+      // The page changed meanwhile (another major or term): this read is for the old one.
+      if (sourceKey(latest.current.source ?? { campus: '', degree: '', collegeId: '', major: '', term: '' }) !== sourceKey(s)) {
+        pending.current = true;
+        setWatchStatus({ state: 'idle', lastRead: before.lastRead });
+        return;
       }
-    },
-    [applyStatuses],
-  );
+      if (!read) {
+        setWatchStatus({ state: 'failed', lastRead: before.lastRead });
+        return;
+      }
+      const { courses: saved, watches: w } = latest.current;
+      const key = sourceKey({ ...s, term: read.term });
+      const changes = findChanges(previousRead(await readBase(), key, saved, w), read.courses, w);
+      // The server watch sends the same news as a push: one notification is enough.
+      if (changes.length && !serverIsWatching()) void notifySectionChanges(changes);
+      if (changes.length) noteLastChange(changes[0]);
+      const codes = new Set(watchedCodes(w).map(displayCode));
+      const base: Base = { key, courses: read.courses.filter((c) => codes.has(displayCode(c.code))), at: Date.now() };
+      setWatchRead({ sections: base.courses, at: base.at! });
+      await AsyncStorage.setItem(BASE_KEY, JSON.stringify(base)).catch(() => {});
+      applyStatuses(read.courses);
+      setWatchStatus({ state: 'ok', lastRead: Date.now() });
+    })();
+  }, [applyStatuses]);
 
   // "Check now" from the screens, and the first check after a course is watched.
   useEffect(() => {
     setCheckNow(() => {
       pending.current = true;
-      if (active && check === null) {
+      if (active && !checking) {
         pending.current = false;
         start();
       }
     });
     return () => setCheckNow(null);
-  }, [active, check, start]);
+  }, [active, checking, start]);
 
-  // Leaving the import screen: the student may have just signed in, so look again at once.
-  // (Before the effect below, which reads `pending` in the same render.)
-  const prevPath = useRef(pathname);
+  // The next check: due WATCH_INTERVAL_MS after the last one started, or now when one was asked for
+  // (or the page changed).
+  const sourceId = source ? sourceKey(source) : '';
+  /** The page the last check was scheduled for: a new one is read at once. */
+  const scheduledFor = useRef(sourceId);
   useEffect(() => {
-    if (BUSY_PATHS.has(prevPath.current) && !busy) pending.current = true;
-    prevPath.current = pathname;
-  }, [pathname, busy]);
-
-  // The next check: due WATCH_INTERVAL_MS after the last one started, or now when one was asked for.
-  useEffect(() => {
-    if (!active || check !== null) return;
-    if (pending.current) {
+    if (!active || checking) return;
+    const moved = scheduledFor.current !== sourceId;
+    scheduledFor.current = sourceId;
+    if (pending.current || moved) {
       pending.current = false;
       start();
       return;
@@ -214,105 +208,17 @@ function Watching() {
     const wait = Math.max(0, lastStart + WATCH_INTERVAL_MS - Date.now());
     const timer = setTimeout(start, wait);
     return () => clearTimeout(timer);
-  }, [active, check, lastStart, start]);
+  }, [active, checking, lastStart, start, sourceId]);
 
   // Nothing watched any more: back to idle.
   useEffect(() => {
     if (ready && watches.length === 0) {
       setWatchStatus({ state: 'idle' });
-      clearSignedOutNotice();
+      setWatchRead(null);
+      clearLastChange();
       void AsyncStorage.removeItem(BASE_KEY).catch(() => {});
     }
   }, [ready, watches.length]);
 
-  // A check that never ends (no network, a page that hangs) fails after CHECK_TIMEOUT_MS. A check cut
-  // short (the app went to the background, a portal screen opened) is dropped and runs again later.
-  useEffect(() => {
-    if (check === null || !active) return;
-    const timer = setTimeout(() => finish(conclude(run.current.lastScan)), CHECK_TIMEOUT_MS);
-    return () => {
-      clearTimeout(timer);
-      if (run.current.done) return;
-      run.current.done = true;
-      clearTimeout(settle.current);
-      setCheck(null);
-      setWatchStatus(run.current.before);
-      // Cut short, not done: run it again as soon as the watch can.
-      pending.current = true;
-    };
-  }, [check, active, finish]);
-
-  const onMessage = (data: string) => {
-    const msg = parsePortalMessage(data);
-    if (!msg || run.current.done) return;
-    if (msg.type === 'scan') {
-      run.current.lastScan = { url: msg.url, signedIn: msg.signedIn };
-      clearTimeout(settle.current);
-      if (msg.count > 0 && isPortalUrl(msg.url)) {
-        if (!run.current.extracted) {
-          run.current.extracted = true;
-          web.current?.injectJavaScript(EXTRACT_SCRIPT);
-        }
-        return;
-      }
-      // Redirects and the portal's own loading pass through pages with nothing on them: decide only
-      // once the page has stopped changing for a while.
-      settle.current = setTimeout(() => finish(conclude(run.current.lastScan)), SETTLE_MS);
-      return;
-    }
-    if (msg.type === 'courses') finish(msg.courses.length > 0 ? { kind: 'courses', courses: msg.courses } : { kind: 'failed' });
-    else if (msg.type === 'error') finish({ kind: 'failed' });
-  };
-
-
-  if (check === null) return null;
-  return (
-    <View style={styles.hidden} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <WebView
-        key={check}
-        ref={web}
-        source={{ uri: OFFERED_COURSES_URL }}
-        style={styles.web}
-        // The library opens any address outside this list in the phone's browser before
-        // onShouldStartLoadWithRequest runs, and the portal redirects through plain http (an
-        // expired session goes http://stu-gate…/home.faces → MyQU), so http must pass here too.
-        originWhitelist={['https://*', 'http://*']}
-        injectedJavaScript={SCAN_SCRIPT}
-        onMessage={(e) => onMessage(e.nativeEvent.data)}
-        // Only the university's own pages, and nothing ever opens outside the app from here.
-        onShouldStartLoadWithRequest={(req) => {
-          if (req.isTopFrame === false || allowImportFrame(req.url)) return true;
-          // An allowed page reached over plain http (a redirect) loads over https, in place.
-          const secure = httpsUpgrade(req.url, allowImportFrame);
-          if (secure) web.current?.injectJavaScript(`window.location.replace(${JSON.stringify(secure)}); true;`);
-          return false;
-        }}
-        onError={() => finish({ kind: 'failed' })}
-        onHttpError={(e) => {
-          if (e.nativeEvent.statusCode >= 500) finish({ kind: 'failed' });
-        }}
-        onContentProcessDidTerminate={() => finish({ kind: 'failed' })}
-        onRenderProcessGone={() => finish({ kind: 'failed' })}
-        sharedCookiesEnabled
-        javaScriptEnabled
-        domStorageEnabled
-        setSupportMultipleWindows={false}
-        javaScriptCanOpenWindowsAutomatically={false}
-        mediaPlaybackRequiresUserAction
-      />
-    </View>
-  );
+  return null;
 }
-
-/** What a page that showed no sections means: a sign-in page, or a check that didn't work. */
-function conclude(scan: { url: string; signedIn: boolean } | null): Outcome {
-  if (!scan) return { kind: 'failed' };
-  if (isLoginPage(scan.url) || isMyQuPage(scan.url) || (isPortalUrl(scan.url) && !scan.signedIn)) return { kind: 'signedOut' };
-  return { kind: 'failed' };
-}
-
-const styles = StyleSheet.create({
-  // Kept in the window (a web view off screen may be paused) but never seen or touched.
-  hidden: { position: 'absolute', left: 0, bottom: 0, width: 2, height: 2, opacity: 0, overflow: 'hidden' },
-  web: { width: 320, height: 640 },
-});

@@ -4,7 +4,41 @@
  */
 /** The app's import screen. `h` changes on every hand-off, so a screen already open reloads (iPad Split View). */
 const appLink = () => `qustudent://import-shared?h=${Date.now()}`;
-const COURSES_PAGE = 'https://stu-gate.qu.edu.sa/qu/ui/student/offeredCourses/index/offeredCoursesIndex.faces';
+/**
+ * Each portal's «المقررات المطروحة» page, by host (src/lib/portal/universities.ts; kept in step by
+ * tests/lib/safariHosts.test.ts). QU's first: it opens when the tab is on no portal.
+ */
+const COURSES_PAGES = {
+  'stu-gate.qu.edu.sa': 'https://stu-gate.qu.edu.sa/qu/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'eduportal.iu.edu.sa': 'https://eduportal.iu.edu.sa/iu/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'eserve.psau.edu.sa': 'https://eserve.psau.edu.sa/ku/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'edugate.psu.edu.sa': 'https://edugate.psu.edu.sa/psu/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'registration.ub.edu.sa': 'https://registration.ub.edu.sa/bisha/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'myut.ut.edu.sa': 'https://myut.ut.edu.sa/ut/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'edugate.mu.edu.sa': 'https://edugate.mu.edu.sa/mu/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'gate.uom.edu.sa': 'https://gate.uom.edu.sa/qpc/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'portal.um.edu.sa': 'https://portal.um.edu.sa/mcst/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'registration.kku.edu.sa': 'https://registration.kku.edu.sa/kku/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'edugate.ksu.edu.sa': 'https://edugate.ksu.edu.sa/ksu/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'gate.vision.edu.sa': 'https://gate.vision.edu.sa/fc/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'sis.amc.edu.sa': 'https://sis.amc.edu.sa/amc/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'portal.arabeast.edu.sa': 'https://portal.arabeast.edu.sa/aec/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'mygate.gc.edu.sa': 'https://mygate.gc.edu.sa/alghad/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'medgate.inaya.edu.sa': 'https://medgate.inaya.edu.sa/imc/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'edugate.fayha.edu.sa': 'https://edugate.fayha.edu.sa/fpc/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'egate.jicollege.edu.sa': 'https://egate.jicollege.edu.sa/jic/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+  'edugate.rcjy.edu.sa': 'https://edugate.rcjy.edu.sa/jyup/ui/student/offeredCourses/index/offeredCoursesIndex.faces',
+};
+
+/** The courses page of the portal the tab is on (QU's elsewhere). */
+const coursesPageFor = (url) => {
+  try {
+    return COURSES_PAGES[new URL(url).hostname] || Object.values(COURSES_PAGES)[0];
+  } catch {
+    return Object.values(COURSES_PAGES)[0];
+  }
+};
+let coursesPage = Object.values(COURSES_PAGES)[0];
 
 const message = document.getElementById('message');
 const importButton = document.getElementById('import');
@@ -18,7 +52,7 @@ function notOnCourses(text) {
 
 openButton.addEventListener('click', async () => {
   try {
-    await browser.tabs.create({ url: COURSES_PAGE });
+    await browser.tabs.create({ url: coursesPage });
   } catch {
     // Nothing else to do.
   }
@@ -32,6 +66,7 @@ async function start() {
   } catch {
     tab = undefined;
   }
+  if (tab && tab.url) coursesPage = coursesPageFor(tab.url);
   if (!tab || tab.id === undefined) {
     notOnCourses('افتح صفحة «المقررات المطروحة وفق الخطة» في البوابة الأكاديمية بعد تسجيل الدخول، ثم اضغط هنا.');
     return;

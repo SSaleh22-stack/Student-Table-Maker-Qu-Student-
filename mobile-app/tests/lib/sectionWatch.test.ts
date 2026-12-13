@@ -4,10 +4,12 @@ import { describe, test } from 'node:test';
 import {
   changeNote,
   changeTitle,
+  cleanSource,
   cleanWatches,
   findChanges,
   keepWatches,
   MAX_WATCHED,
+  sourceKey,
   splitShown,
   watchKey,
   withStatuses,
@@ -211,5 +213,37 @@ describe('cleanWatches and keepWatches', () => {
     const courses = Array.from({ length: MAX_WATCHED + 5 }, (_, i) => sec(`C${i}`, '1', 'closed'));
     assert.deepEqual(keepWatches(['C1', 'GONE', 'C2'], courses).map((w) => w.code), ['C1', 'C2']);
     assert.equal(keepWatches(courses.map((c) => c.code), courses).length, MAX_WATCHED);
+  });
+});
+
+describe('the page the watch reads', () => {
+  const source = { campus: '1', degree: '1', collegeId: '35', major: 'علوم الحاسب', term: '482', majorLabel: 'الحاسب · علوم الحاسب', termLabel: 'الفصل الثاني 1448' };
+
+  test('its key names the major and the term, not the labels', () => {
+    assert.equal(sourceKey(source), '1|1|35|علوم الحاسب|482');
+    assert.notEqual(sourceKey(source), sourceKey({ ...source, term: '481' }));
+    const relabeled = { ...source, majorLabel: 'غيره' };
+    assert.equal(sourceKey(source), sourceKey(relabeled));
+  });
+
+  test('checked as saved or sent: the latest term and an empty college are fine; anything else is refused', () => {
+    assert.deepEqual(cleanSource(source), source);
+    assert.deepEqual(cleanSource({ ...source, term: '', collegeId: '', termLabel: '' }), { campus: '1', degree: '1', collegeId: '', major: 'علوم الحاسب', term: '', majorLabel: 'الحاسب · علوم الحاسب' });
+    assert.equal(cleanSource({ ...source, major: '' }), null);
+    assert.equal(cleanSource({ ...source, campus: 7 }), null);
+    assert.equal(cleanSource({ ...source, major: 'x'.repeat(201) }), null);
+    assert.equal(cleanSource(null), null);
+    assert.equal(cleanSource('1|1'), null);
+  });
+});
+
+describe('watches made on the watch page', () => {
+  test('keep the course name (for the page), within reason', () => {
+    const [a, b] = cleanWatches([
+      { code: 'CS 214', name: ' تراكيب البيانات ', events: ['opened'] },
+      { code: 'IC 103', name: 'x'.repeat(121), events: ['opened'] },
+    ]);
+    assert.equal(a.name, 'تراكيب البيانات');
+    assert.equal(b.name, undefined);
   });
 });

@@ -408,13 +408,13 @@ export function setupReminders(handlers: {
       safely(() => Notifications.clearLastNotificationResponseAsync());
       return;
     }
-    // "فُتحت شعبة في …" (sectionAlerts.ts): a tap opens the timetable, or the import screen to sign in again.
+    // "فُتحت شعبة في …" (sectionAlerts.ts): a tap opens the watch page (older ones asking to sign in: the import screen).
     if (isSectionWatchData(data)) {
       if (actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
         setTimeout(() => {
           try {
             if (data.signIn) router.push('/import');
-            else router.navigate('/timetable');
+            else router.navigate('/watch');
           } catch {
             // No navigator yet; the app simply opens where it was.
           }

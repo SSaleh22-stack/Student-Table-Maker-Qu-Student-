@@ -5,10 +5,10 @@ import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { LectureLink } from '@/components/LectureLink';
 import { Tag } from '@/components/ui';
-import { SectionBell, WatchBell } from '@/components/WatchBell';
 import { tr } from '@/lib/i18n';
 import {
   activityLabel,
+  examTag,
   formatDaysCompact,
   formatTimeRangeShort,
   formatTimeRangeShortWithPeriod,
@@ -250,10 +250,6 @@ export function CourseDock({
                 · {hint}
               </AppText>
             ) : null}
-            {/* Fixed height: the bell is no taller than the line. */}
-            <View style={pushToEnd}>
-              <WatchBell code={active.code} name={active.name} size={24} />
-            </View>
           </View>
           <ScrollView
             ref={cardsRef}
@@ -342,7 +338,7 @@ function SectionCard({
           activity,
           link ? lectureLinkText(link) : null,
           badge?.label,
-          period ? tr(`فترة الاختبار ${period}`, `Exam period ${period}`) : null,
+          examTag(section.finalExam),
           clash && !chosen ? tr(`تتعارض مع ${displayCode(clash.code)}`, `Clashes with ${displayCode(clash.code)}`) : null,
         ]
           .filter(Boolean)
@@ -362,7 +358,6 @@ function SectionCard({
             {tr('الشعبة', 'Sec.')} {section.section}
           </AppText>
           <View style={[pushToEnd, styles.cardTopEnd, { flexDirection: row }]}>
-            <SectionBell section={section} size={20} />
             {badge ? <Tag label={badge.label} tone={badge.tone} /> : null}
           </View>
         </View>
@@ -399,7 +394,7 @@ function SectionCard({
               color={examClash ? colors.clash : EXAM_FG}
               numberOfLines={1}
               style={{ flexShrink: 1 }}>
-              {tr('فترة الاختبار', 'Exam period')} {period}
+              {examTag(section.finalExam)}
               {examClash ? ` · ${tr('مع', 'with')} ${displayCode(examClash.code)}` : ''}
             </AppText>
           </View>

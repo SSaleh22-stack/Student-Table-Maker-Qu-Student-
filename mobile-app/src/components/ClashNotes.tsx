@@ -4,9 +4,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { tr } from '@/lib/i18n';
-import { dayName, formatTimeRangeShort, fromMinutes } from '@/lib/courses';
+import { dayName, formatExam, formatTimeRangeShort, fromMinutes, isDatedExam, sameExamWords } from '@/lib/courses';
 import { ltr, row } from '@/lib/rtl';
-import type { ClashPair, ExamClash } from '@/lib/schedule';
+import { examPeriodOf, type ClashPair, type ExamClash } from '@/lib/schedule';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 import { codeAndSection, displayCode } from '@/lib/courseCode';
@@ -82,7 +82,9 @@ export function ClashNotes({ pairs, exams = [], max = 2 }: { pairs: ClashPair[];
         <Line icon="calendar">
           {tr(e.courses.length > 2 ? 'اختبارات ' : 'اختبار ', 'Exams of ')}
           {codes(e.courses)}
-          {tr(` في نفس الفترة ${e.period}`, ` are in the same period ${e.period}`)}
+          {isDatedExam(e.courses[0]?.finalExam)
+            ? tr(` في نفس الموعد: ${formatExam(e.courses[0]?.finalExam)}`, ` are at the same time: ${formatExam(e.courses[0]?.finalExam)}`)
+            : tr(` في نفس الفترة ${e.period}`, ` are in the same period ${e.period}`)}
         </Line>
       ),
     })),
@@ -135,7 +137,7 @@ export function SectionClashNotes({
 }) {
   const mine = pairs.filter((p) => p.a.id === section.id || p.b.id === section.id);
   const examMates = exams
-    .filter((e) => e.period === section.finalExam?.date?.trim() && e.courses.some((c) => c.code === section.code))
+    .filter((e) => e.period === examPeriodOf(section) && e.courses.some((c) => c.code === section.code))
     .flatMap((e) => e.courses.filter((c) => c.code !== section.code));
   if (mine.length === 0 && examMates.length === 0) return null;
   return (
@@ -154,7 +156,7 @@ export function SectionClashNotes({
       })}
       {examMates.length > 0 ? (
         <Line icon="calendar" size={12}>
-          {tr('نفس فترة الاختبار مع ', 'Same exam period as ')}
+          {`${sameExamWords(section.finalExam)} `}
           {codes(examMates)}
         </Line>
       ) : null}
