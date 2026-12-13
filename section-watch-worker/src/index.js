@@ -17,6 +17,7 @@
  *               → { ok: true, state, lastRead }   (a new page or watch is read right away)
  *   /v1/status  → { ok: true, state, lastRead, codes }
  *   /v1/stop    → { ok: true }                    (deletes everything kept for the phone)
+ *   /v1/swaps/… → «تبديل الشعب», section swap requests per campus (./swaps.js)
  * Errors: { ok: false, error: 'bad-request' | 'busy' }
  * Apps from before the public page sent a portal session instead of a source: they get 'idle'.
  *
@@ -30,6 +31,7 @@ import { backupRoute } from './backup.js';
 import { applyRead, samePage, SLOW_AFTER } from './check.js';
 import { isPushToken, sendPush } from './push.js';
 import { sha256Hex } from './secret.js';
+import { swapRoute } from './swaps.js';
 
 const INTERVAL_MS = 5 * 60_000;
 /** After several failed reads in a row (QU down), read less often. */
@@ -160,6 +162,7 @@ export class Watcher extends DurableObject {
 
 export { Backup } from './backup.js';
 export { Pages } from './pages.js';
+export { Swaps } from './swaps.js';
 
 export default {
   /** Every 6 hours: keeps the backup's 48-hour cycle going (./backup.js). */
@@ -177,7 +180,8 @@ export default {
       }
       return (await backupRoute(url, env)) ?? json({ ok: false, error: 'not-found' }, 404);
     }
-    if (request.method !== 'POST' || !['/v1/watch', '/v1/status', '/v1/stop'].includes(url.pathname)) {
+    const swap = /^\/v1\/swaps\/([a-z]+)$/.exec(url.pathname);
+    if (request.method !== 'POST' || (!swap && !['/v1/watch', '/v1/status', '/v1/stop'].includes(url.pathname))) {
       return json({ ok: false, error: 'not-found' }, 404);
     }
 
@@ -199,6 +203,9 @@ export default {
     } catch {
       return json({ ok: false, error: 'bad-request' }, 400);
     }
+
+    // «تبديل الشعب» (./swaps.js)
+    if (swap) return swapRoute(swap[1], body && typeof body === 'object' ? body : {}, hash, env, json);
 
     const stub = env.WATCHER.get(env.WATCHER.idFromName(hash));
     if (url.pathname === '/v1/stop') {

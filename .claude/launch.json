@@ -52,7 +52,14 @@
     {
       "name": "ipad-mirror",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "D:/Websites/Mirror", "run", "start", "--", "--no-open"],
+      "runtimeArgs": [
+        "--prefix",
+        "D:/Websites/Mirror",
+        "run",
+        "start",
+        "--",
+        "--no-open"
+      ],
       "port": 7100
     },
     {
@@ -73,8 +80,33 @@
     {
       "name": "extension-build",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "preview", "--", "--port", "4180", "--strictPort"],
+      "runtimeArgs": [
+        "run",
+        "preview",
+        "--",
+        "--port",
+        "4180",
+        "--strictPort"
+      ],
       "port": 4180
+    },
+    {
+      "name": "expo-go-swap-local",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mobile-app",
+        "run",
+        "start",
+        "--",
+        "--go",
+        "--port",
+        "8083"
+      ],
+      "env": {
+        "EXPO_PUBLIC_SECTION_WATCH_URL": "http://127.0.0.1:8799"
+      },
+      "port": 8083
     }
   ]
 }

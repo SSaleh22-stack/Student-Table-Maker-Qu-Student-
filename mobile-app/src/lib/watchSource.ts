@@ -2,11 +2,8 @@
  * Which public page the section watch reads (lib/sectionWatch.ts WatchSource): QU's offered courses
  * of one campus, degree and major, for a term. Kept on the phone and sent to the server watch.
  *
- * - The no-sign-in import at QU sets it: its pick and its term (components/GuestImport.tsx).
- * - A sign-in import at QU keeps the major and watches the latest term: the signed-in page is the
- *   registration term's, and the app doesn't know the student's major from it.
- * - With no source yet, turning on a bell first asks for the campus, degree and major
- *   (app/watch-major.tsx), and the latest term is watched.
+ * Only the student sets it, on the watch page (app/watch.tsx: the university, then the five fields of
+ * components/watch/WatchFields.tsx). Imports no longer change it: nothing is chosen for the student.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
@@ -48,13 +45,6 @@ export function setWatchSource(next: WatchSource | null): void {
   loaded = true;
   emit();
   void (source ? AsyncStorage.setItem(KEY, JSON.stringify(source)) : AsyncStorage.removeItem(KEY)).catch(() => {});
-}
-
-/** After a sign-in import at QU: the same major, the latest term (nothing to do without a source). */
-export function watchLatestTerm(): void {
-  if (!source || source.term === '') return;
-  const { termLabel: _old, ...rest } = source;
-  setWatchSource({ ...rest, term: '' });
 }
 
 const subscribe = (l: () => void) => {

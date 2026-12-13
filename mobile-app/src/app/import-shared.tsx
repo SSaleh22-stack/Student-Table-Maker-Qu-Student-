@@ -19,7 +19,6 @@ import { row } from '@/lib/rtl';
 import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 import { takeIncoming } from '@/notebook/import/incoming';
-import { watchLatestTerm } from '@/lib/watchSource';
 import { useAppData } from '@/store/AppData';
 
 type State =
@@ -96,8 +95,6 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
         return;
       }
       const lost = importCourses(courses);
-      // A signed-in page (the registration term's): the section watch follows the latest term.
-      watchLatestTerm();
       setState({ kind: 'done', courses, lost });
     },
     [importCourses],

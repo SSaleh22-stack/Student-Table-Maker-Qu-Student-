@@ -423,6 +423,21 @@ export function setupReminders(handlers: {
       safely(() => Notifications.clearLastNotificationResponseAsync());
       return;
     }
+    // "وجدنا تبديلًا مباشرًا لشعبتك" (section-watch-worker/src/swapMessages.js): a tap opens «طلباتي»,
+    // where each request shows what suits it (the swap list itself starts at the university).
+    if (data && typeof data === 'object' && (data as { kind?: unknown }).kind === 'swap') {
+      if (actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+        setTimeout(() => {
+          try {
+            router.navigate('/swap-mine');
+          } catch {
+            // No navigator yet; the app simply opens where it was.
+          }
+        }, 0);
+      }
+      safely(() => Notifications.clearLastNotificationResponseAsync());
+      return;
+    }
     // "… تبدأ بعد 15 د" before a lecture (iOS; lectureAlerts.ts): Navigate opens Maps to the building.
     if (isLectureAlert(data)) {
       if (actionIdentifier === NAVIGATE_ACTION && data.room) {

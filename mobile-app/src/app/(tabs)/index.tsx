@@ -6,7 +6,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { Announcements } from '@/components/Announcements';
-import { WatchHomeCard } from '@/components/watch/WatchHomeCard';
 import { HomeTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
@@ -125,6 +124,15 @@ const features = (): Feature[] => [
           title: tr('مراقبة الشعب', 'Section watch'),
           text: tr('نخبرك عندما تُفتح الشعب أو تُغلق', 'Know when sections open or close'),
           href: '/watch' as Href,
+          badge: tr('جديد', 'New'),
+        },
+        // «تبديل الشعب» (app/swap.tsx): students of a campus post section swaps.
+        {
+          icon: 'swap' as IconName,
+          label: tr('تبديل الشعب', 'Swap sections'),
+          title: tr('تبديل الشعب', 'Swap sections'),
+          text: tr('بدّل شعبتك مع طالب من مقرك', 'Swap your section with a student on your campus'),
+          href: '/swap' as Href,
           badge: tr('جديد', 'New'),
         },
       ]
@@ -464,8 +472,6 @@ export default function HomeScreen() {
             ))}
           </View>
 
-          <WatchHomeCard />
-
           {/* A problem or an idea: one tap to the feedback form */}
           <Pressable
             onPress={() => router.push('/feedback')}
@@ -614,8 +620,6 @@ function TabletHome({
               </Pressable>
             ))}
           </View>
-
-          <WatchHomeCard tablet />
 
           {/* Announcements and "problem or idea?" side by side */}
           <View style={[tabStyles.bottom, { flexDirection: row }]}>

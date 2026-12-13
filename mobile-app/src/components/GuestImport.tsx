@@ -44,7 +44,6 @@ import { durationWords, formatTaskDate, formatTime, todayKey } from '@/lib/tasks
 import { row, textStart } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
-import { setWatchSource } from '@/lib/watchSource';
 import { useAppData } from '@/store/AppData';
 
 type IconName = ComponentProps<typeof Icon>['name'];
@@ -342,21 +341,6 @@ export function GuestImport({ university, onBack, onChangeUniversity }: { univer
     const next = { ...savedCourses, [savedKey]: codes };
     setSavedCourses(next);
     AsyncStorage.setItem(COURSES_KEY, JSON.stringify(next)).catch(() => {});
-    // QU: the section watch reads this same page (major and term) from now on.
-    if (isQu) {
-      setWatchSource({
-        campus: pick.campus,
-        degree: pick.degree,
-        collegeId: pick.collegeId,
-        major: pick.major,
-        term,
-        campusLabel: campusLabel || undefined,
-        degreeLabel: degreeLabel || undefined,
-        collegeName: collegeName || undefined,
-        majorLabel: majorName || undefined,
-        termLabel: labelOf(termList, term) || labelOf(saved?.terms, term) || undefined,
-      });
-    }
     setPhase({ kind: 'done', courses, lost: importCourses(courses), all, term, saved, readTimes });
   };
 
