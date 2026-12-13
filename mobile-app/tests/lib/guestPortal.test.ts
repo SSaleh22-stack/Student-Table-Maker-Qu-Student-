@@ -54,6 +54,7 @@ const row = (s: { code: string; name: string; sec: string; act: string; st: 'ope
     </span>
 </div>`;
 
+/** A major's page: with no term marked (as it opens) it lists no sections, only the "---" row. */
 const termPage = (selected: string) =>
   form(`<select id="semesterSelect" name="semesterSelect" class="dropdown" size="1" onchange="submit();">	<option value="481"${selected === '481' ? ' selected="selected"' : ''}>الفصل الأول 1448</option>
 	<option value="482"${selected === '482' ? ' selected="selected"' : ''}>الفصل الثاني  1448</option>
@@ -64,7 +65,10 @@ ${
     ? row({ code: 'CHEM101', name: 'كيمياء عامة (1)', sec: '1458', act: 'نظري', st: 'open', times: ' 5 @t 10:00 ص - 11:40 ص @r 208 ج ( C ) @n  3 @t 12:00 م - 12:50 م @r 203 أ(A)', ins: 'أحمد', hrs: '4' }) +
       row({ code: 'CHEM101', name: 'كيمياء عامة (1)', sec: '1472', act: 'عملي', st: 'closed', times: ' 2 @t 08:00 ص - 09:40 ص @r 101 م', ins: 'سعيد' }) +
       row({ code: 'CS492', name: 'مشروع التخرج', sec: '77', act: 'نظري', st: 'open', times: '---', ins: '---', hrs: '3' })
-    : row({ code: '---', name: '---', sec: '---', act: '---', st: 'open', times: '---', ins: '---' })
+    : selected === '481'
+      ? // The same section number as in 482, closed in this term
+        row({ code: 'CHEM101', name: 'كيمياء عامة (1)', sec: '1458', act: 'نظري', st: 'closed', times: ' 1 3 @t 08:00 ص - 09:40 ص @r 208 ج ( C )', ins: 'أحمد', hrs: '4' })
+      : row({ code: '---', name: '---', sec: '---', act: '---', st: 'open', times: '---', ins: '---' })
 }
 </div>`);
 
@@ -95,9 +99,11 @@ describe('reading the guest page', () => {
         { value: '2', label: 'مقر الجامعة الرئيس طالبات' },
       ],
       selected: '1',
+      marked: true,
     });
-    // None marked: the first
+    // None marked: the first (and it says so)
     assert.equal(readSelect(lists, 'select1')?.selected, '5');
+    assert.equal(readSelect(lists, 'select1')?.marked, false);
     assert.equal(readSelect(lists, 'missing'), null);
   });
 
@@ -177,8 +183,8 @@ describe('reading the guest page', () => {
     assert.equal(noTime.instructor, undefined);
     assert.equal(noTime.startTime, '');
     assert.equal(noTime.finalExam, undefined);
-    // An empty term: only the "---" template row
-    assert.deepEqual(readSections(termPage('481')), []);
+    // No term marked (or an empty one): only the "---" template row
+    assert.deepEqual(readSections(termPage('')), []);
   });
 
   test('the latest term is the highest value', () => {
@@ -201,7 +207,7 @@ describe('reading the guest page', () => {
 });
 
 /** A fake stu-gate: answers each step and records what was posted. */
-function fakePortal(opts: { failAt?: number } = {}) {
+function fakePortal(opts: { failAt?: number; opensOn?: string } = {}) {
   const posts: Record<string, string>[] = [];
   const cookies: (string | null)[] = [];
   let n = 0;
@@ -212,7 +218,7 @@ function fakePortal(opts: { failAt?: number } = {}) {
     assert.equal(init?.credentials, 'omit');
     const body = init?.body ? Object.fromEntries(new URLSearchParams(String(init.body))) : null;
     if (body) posts.push(body);
-    const html = !body ? lists : body.showLink ? majorsPage : body.commandLink ? termPage('481') : termPage(body.semesterSelect);
+    const html = !body ? lists : body.showLink ? majorsPage : body.commandLink ? termPage(opts.opensOn ?? '') : termPage(body.semesterSelect);
     return new Response(html, { status: 200, headers: { 'set-cookie': `JSESSIONID=s${n}; path=/` } });
   }) as typeof fetch;
   return { fetchImpl, posts, cookies };
@@ -236,11 +242,19 @@ describe('loading a major as a guest', () => {
     assert.deepEqual(portal.cookies, [null, 'JSESSIONID=s1', 'JSESSIONID=s2', 'JSESSIONID=s3']);
   });
 
-  test('the term already shown is not posted again', async () => {
+  test('the first term is posted too: the page opens with none marked and no sections', async () => {
     const portal = fakePortal();
     const r = await loadGuestCourses({ ...pick, term: '481' }, { fetchImpl: portal.fetchImpl });
     assert.equal(r.term, '481');
-    assert.deepEqual(r.courses, []);
+    assert.deepEqual(portal.posts.map((p) => p.showLink ?? p.commandLink ?? p.semesterSelect), ['showLink', 'commandLink', '481']);
+    assert.deepEqual(r.courses.map((c) => [c.code, c.section, c.status]), [['CHEM101', '1458', 'closed']]);
+  });
+
+  test('a term the page already marks is not posted again', async () => {
+    const portal = fakePortal({ opensOn: '482' });
+    const r = await loadGuestCourses({ ...pick, term: '482' }, { fetchImpl: portal.fetchImpl });
+    assert.equal(r.term, '482');
+    assert.equal(r.courses.length, 3);
     assert.equal(portal.posts.length, 2);
   });
 

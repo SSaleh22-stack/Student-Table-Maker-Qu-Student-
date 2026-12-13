@@ -130,8 +130,12 @@ export function readForm(html: string, { id = 'main', origin = ORIGIN }: { id?: 
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** A <select id="…">'s options, and the selected one (the first when none is marked). */
-export function readSelect(html: string, id: string): { options: GuestOption[]; selected: string } | null {
+/**
+ * A <select id="…">'s options, and the selected one (the first when none is marked: `marked` says
+ * which). A browser shows that first option, but the page may not have answered for it: stu-gate's
+ * major page marks no term and lists no sections until one is posted.
+ */
+export function readSelect(html: string, id: string): { options: GuestOption[]; selected: string; marked: boolean } | null {
   const m = html.match(new RegExp(`<select\\b[^>]*\\bid="${escapeRe(id)}"[^>]*>([\\s\\S]*?)</select>`, 'i'));
   if (!m) return null;
   const options: GuestOption[] = [];
@@ -144,7 +148,7 @@ export function readSelect(html: string, id: string): { options: GuestOption[]; 
     if (!selected && /\bselected\b/i.test(o[1])) selected = value;
   }
   if (options.length === 0) return null;
-  return { options, selected: selected || options[0].value };
+  return { options, selected: selected || options[0].value, marked: !!selected };
 }
 
 /** The colleges and majors the page lists for a campus and degree (in the page's order). */
@@ -491,7 +495,9 @@ export async function loadGuestCourses(
   if (!list) throw new GuestError('portal');
   const term = list.options.some((t) => t.value === pick.term) ? pick.term : latestTerm(list.options);
   onStep?.(3);
-  if (term !== list.selected) {
+  // The page opens with no term marked and no sections: the first term too must be posted (481 came
+  // back empty otherwise, 13 December 2026).
+  if (term !== list.selected || !list.marked) {
     html = await visit.post({ semesterSelect: term });
     if (readSelect(html, 'semesterSelect')?.selected !== term) throw new GuestError('portal');
   }
