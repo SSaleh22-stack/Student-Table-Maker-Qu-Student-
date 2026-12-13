@@ -5,7 +5,6 @@ import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { LectureLink } from '@/components/LectureLink';
 import { Tag } from '@/components/ui';
-import { SectionBell, WatchBell } from '@/components/WatchBell';
 import { tr } from '@/lib/i18n';
 import {
   activityLabel,
@@ -251,10 +250,6 @@ export function CourseDock({
                 · {hint}
               </AppText>
             ) : null}
-            {/* Fixed height: the bell is no taller than the line. */}
-            <View style={pushToEnd}>
-              <WatchBell code={active.code} name={active.name} size={24} />
-            </View>
           </View>
           <ScrollView
             ref={cardsRef}
@@ -363,7 +358,6 @@ function SectionCard({
             {tr('الشعبة', 'Sec.')} {section.section}
           </AppText>
           <View style={[pushToEnd, styles.cardTopEnd, { flexDirection: row }]}>
-            <SectionBell section={section} size={20} />
             {badge ? <Tag label={badge.label} tone={badge.tone} /> : null}
           </View>
         </View>

@@ -26,7 +26,6 @@ import type { Course } from '@/lib/types';
 import { BetaBadge } from '@/notebook/ui/BetaBadge';
 import { useAppData } from '@/store/AppData';
 import { codeAndSection, displayCode } from '@/lib/courseCode';
-import { connectServerWatch, disconnectServerWatch, serverWatchSupported, useServerStatus } from '@/lib/serverWatch';
 import { KEYBOARD_BEHAVIOR } from '@/lib/layout';
 
 /** Day names row above the timetable (phone). */
@@ -416,8 +415,7 @@ function TimetableHeader({
   slim?: boolean;
 }) {
   const button = slim ? 34 : 40;
-  const { clearTimetable, watches } = useAppData();
-  const server = useServerStatus();
+  const { clearTimetable } = useAppData();
   const [menuOpen, setMenuOpen] = useState(false);
   // iPad held upright leaves the header narrow: the named buttons then get their own row.
   const [headerW, setHeaderW] = useState(0);
@@ -465,32 +463,6 @@ function TimetableHeader({
       subtitle: tr('صورة، PDF، Excel، تقويم', 'Image, PDF, Excel, calendar'),
       run: () => router.push('/export'),
     },
-    // The section watch on the server: connect it, or disconnect (deletes the session there).
-    ...(!serverWatchSupported() || watches.length === 0 || server.state === 'notAllowed'
-      ? []
-      : server.state === 'off'
-        ? [
-            {
-              key: 'server',
-              icon: 'bell',
-              short: tr('ربط المتابعة', 'Connect'),
-              title: tr('المتابعة والتطبيق مغلق', 'Watch while the app is closed'),
-              subtitle: tr('تصلك تنبيهات الشعب حتى والتطبيق مغلق', 'Section alerts even with the app closed'),
-              delay: true,
-              run: () => void connectServerWatch(),
-            } satisfies TimetableAction,
-          ]
-        : [
-            {
-              key: 'server',
-              icon: 'bell',
-              short: tr('قطع الاتصال', 'Disconnect'),
-              title: tr('قطع اتصال متابعة الشعب', 'Disconnect section watch'),
-              subtitle: tr('حذف جلستك من الخادم، والتحقق والتطبيق مفتوح فقط', 'Delete your session from the server; check only while the app is open'),
-              delay: true,
-              run: disconnectServerWatch,
-            } satisfies TimetableAction,
-          ]),
     {
       key: 'delete',
       icon: 'trash',
@@ -594,7 +566,7 @@ function TimetableHeader({
 }
 
 interface TimetableAction {
-  key: 'import' | 'suggest' | 'add' | 'summary' | 'export' | 'server' | 'delete';
+  key: 'import' | 'suggest' | 'add' | 'summary' | 'export' | 'delete';
   icon: IconName;
   /** Button text on iPad */
   short: string;

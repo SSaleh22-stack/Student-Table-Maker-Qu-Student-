@@ -5,7 +5,6 @@ import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { LectureLink } from '@/components/LectureLink';
 import { Chip, CodeBadge, Tag } from '@/components/ui';
-import { SectionBell, WatchBell, WatchStatusLine } from '@/components/WatchBell';
 import { tr } from '@/lib/i18n';
 import {
   activityKey,
@@ -143,8 +142,6 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
             />
           ) : null}
 
-          <WatchStatusLine />
-
           {chosen.length === 0 ? (
             <AppText size={12} color={colors.muted} style={{ marginBottom: 8 }}>
               {tr('اضغط على شعبة لإضافتها إلى جدولك، واضغط عليها مرة أخرى لإزالتها.', 'Tap a section to add it to your timetable, and tap it again to remove it.')}
@@ -199,7 +196,6 @@ export function CoursePanel({ groups, chosen, clashCodes, onTapSection, wrapTop 
                     tone={clash || wrong ? 'warn' : 'ok'}
                   />
                 ) : null}
-                <WatchBell code={g.code} name={g.name} />
                 <Icon name={isOpen ? 'chevronUp' : 'chevronDown'} size={16} color={colors.muted} />
               </Pressable>
 
@@ -311,7 +307,6 @@ function SectionTile({
           {tr('الشعبة', 'Section')} {section.section}
         </AppText>
         {activity ? <Tag label={activity} tone={activity === 'نظري' || activity === 'Lecture' ? 'muted' : 'accent'} /> : null}
-        <SectionBell section={section} />
         {chosen ? (
           <View style={[styles.tileCheck, conflict && { backgroundColor: '#E07B1F' }]}>
             <Icon name="check" size={10} color="#FFFFFF" strokeWidth={3.5} />
@@ -440,7 +435,6 @@ function SectionRow({
             </AppText>
           ) : null}
         </View>
-        <SectionBell section={section} />
         {chosen ? <Tag label={tr('مضافة', 'Added')} tone={conflict ? 'warn' : 'accent'} /> : section.status === 'closed' ? <Tag label={tr('مغلقة', 'Closed')} tone="danger" /> : null}
       </Pressable>
     </View>

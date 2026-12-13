@@ -31,6 +31,7 @@ import { row } from '@/lib/rtl';
 import { SAMPLE_COURSES } from '@/lib/sampleCourses';
 import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { watchLatestTerm } from '@/lib/watchSource';
 import { useAppData } from '@/store/AppData';
 
 type Step = 1 | 2 | 3;
@@ -629,6 +630,8 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
         return;
       }
       setLost(importCourses(msg.courses));
+      // QU's signed-in page is the registration term's: the section watch follows the latest term.
+      if (site.isQu) watchLatestTerm();
       setResult(msg.courses);
     }
     if (msg.type === 'error') {

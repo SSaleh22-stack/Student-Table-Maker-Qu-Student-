@@ -8,7 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { groupCourses, setTimetableCourses, type CourseGroup } from '@/lib/courses';
 import type { GPAScale, GradeLetter } from '@/lib/gpa';
 import { carryChoices, isManualCourse, MANUAL_PREFIX, mergeImport } from '@/lib/manualCourses';
-import { keepWatches, MAX_WATCHED, sameTarget, withStatuses, type Watch, type WatchEvent } from '@/lib/sectionWatch';
+import { cleanWatches, MAX_WATCHED, sameTarget, withStatuses, type Watch, type WatchEvent } from '@/lib/sectionWatch';
 import type { Course } from '@/lib/types';
 
 const STORAGE_KEY = 'qu-student:v1';
@@ -137,7 +137,9 @@ interface AppDataValue extends Persisted {
    * Starts, changes or (with no events) stops a watch on a course or one section (`section` = its
    * watchKey). Returns false when a new watch would pass MAX_WATCHED.
    */
-  setWatch: (target: { code: string; section?: string }, events: readonly WatchEvent[]) => boolean;
+  setWatch: (target: { code: string; section?: string; name?: string }, events: readonly WatchEvent[]) => boolean;
+  /** Replaces every watch at once (the watch page's picker): checked, at most MAX_WATCHED. */
+  setWatches: (watches: readonly Watch[]) => void;
   /** Saves the open / closed state the offered courses page shows now (the watcher's last read). */
   applyStatuses: (now: Course[]) => void;
   clearAll: () => void;
@@ -191,7 +193,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           },
           settings: { ...initialState.settings, ...saved.settings },
           // Older saves kept `watched`: course codes, each meaning "tell me when a section opens".
-          watches: keepWatches(saved.watches ?? (saved as { watched?: unknown }).watched, courses),
+          // Watches come from the watch page (app/watch.tsx), not the timetable: they stay whatever is imported.
+          watches: cleanWatches(saved.watches ?? (saved as { watched?: unknown }).watched),
         });
       })
       .catch(() => {
@@ -220,8 +223,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         ...prev,
         courses: all,
         chosenIds: carryChoices(prev.courses, prev.chosenIds, all).ids,
-        // A watched course the new import no longer offers stops being watched.
-        watches: keepWatches(prev.watches, all),
         importedAt: new Date().toISOString(),
       };
     });
@@ -360,13 +361,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
   }, []);
 
-  const setWatch = useCallback((target: { code: string; section?: string }, events: readonly WatchEvent[]) => {
+  const setWatch = useCallback((target: { code: string; section?: string; name?: string }, events: readonly WatchEvent[]) => {
     const now = latest.current.watches;
     const exists = now.some((w) => sameTarget(w, target));
     if (events.length > 0 && !exists && now.length >= MAX_WATCHED) return false;
     const watch: Watch = target.section
       ? { code: target.code, section: target.section, events: [...events] }
       : { code: target.code, events: [...events] };
+    const name = target.name ?? now.find((w) => sameTarget(w, target))?.name;
+    if (name) watch.name = name;
     setState((prev) => {
       const at = prev.watches.findIndex((w) => sameTarget(w, target));
       if (events.length === 0) return at < 0 ? prev : { ...prev, watches: prev.watches.filter((_, i) => i !== at) };
@@ -375,6 +378,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       return { ...prev, watches: watches.slice(0, MAX_WATCHED) };
     });
     return true;
+  }, []);
+
+  const setWatches = useCallback((watches: readonly Watch[]) => {
+    setState((prev) => ({ ...prev, watches: cleanWatches(watches) }));
   }, []);
 
   const applyStatuses = useCallback((now: Course[]) => {
@@ -423,6 +430,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     removeManualGpa,
     setSettings,
     setWatch,
+    setWatches,
     applyStatuses,
     clearAll,
   };

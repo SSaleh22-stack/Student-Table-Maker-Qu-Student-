@@ -1,0 +1,361 @@
+/**
+ * «اختر ما تراقبه»: the watch page's picking step (app/watch.tsx). The term's offered courses of the
+ * page's major, grouped by the study plan's levels when it is published (as the no-sign-in import's
+ * PlanPicker), with search. Ticking a course watches all its sections; opening it ticks single
+ * sections instead (with each one's open / closed state). What is already watched starts ticked;
+ * unticking it stops watching it.
+ */
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+
+import { appAlert } from '@/components/AppAlert';
+import { AppText } from '@/components/AppText';
+import { Icon } from '@/components/Icon';
+import { SafeAreaView } from '@/components/SafeAreaView';
+import { Button, IconButton, Tag } from '@/components/ui';
+import { displayCode } from '@/lib/courseCode';
+import { activityLabel, formatMeetingLines } from '@/lib/courses';
+import { isEnglish, tr } from '@/lib/i18n';
+import { ELECTIVES, levelOrder, normalizeName, planCode, type Plan } from '@/lib/portal/plans';
+import { row, textStart } from '@/lib/rtl';
+import { MAX_WATCHED, watchKey, type Watch } from '@/lib/sectionWatch';
+import { colors } from '@/lib/theme';
+import type { Course } from '@/lib/types';
+
+/** What to watch: a whole course, or one of its sections (`section` = its watchKey). */
+export interface WatchTarget {
+  code: string;
+  section?: string;
+  name?: string;
+}
+
+interface Item {
+  key: string;
+  /** As the portal writes it */
+  code: string;
+  name: string;
+  sections: Course[];
+}
+
+interface Pick {
+  all: boolean;
+  keys: Set<string>;
+}
+
+const OTHERS = 'others';
+
+const levelTitle = (level: string): string => {
+  if (level === ELECTIVES) return tr('المقررات الاختيارية', 'Electives');
+  const n = levelOrder(level);
+  if (isEnglish() && level.startsWith('المستوى') && n >= 1 && n < 99) return `Level ${n}`;
+  return level;
+};
+
+/** «3 مفتوحة، 1 مغلقة» */
+export const openClosedWords = (sections: readonly Course[]): string => {
+  const open = sections.filter((s) => s.status === 'open').length;
+  const closed = sections.filter((s) => s.status === 'closed').length;
+  return [open ? tr(`${open} مفتوحة`, `${open} open`) : null, closed ? tr(`${closed} مغلقة`, `${closed} closed`) : null]
+    .filter(Boolean)
+    .join(tr('، ', ', '));
+};
+
+const bySection = (a: Course, b: Course) => (Number(a.section) || 0) - (Number(b.section) || 0) || a.section.localeCompare(b.section);
+
+export function WatchPicker({
+  majorLabel,
+  termLabel,
+  courses,
+  plan,
+  watches,
+  onBack,
+  onDone,
+}: {
+  majorLabel: string;
+  termLabel: string;
+  /** The term's offered sections */
+  courses: Course[];
+  /** The plan; undefined while it loads, null when the major has none */
+  plan: Plan | null | undefined;
+  watches: readonly Watch[];
+  onBack: () => void;
+  /** Everything ticked now (what was watched and is no longer ticked stops) */
+  onDone: (targets: WatchTarget[]) => void;
+}) {
+  const items = useMemo(() => {
+    const map = new Map<string, Item>();
+    for (const c of courses) {
+      const key = planCode(c.code);
+      const had = map.get(key);
+      if (had) had.sections.push(c);
+      else map.set(key, { key, code: displayCode(c.code), name: c.name, sections: [c] });
+    }
+    for (const i of map.values()) i.sections.sort(bySection);
+    return map;
+  }, [courses]);
+
+  const [picks, setPicks] = useState<Map<string, Pick>>(() => {
+    const m = new Map<string, Pick>();
+    for (const w of watches) {
+      const key = planCode(w.code);
+      const p = m.get(key) ?? { all: false, keys: new Set<string>() };
+      if (w.section) p.keys.add(w.section);
+      else p.all = true;
+      m.set(key, p);
+    }
+    return m;
+  });
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [q, setQ] = useState('');
+
+  const count = [...picks.values()].reduce((n, p) => n + (p.all ? 1 : p.keys.size), 0);
+
+  const groups = useMemo(() => {
+    const query = normalizeName(q);
+    const match = (i: Item) => !query || normalizeName(i.name).includes(query) || normalizeName(i.code).includes(query) || i.key.toLowerCase().includes(query.replace(/\s+/g, ''));
+    const out: { key: string; title: string | null; items: Item[] }[] = [];
+    const placed = new Set<string>();
+    if (plan) {
+      const levels = new Map<string, Item[]>();
+      for (const c of plan.courses) {
+        const item = items.get(c.code);
+        if (!item || placed.has(item.key) || !match(item)) continue;
+        placed.add(item.key);
+        const list = levels.get(c.level) ?? [];
+        list.push(item);
+        levels.set(c.level, list);
+      }
+      [...levels.keys()].sort((a, b) => levelOrder(a) - levelOrder(b)).forEach((level) => out.push({ key: level, title: levelTitle(level), items: levels.get(level)! }));
+    }
+    const rest = [...items.values()].filter((i) => !placed.has(i.key) && match(i)).sort((a, b) => a.key.localeCompare(b.key));
+    if (rest.length) out.push({ key: OTHERS, title: plan ? tr('مقررات أخرى مطروحة', 'Other offered courses') : null, items: rest });
+    return out;
+  }, [plan, items, q]);
+
+  const limit = () =>
+    appAlert(
+      tr('وصلت إلى الحد', 'Limit reached'),
+      tr(`يمكنك مراقبة ${MAX_WATCHED} مقرراً أو شعبة في الوقت نفسه.`, `You can watch up to ${MAX_WATCHED} courses or sections at a time.`),
+      [{ text: tr('حسناً', 'OK') }],
+    );
+
+  const toggleCourse = (item: Item) => {
+    const p = picks.get(item.key);
+    const next = new Map(picks);
+    if (p?.all) next.delete(item.key);
+    else {
+      if (count - (p?.keys.size ?? 0) + 1 > MAX_WATCHED) return limit();
+      next.set(item.key, { all: true, keys: new Set() });
+    }
+    setPicks(next);
+  };
+
+  const toggleSection = (item: Item, s: Course) => {
+    const key = watchKey(s);
+    const p = picks.get(item.key);
+    const next = new Map(picks);
+    if (p?.all) {
+      // From the whole course to its sections, but this one
+      const keys = new Set(item.sections.map(watchKey).filter((k) => k !== key));
+      if (count - 1 + keys.size > MAX_WATCHED) return limit();
+      next.set(item.key, { all: false, keys });
+    } else {
+      const keys = new Set(p?.keys ?? []);
+      if (keys.has(key)) keys.delete(key);
+      else {
+        if (count + 1 > MAX_WATCHED) return limit();
+        keys.add(key);
+      }
+      if (keys.size) next.set(item.key, { all: false, keys });
+      else next.delete(item.key);
+    }
+    setPicks(next);
+  };
+
+  const done = () => {
+    const targets: WatchTarget[] = [];
+    for (const [key, p] of picks) {
+      const item = items.get(key);
+      const kept = watches.filter((w) => planCode(w.code) === key);
+      const code = item?.code ?? kept[0]?.code ?? key;
+      const name = item?.name ?? kept[0]?.name;
+      if (p.all) targets.push({ code, name });
+      else for (const k of p.keys) targets.push({ code, section: k, name });
+    }
+    onDone(targets);
+  };
+
+  const changed = (() => {
+    const before = new Set(watches.map((w) => `${planCode(w.code)}#${w.section ?? ''}`));
+    const now = new Set([...picks].flatMap(([key, p]) => (p.all ? [`${key}#`] : [...p.keys].map((k) => `${key}#${k}`))));
+    return before.size !== now.size || [...now].some((k) => !before.has(k));
+  })();
+
+  return (
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
+      <View style={[styles.top, { flexDirection: row }]}>
+        <IconButton icon="back" label={tr('رجوع', 'Back')} tone="muted" onPress={onBack} />
+        <View style={{ flex: 1, alignItems: 'center' }}>
+          <AppText weight="bold" size={15} accessibilityRole="header">
+            {tr('اختر ما تراقبه', 'Choose what to watch')}
+          </AppText>
+          <AppText size={12} color={colors.muted} numberOfLines={1}>
+            {`${majorLabel} · ${termLabel}`}
+          </AppText>
+        </View>
+        <View style={{ width: 40 }} />
+      </View>
+
+      <View style={styles.searchWrap}>
+        <View style={[styles.search, { flexDirection: row }]}>
+          <Icon name="search" size={18} color={colors.faint} />
+          <TextInput
+            value={q}
+            onChangeText={setQ}
+            placeholder={tr('ابحث برمز المقرر أو اسمه', 'Search by course code or name')}
+            placeholderTextColor={colors.placeholder}
+            style={[styles.searchInput, { textAlign: textStart }]}
+            accessibilityLabel={tr('بحث', 'Search')}
+            returnKeyType="search"
+          />
+        </View>
+      </View>
+
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {groups.length === 0 ? (
+          <AppText size={13} color={colors.muted} align="center" style={{ paddingVertical: 24 }}>
+            {tr('لا توجد نتائج', 'No results')}
+          </AppText>
+        ) : null}
+        {groups.map((g) => (
+          <View key={g.key} style={styles.group}>
+            {g.title ? (
+              <View style={styles.groupHead}>
+                <AppText size={13.5} weight="bold" color={colors.muted}>
+                  {g.title}
+                </AppText>
+              </View>
+            ) : null}
+            {g.items.map((item, i) => {
+              const p = picks.get(item.key);
+              const state = p?.all ? 'on' : p?.keys.size ? 'some' : 'off';
+              const expanded = open.has(item.key);
+              return (
+                <View key={item.key} style={i > 0 || g.title ? styles.divided : undefined}>
+                  <View style={[styles.courseRow, { flexDirection: row }]}>
+                    <Pressable
+                      onPress={() => toggleCourse(item)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: state === 'on' ? true : state === 'some' ? 'mixed' : false }}
+                      accessibilityLabel={`${item.code} ${item.name}`}
+                      style={({ pressed }) => [{ flex: 1, flexDirection: row, alignItems: 'center', gap: 10 }, pressed && { opacity: 0.7 }]}>
+                      <Box state={state} />
+                      <View style={{ flex: 1 }}>
+                        <AppText size={14} weight="semibold" numberOfLines={1}>
+                          {`${item.code} · ${item.name}`}
+                        </AppText>
+                        <AppText size={12} color={colors.muted}>
+                          {state === 'some'
+                            ? tr(`${p!.keys.size} من ${item.sections.length} شعبة`, `${p!.keys.size} of ${item.sections.length} sections`)
+                            : [tr('كل الشعب', 'All sections'), openClosedWords(item.sections)].filter(Boolean).join(' · ')}
+                        </AppText>
+                      </View>
+                    </Pressable>
+                    <IconButton
+                      icon={expanded ? 'chevronUp' : 'chevronDown'}
+                      label={expanded ? tr('إخفاء الشعب', 'Hide sections') : tr('عرض الشعب', 'Show sections')}
+                      tone="muted"
+                      onPress={() =>
+                        setOpen((cur) => {
+                          const next = new Set(cur);
+                          if (next.has(item.key)) next.delete(item.key);
+                          else next.add(item.key);
+                          return next;
+                        })
+                      }
+                    />
+                  </View>
+                  {expanded
+                    ? item.sections.map((s) => {
+                        const on = !!p?.all || !!p?.keys.has(watchKey(s));
+                        const activity = activityLabel(s);
+                        return (
+                          <Pressable
+                            key={watchKey(s)}
+                            onPress={() => toggleSection(item, s)}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: on }}
+                            accessibilityLabel={tr(`الشعبة ${s.section}`, `Section ${s.section}`)}
+                            style={({ pressed }) => [styles.sectionRow, { flexDirection: row }, pressed && { backgroundColor: colors.surfaceMuted }]}>
+                            <Box state={on ? 'on' : 'off'} small />
+                            <View style={{ flex: 1 }}>
+                              <AppText size={13.5} weight="semibold">
+                                {[tr(`الشعبة ${s.section}`, `Section ${s.section}`), activity].filter(Boolean).join(' · ')}
+                              </AppText>
+                              <AppText size={11.5} color={colors.muted} numberOfLines={1}>
+                                {formatMeetingLines(s).join(tr('، ', ', ')) || tr('بلا موعد', 'No time yet')}
+                              </AppText>
+                            </View>
+                            {s.status === 'open' ? (
+                              <Tag label={tr('مفتوحة', 'Open')} tone="ok" />
+                            ) : s.status === 'closed' ? (
+                              <Tag label={tr('مغلقة', 'Closed')} tone="danger" />
+                            ) : null}
+                          </Pressable>
+                        );
+                      })
+                    : null}
+                </View>
+              );
+            })}
+          </View>
+        ))}
+      </ScrollView>
+
+      <View style={styles.bottom}>
+        <AppText size={12} color={colors.muted} align="center">
+          {count === 0
+            ? tr('اختر مقرراً كاملاً، أو افتحه واختر شعبة منه.', 'Pick a whole course, or open it and pick a section.')
+            : tr(`${count} من ${MAX_WATCHED}`, `${count} of ${MAX_WATCHED}`)}
+        </AppText>
+        <Button label={count ? tr(`مراقبة (${count})`, `Watch (${count})`) : tr('حفظ', 'Save')} icon="bell" disabled={!changed} onPress={done} />
+      </View>
+    </SafeAreaView>
+  );
+}
+
+/** A checkbox: on, off, or some of the course's sections ("–"). */
+function Box({ state, small = false }: { state: 'on' | 'off' | 'some'; small?: boolean }) {
+  const size = small ? 20 : 22;
+  return (
+    <View style={[styles.box, { width: size, height: size }, state !== 'off' && styles.boxOn]}>
+      {state === 'on' ? <Icon name="check" size={small ? 12 : 13} color="#FFFFFF" strokeWidth={3} /> : null}
+      {state === 'some' ? <View style={{ width: 10, height: 2, borderRadius: 1, backgroundColor: '#FFFFFF' }} /> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  top: {
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  searchWrap: { paddingHorizontal: 16, paddingTop: 12 },
+  search: { alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.inputBg },
+  searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.text, fontFamily: 'IBMPlexSansArabic_400Regular' },
+  body: { padding: 16, gap: 14 },
+  group: { borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  groupHead: { paddingHorizontal: 14, paddingVertical: 10, backgroundColor: colors.surfaceMuted },
+  divided: { borderTopWidth: 1, borderTopColor: colors.border },
+  courseRow: { alignItems: 'center', gap: 6, paddingStart: 14, paddingEnd: 6, paddingVertical: 10 },
+  sectionRow: { alignItems: 'center', gap: 10, paddingStart: 46, paddingEnd: 14, paddingVertical: 9 },
+  box: { borderRadius: 6, borderWidth: 1.5, borderColor: colors.accentBorder, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  bottom: { gap: 8, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+});

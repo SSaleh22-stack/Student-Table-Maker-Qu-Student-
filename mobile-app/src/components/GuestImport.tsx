@@ -44,6 +44,7 @@ import { durationWords, formatTaskDate, formatTime, todayKey } from '@/lib/tasks
 import { row, textStart } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { setWatchSource } from '@/lib/watchSource';
 import { useAppData } from '@/store/AppData';
 
 type IconName = ComponentProps<typeof Icon>['name'];
@@ -112,7 +113,7 @@ const savedWhen = (savedAt: number): string => {
 const keyOf = (uni: string, p: GuestPick) => [uni, p.campus, p.degree, p.collegeId, p.major, p.term].join('|');
 const labelOf = (list: GuestOption[] | undefined, value: string) => list?.find((o) => o.value === value)?.label ?? '';
 
-function failureText(failure: GuestFailure): string {
+export function failureText(failure: GuestFailure): string {
   if (failure === 'network') {
     return tr('تعذّر الوصول إلى موقع الجامعة. تحقّق من اتصالك بالإنترنت ثم حاول مرة أخرى.', 'Could not reach the university website. Check your internet connection, then try again.');
   }
@@ -341,6 +342,21 @@ export function GuestImport({ university, onBack, onChangeUniversity }: { univer
     const next = { ...savedCourses, [savedKey]: codes };
     setSavedCourses(next);
     AsyncStorage.setItem(COURSES_KEY, JSON.stringify(next)).catch(() => {});
+    // QU: the section watch reads this same page (major and term) from now on.
+    if (isQu) {
+      setWatchSource({
+        campus: pick.campus,
+        degree: pick.degree,
+        collegeId: pick.collegeId,
+        major: pick.major,
+        term,
+        campusLabel: campusLabel || undefined,
+        degreeLabel: degreeLabel || undefined,
+        collegeName: collegeName || undefined,
+        majorLabel: majorName || undefined,
+        termLabel: labelOf(termList, term) || labelOf(saved?.terms, term) || undefined,
+      });
+    }
     setPhase({ kind: 'done', courses, lost: importCourses(courses), all, term, saved, readTimes });
   };
 
@@ -699,7 +715,7 @@ export function TimesProgress({ done, total, note }: { done: number; total: numb
   );
 }
 
-function Field({
+export function Field({
   icon,
   label,
   value,
@@ -747,7 +763,7 @@ function Field({
   );
 }
 
-function Note({ icon, tone, children }: { icon: IconName; tone?: 'warn' | 'danger'; children: string }) {
+export function Note({ icon, tone, children }: { icon: IconName; tone?: 'warn' | 'danger'; children: string }) {
   const [bg, fg] = tone === 'danger' ? [colors.dangerSoft, colors.danger] : tone === 'warn' ? [colors.warningSoft, colors.warning] : [colors.surfaceMuted, colors.muted];
   return (
     <View style={[styles.note, { flexDirection: row, backgroundColor: bg }]} accessibilityLiveRegion="polite">
@@ -785,7 +801,7 @@ function Progress({ step, termLabel }: { step: GuestStep; termLabel: string }) {
   );
 }
 
-function OptionSheet({
+export function OptionSheet({
   visible,
   title,
   options,
@@ -821,7 +837,7 @@ function OptionSheet({
   );
 }
 
-function MajorSheet({
+export function MajorSheet({
   visible,
   colleges,
   majors,
