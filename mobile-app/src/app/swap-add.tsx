@@ -22,9 +22,8 @@ import { PickerSheet } from '@/components/tasks/PickerSheet';
 import { Button } from '@/components/ui';
 import { tr } from '@/lib/i18n';
 import { KEYBOARD_BEHAVIOR } from '@/lib/layout';
-import { loadBackupCourses, loadBackupDirectory } from '@/lib/portal/backup';
-import { GuestError, loadGuestCourses, type GuestCollege, type GuestFailure, type GuestLists, type GuestMajor } from '@/lib/portal/guest';
-import { loadLists, loadMajors } from '@/lib/portal/offered';
+import { GuestError, type GuestCollege, type GuestFailure, type GuestLists, type GuestMajor } from '@/lib/portal/guest';
+import { quCoursesQuick, quLists, quMajors } from '@/lib/portal/quFast';
 import { QU_ID, universityById } from '@/lib/portal/universities';
 import { ensureReminderPermission } from '@/lib/reminders';
 import { textStart } from '@/lib/rtl';
@@ -75,12 +74,7 @@ export default function SwapAddScreen() {
   const [lists, setLists] = useState<Load<GuestLists>>({ kind: 'loading' });
   useEffect(() => {
     let live = true;
-    loadLists(QU)
-      .catch(async (e) => {
-        const dir = await loadBackupDirectory();
-        if (!dir) throw e;
-        return { campuses: dir.campuses, degrees: dir.degrees };
-      })
+    quLists()
       .then(
         (value) => live && setLists({ kind: 'ready', value }),
         (e) => live && setLists({ kind: 'error', failure: failureOf(e) }),
@@ -96,12 +90,7 @@ export default function SwapAddScreen() {
     if (!place || !degree) return;
     let live = true;
     const key = `${place.campus}|${degree}`;
-    loadMajors(QU, place.campus, degree)
-      .catch(async (e) => {
-        const found = (await loadBackupDirectory())?.majors[key];
-        if (!found) throw e;
-        return found;
-      })
+    quMajors(place.campus, degree)
       .then(
         (value) => live && setMajors({ key, load: { kind: 'ready', value } }),
         (e) => live && setMajors({ key, load: { kind: 'error', failure: failureOf(e) } }),
@@ -135,13 +124,8 @@ export default function SwapAddScreen() {
     let live = true;
     const key = majorKey(major);
     const p = { campus: place.campus, degree: major.degree, collegeId: major.collegeId, major: major.major, term: '' };
-    loadGuestCourses(p, { campusLabel: place.campusLabel })
+    quCoursesQuick(p, place.campusLabel)
       .then((r) => r.courses)
-      .catch(async (e) => {
-        const backup = await loadBackupCourses(p);
-        if (!backup) throw e;
-        return backup.courses;
-      })
       .then(
         (value) => live && setCourses({ key, load: { kind: 'ready', value } }),
         (e) => live && setCourses({ key, load: { kind: 'error', failure: failureOf(e) } }),

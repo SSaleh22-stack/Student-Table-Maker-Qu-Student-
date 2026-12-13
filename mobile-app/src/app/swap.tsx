@@ -29,9 +29,8 @@ import { UniversityLogo } from '@/components/UniversityPicker';
 import { Button, IconButton } from '@/components/ui';
 import { displayCode } from '@/lib/courseCode';
 import { tr } from '@/lib/i18n';
-import { loadBackupDirectory } from '@/lib/portal/backup';
 import { GuestError, type GuestFailure, type GuestOption } from '@/lib/portal/guest';
-import { loadLists } from '@/lib/portal/offered';
+import { quLists } from '@/lib/portal/quFast';
 import { QU_ID, universityById } from '@/lib/portal/universities';
 import { row } from '@/lib/rtl';
 import { refreshSwaps, reportSwap, savePlace, SwapError, useSwapList, whatsAppOf } from '@/lib/swapApi';
@@ -86,13 +85,8 @@ function CampusStep({ onBack, onPick }: { onBack: () => void; onPick: (p: SwapPl
 
   useEffect(() => {
     let live = true;
-    loadLists(QU)
+    quLists()
       .then((l) => l.campuses)
-      .catch(async (e) => {
-        const dir = await loadBackupDirectory();
-        if (!dir) throw e;
-        return dir.campuses;
-      })
       .then(
         (list) => live && setCampuses({ kind: 'ready', list }),
         (e) => live && setCampuses({ kind: 'error', failure: e instanceof GuestError ? e.kind : 'portal' }),
@@ -205,6 +199,8 @@ function SwapList({ place, initialFilter, onChangePlace }: { place: SwapPlace; i
   const items = here?.items ?? [];
   const mineOpen = items.filter((i) => i.mine && i.status === 'open');
   const others = items.filter((i) => !i.mine && i.status === 'open');
+  // The public list shows the phone's own open requests too (tagged «طلبك», no WhatsApp or report).
+  const visible = items.filter((i) => i.status === 'open' && !i.hidden);
 
   const matched = useMemo(() => {
     const out = new Map<string, SwapMatch>();
@@ -218,7 +214,7 @@ function SwapList({ place, initialFilter, onChangePlace }: { place: SwapPlace; i
   }, [others, mineOpen]);
 
   const query = squash(q.trim());
-  const shown = others.filter(
+  const shown = visible.filter(
     (i) =>
       passes(picks, i) &&
       (!query || squash(i.code).includes(query) || i.want.num.includes(query) || (i.has?.num.includes(query) ?? false) || (i.name ? squash(i.name).includes(query) : false)),
@@ -364,7 +360,7 @@ function SwapList({ place, initialFilter, onChangePlace }: { place: SwapPlace; i
       </ScrollView>
       <PickerSheet visible={filterOpen} title={tr('تصفية الطلبات', 'Filter the requests')} onClose={() => setFilterOpen(false)} closeLabel={tr('إغلاق', 'Close')}>
         <SwapFilterSheet
-          items={others}
+          items={visible}
           value={picks}
           onApply={(v) => {
             setPicks(v);

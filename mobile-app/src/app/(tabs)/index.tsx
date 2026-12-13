@@ -6,7 +6,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { Announcements } from '@/components/Announcements';
-import { WatchHomeCard } from '@/components/watch/WatchHomeCard';
 import { HomeTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
@@ -473,8 +472,6 @@ export default function HomeScreen() {
             ))}
           </View>
 
-          <WatchHomeCard />
-
           {/* A problem or an idea: one tap to the feedback form */}
           <Pressable
             onPress={() => router.push('/feedback')}
@@ -623,8 +620,6 @@ function TabletHome({
               </Pressable>
             ))}
           </View>
-
-          <WatchHomeCard tablet />
 
           {/* Announcements and "problem or idea?" side by side */}
           <View style={[tabStyles.bottom, { flexDirection: row }]}>

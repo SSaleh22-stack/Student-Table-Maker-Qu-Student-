@@ -12,16 +12,12 @@ import { Field, Note, OptionSheet, failureText } from '@/components/GuestImport'
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { Button, IconButton } from '@/components/ui';
 import { tr } from '@/lib/i18n';
-import { loadBackupCourses, loadBackupDirectory } from '@/lib/portal/backup';
-import { GuestError, loadGuestCourses, type GuestCollege, type GuestFailure, type GuestLists, type GuestMajor, type GuestOption } from '@/lib/portal/guest';
-import { loadLists, loadMajors } from '@/lib/portal/offered';
-import { QU_ID, universityById } from '@/lib/portal/universities';
+import { GuestError, type GuestCollege, type GuestFailure, type GuestLists, type GuestMajor, type GuestOption } from '@/lib/portal/guest';
+import { quCourses, quLists, quMajors, quTerms } from '@/lib/portal/quFast';
 import { row } from '@/lib/rtl';
 import { sourceKey, type WatchSource } from '@/lib/sectionWatch';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
-
-const QU = universityById(QU_ID)!;
 
 type Load<T> = { kind: 'loading' } | { kind: 'ready'; value: T } | { kind: 'error'; failure: GuestFailure };
 const failureOf = (e: unknown): GuestFailure => (e instanceof GuestError ? e.kind : 'portal');
@@ -53,18 +49,13 @@ export function WatchFields({
   const [sheet, setSheet] = useState<'campus' | 'degree' | 'college' | 'major' | 'term' | null>(null);
   const [attempt, setAttempt] = useState(0);
 
+  // Campuses, degrees, colleges and majors: the server's copy first (fast), read once per run.
   useEffect(() => {
     let live = true;
-    loadLists(QU)
-      .catch(async (e) => {
-        const dir = await loadBackupDirectory();
-        if (!dir) throw e;
-        return { campuses: dir.campuses, degrees: dir.degrees };
-      })
-      .then(
-        (value) => live && setLists({ kind: 'ready', value }),
-        (e) => live && setLists({ kind: 'error', failure: failureOf(e) }),
-      );
+    quLists().then(
+      (value) => live && setLists({ kind: 'ready', value }),
+      (e) => live && setLists({ kind: 'error', failure: failureOf(e) }),
+    );
     return () => {
       live = false;
     };
@@ -75,20 +66,10 @@ export function WatchFields({
     if (!campus || !degree) return;
     let live = true;
     const key = majorsKey;
-    loadMajors(QU, campus, degree)
-      .catch(async (e) => {
-        const found = (await loadBackupDirectory())?.majors[key];
-        if (!found) throw e;
-        return found;
-      })
-      .then(
-        (value) => {
-          if (!live) return;
-          setMajors({ key, load: { kind: 'ready', value } });
-          setPick((p) => (p.major && !value.majors.some((m) => m.collegeId === p.collegeId && m.name === p.major) ? { collegeId: '', major: '' } : p));
-        },
-        (e) => live && setMajors({ key, load: { kind: 'error', failure: failureOf(e) } }),
-      );
+    quMajors(campus, degree).then(
+      (value) => live && setMajors({ key, load: { kind: 'ready', value } }),
+      (e) => live && setMajors({ key, load: { kind: 'error', failure: failureOf(e) } }),
+    );
     return () => {
       live = false;
     };
@@ -99,31 +80,42 @@ export function WatchFields({
   const majorsHere = majorsLoad?.kind === 'ready' ? majorsLoad.value : null;
   const majorKnown = !!pick.major && !!majorsHere?.majors.some((m) => m.collegeId === pick.collegeId && m.name === pick.major);
 
-  // The major's page for the term: its sections and its term list.
-  const readKey = sourceKey({ campus, degree, collegeId: pick.collegeId, major: pick.major, term });
+  // The terms, as soon as the server's copy or QU answers; QU's read of the latest term starts with it.
+  const termsKey = `${majorsKey}|${pick.collegeId}|${pick.major}`;
+  const [terms, setTerms] = useState<{ key: string; load: Load<GuestOption[]> } | null>(null);
   useEffect(() => {
     if (!majorKnown) return;
     let live = true;
+    const key = termsKey;
+    quTerms({ campus, degree, collegeId: pick.collegeId, major: pick.major }).then(
+      (value) => live && setTerms({ key, load: { kind: 'ready', value } }),
+      (e) => live && setTerms({ key, load: { kind: 'error', failure: failureOf(e) } }),
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [termsKey, majorKnown, attempt]);
+  const termsLoad = majorKnown ? (terms?.key === termsKey ? terms.load : { kind: 'loading' as const }) : null;
+  const termList = termsLoad?.kind === 'ready' ? termsLoad.value : null;
+
+  // The chosen term's sections, from QU (shared with the read above when it is the latest term).
+  const readKey = sourceKey({ campus, degree, collegeId: pick.collegeId, major: pick.major, term });
+  useEffect(() => {
+    if (!majorKnown || !term) return;
+    let live = true;
     const key = readKey;
-    const p = { campus, degree, collegeId: pick.collegeId, major: pick.major, term };
-    loadGuestCourses(p)
-      .then((r) => ({ courses: r.courses, term: r.term, terms: r.terms }))
-      .catch(async (e) => {
-        const backup = await loadBackupCourses(p);
-        if (!backup) throw e;
-        return { courses: backup.courses, term: backup.term, terms: backup.terms };
-      })
-      .then(
-        (value) => live && setRead({ key, load: { kind: 'ready', value } }),
-        (e) => live && setRead({ key, load: { kind: 'error', failure: failureOf(e) } }),
-      );
+    quCourses({ campus, degree, collegeId: pick.collegeId, major: pick.major, term }).then(
+      (value) => live && setRead({ key, load: { kind: 'ready', value } }),
+      (e) => live && setRead({ key, load: { kind: 'error', failure: failureOf(e) } }),
+    );
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readKey, majorKnown, attempt]);
 
-  const readLoad = majorKnown ? (read?.key === readKey ? read.load : { kind: 'loading' as const }) : null;
+  const readLoad = majorKnown && term ? (read?.key === readKey ? read.load : { kind: 'loading' as const }) : null;
   const here = readLoad?.kind === 'ready' ? readLoad.value : null;
   const campusLabel = labelOf(ready?.campuses, campus);
   const degreeLabel = labelOf(ready?.degrees, degree);
@@ -131,9 +123,9 @@ export function WatchFields({
   const majorShown = majorsHere?.majors.find((m) => m.collegeId === pick.collegeId && m.name === pick.major);
   const majorLabel = pick.major ? `${collegeName} · ${majorShown?.label ?? pick.major}`.replace(/^ · /, '') : '';
   // The term shows only once the student picked it (the page read for '' is the latest term's).
-  const termLabel = here && term ? labelOf(here.terms, term) || tr('الفصل الحالي', 'Current term') : '';
+  const termLabel = term ? labelOf(termList ?? here?.terms, term) || tr('الفصل الحالي', 'Current term') : '';
   const collegeMajors = majorsHere?.majors.filter((m) => m.collegeId === pick.collegeId) ?? [];
-  const failure = lists.kind === 'error' ? lists.failure : majorsLoad?.kind === 'error' ? majorsLoad.failure : readLoad?.kind === 'error' ? readLoad.failure : null;
+  const failure = lists.kind === 'error' ? lists.failure : majorsLoad?.kind === 'error' ? majorsLoad.failure : termsLoad?.kind === 'error' ? termsLoad.failure : readLoad?.kind === 'error' ? readLoad.failure : null;
   const loadingWord = tr('جارٍ التحميل…', 'Loading…');
 
   const show = () => {
@@ -222,9 +214,9 @@ export function WatchFields({
           <Field
             icon="calendar"
             label={tr('الفصل الدراسي', 'Term')}
-            value={termLabel || (!majorKnown ? tr('اختر التخصص أولًا', 'Choose the major first') : here ? tr('اختر الفصل الدراسي', 'Choose the term') : loadingWord)}
+            value={termLabel || (!majorKnown ? tr('اختر التخصص أولًا', 'Choose the major first') : termList ? tr('اختر الفصل الدراسي', 'Choose the term') : loadingWord)}
             placeholder={!termLabel}
-            disabled={!here || here.terms.length === 0}
+            disabled={!termList?.length}
             onPress={() => setSheet('term')}
           />
         </View>
@@ -252,7 +244,7 @@ export function WatchFields({
         <Button
           label={tr('عرض المقررات', 'Show the courses')}
           icon="book"
-          loading={majorKnown && !here && !failure}
+          loading={!!term && majorKnown && !here && !failure}
           disabled={!here || !term || here.courses.length === 0}
           onPress={show}
         />
@@ -309,7 +301,7 @@ export function WatchFields({
       <OptionSheet
         visible={sheet === 'term'}
         title={tr('الفصل الدراسي', 'Term')}
-        options={here?.terms ?? []}
+        options={termList ?? []}
         value={term}
         onPick={setTerm}
         onClose={() => setSheet(null)}

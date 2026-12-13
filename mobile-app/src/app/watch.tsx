@@ -31,8 +31,8 @@ import { WatchPicker, openClosedWords, type WatchTarget } from '@/components/wat
 import { displayCode } from '@/lib/courseCode';
 import { formatMeetingLines } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
-import { loadBackupCourses } from '@/lib/portal/backup';
-import { GuestError, loadGuestCourses, type GuestFailure } from '@/lib/portal/guest';
+import { GuestError, type GuestFailure } from '@/lib/portal/guest';
+import { quCourses } from '@/lib/portal/quFast';
 import { loadMajorPlan } from '@/lib/portal/offered';
 import type { Plan } from '@/lib/portal/plans';
 import { QU_ID, universityById } from '@/lib/portal/universities';
@@ -102,13 +102,7 @@ export default function WatchScreen() {
     if (step !== 'pick' || !source || (data?.key === key && data.load.kind === 'ready')) return;
     let live = true;
     const p = { campus: source.campus, degree: source.degree, collegeId: source.collegeId, major: source.major, term: source.term };
-    loadGuestCourses(p, { campusLabel: source.campusLabel })
-      .then((r) => ({ courses: r.courses, term: r.term, terms: r.terms }))
-      .catch(async (e) => {
-        const backup = await loadBackupCourses(p);
-        if (!backup) throw e;
-        return { courses: backup.courses, term: backup.term, terms: backup.terms };
-      })
+    quCourses(p, source.campusLabel)
       .then(
         (value) => live && setData({ key, load: { kind: 'ready', value } }),
         (e) => live && setData({ key, load: { kind: 'error', failure: failureOf(e) } }),
