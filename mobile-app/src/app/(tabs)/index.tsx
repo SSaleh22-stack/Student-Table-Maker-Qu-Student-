@@ -127,6 +127,15 @@ const features = (): Feature[] => [
           href: '/watch' as Href,
           badge: tr('جديد', 'New'),
         },
+        // «تبديل الشعب» (app/swap.tsx): students of a campus post section swaps.
+        {
+          icon: 'swap' as IconName,
+          label: tr('تبديل الشعب', 'Swap sections'),
+          title: tr('تبديل الشعب', 'Swap sections'),
+          text: tr('بدّل شعبتك مع طالب من مقرك', 'Swap your section with a student on your campus'),
+          href: '/swap' as Href,
+          badge: tr('جديد', 'New'),
+        },
       ]
     : []),
   {

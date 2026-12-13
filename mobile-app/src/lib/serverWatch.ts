@@ -20,7 +20,8 @@ import { getLang } from '@/lib/i18n';
 import { prepareSectionAlerts } from '@/lib/sectionAlerts';
 import type { Watch, WatchSource } from '@/lib/sectionWatch';
 
-export const SECTION_WATCH_URL = 'https://qu-student-section-watch.qasd-trips.workers.dev';
+/** EXPO_PUBLIC_SECTION_WATCH_URL points a development build at a local `wrangler dev` instead. */
+export const SECTION_WATCH_URL = process.env.EXPO_PUBLIC_SECTION_WATCH_URL || 'https://qu-student-section-watch.qasd-trips.workers.dev';
 
 const DEVICE_KEY = 'qu-student.section-watch.device';
 /** Set while the server holds something for this phone, so "stop" is only sent when needed. */
@@ -72,7 +73,7 @@ export const serverIsWatching = (): boolean => status.state === 'ok';
 /* ── Device id and push token ── */
 
 let deviceId: Promise<string> | null = null;
-const getDeviceId = (): Promise<string> => {
+export const getDeviceId = (): Promise<string> => {
   deviceId ??= (async () => {
     const opts: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
     const saved = await SecureStore.getItemAsync(DEVICE_KEY, opts);
@@ -89,7 +90,7 @@ const getDeviceId = (): Promise<string> => {
 };
 
 let pushToken: string | null = null;
-const getPushToken = async (): Promise<string | null> => {
+export const getPushToken = async (): Promise<string | null> => {
   if (pushToken) return pushToken;
   try {
     const projectId = (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;

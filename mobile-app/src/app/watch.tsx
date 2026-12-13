@@ -7,7 +7,8 @@
  * - The list: the page's major and term («تغيير»), when it was last checked, and every watch — a whole
  *   course or one section — with its sections' open / closed state from the last read and the changes
  *   it tells about. A tap on one changes its alerts or stops it.
- * - «تغيير» / first visit: the four fields, as the no-sign-in import (components/watch/WatchFields.tsx).
+ * - «تغيير» / nothing watched yet: the university, then five empty fields (campus, degree, college,
+ *   major, term: components/watch/WatchFields.tsx). Nothing is ever chosen for the student.
  * - «+»: the major's courses to tick (components/watch/WatchPicker.tsx), then «نبّهني عند» for what
  *   was just added.
  *
@@ -23,6 +24,7 @@ import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { PickerSheet } from '@/components/tasks/PickerSheet';
 import { Button, IconButton, Tag } from '@/components/ui';
+import { UniversityStep } from '@/components/swap/SwapChrome';
 import { WatchChoices, eventsWords } from '@/components/watch/WatchChoices';
 import { WatchFields, type MajorRead } from '@/components/watch/WatchFields';
 import { WatchPicker, openClosedWords, type WatchTarget } from '@/components/watch/WatchPicker';
@@ -57,7 +59,7 @@ import { useAppData } from '@/store/AppData';
 
 const QU = universityById(QU_ID)!;
 
-type Step = 'list' | 'fields' | 'pick';
+type Step = 'university' | 'list' | 'fields' | 'pick';
 type Load<T> = { kind: 'loading' } | { kind: 'ready'; value: T } | { kind: 'error'; failure: GuestFailure };
 const failureOf = (e: unknown): GuestFailure => (e instanceof GuestError ? e.kind : 'portal');
 
@@ -81,7 +83,9 @@ export default function WatchScreen() {
     void loadWatchSource().then(() => setSourceReady(true));
   }, []);
   const [chosen, setChosen] = useState<Step | null>(null);
-  const step: Step | null = chosen ?? (sourceReady ? (source ? 'list' : 'fields') : null);
+  // With nothing watched, every visit starts at the university and empty filters (never chosen for the
+  // student, not even from the last import).
+  const step: Step | null = chosen ?? (sourceReady ? (source && watches.length ? 'list' : 'university') : null);
 
   /** The page's courses for the picker (from the fields, or read for «+») */
   const [data, setData] = useState<{ key: string; load: Load<MajorRead> } | null>(null);
@@ -178,8 +182,19 @@ export default function WatchScreen() {
 
   if (step === null) return <SafeAreaView style={styles.screen} edges={['top', 'bottom']} />;
 
+  if (step === 'university') {
+    return (
+      <UniversityStep
+        title={tr('مراقبة الشعب', 'Section watch')}
+        text={tr('ثم المقر والدرجة والكلية والتخصص والفصل، لتختار ما تراقبه.', 'Then the campus, degree, college, major and term, to choose what to watch.')}
+        onBack={() => (source && watches.length ? setChosen('list') : router.back())}
+        onPick={() => setChosen('fields')}
+      />
+    );
+  }
+
   if (step === 'fields') {
-    return <WatchFields initial={source} onBack={() => (source ? setChosen('list') : router.back())} onShow={showPicker} />;
+    return <WatchFields onBack={() => setChosen('university')} onShow={showPicker} />;
   }
 
   if (step === 'pick' && source) {
@@ -193,7 +208,7 @@ export default function WatchScreen() {
             courses={load.value.courses}
             plan={!source.degreeLabel ? null : plan?.key === key ? plan.plan : undefined}
             watches={watches}
-            onBack={() => setChosen('list')}
+            onBack={() => setChosen(watches.length ? 'list' : 'fields')}
             onDone={(t) => void pickDone(t)}
           />
           <PickerSheet visible={!!pending} title={tr('التنبيهات', 'Alerts')} onClose={() => setPending(null)}>
@@ -212,7 +227,7 @@ export default function WatchScreen() {
     }
     return (
       <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-        <Header title={tr('اختر ما تراقبه', 'Choose what to watch')} onBack={() => setChosen('list')} />
+        <Header title={tr('اختر ما تراقبه', 'Choose what to watch')} onBack={() => setChosen(watches.length ? 'list' : 'fields')} />
         <View style={styles.center}>
           {load.kind === 'error' ? (
             <>
@@ -244,10 +259,10 @@ export default function WatchScreen() {
       <Header
         title={tr('مراقبة الشعب', 'Section watch')}
         onBack={() => router.back()}
-        onAdd={() => setChosen(source ? 'pick' : 'fields')}
+        onAdd={() => setChosen(source ? 'pick' : 'university')}
       />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body}>
-        {source ? <SourceCard source={source} onChange={() => setChosen('fields')} /> : null}
+        {source ? <SourceCard source={source} onChange={() => setChosen('university')} /> : null}
         {watches.length ? <StatusLine /> : null}
         {watches.length === 0 ? (
           <View style={styles.empty}>
@@ -263,7 +278,7 @@ export default function WatchScreen() {
                 'Pick a whole course or one of its sections, and we tell you when it opens or closes, even with the app closed.',
               )}
             </AppText>
-            <Button label={tr('اختر ما تراقبه', 'Choose what to watch')} icon="plus" onPress={() => setChosen(source ? 'pick' : 'fields')} />
+            <Button label={tr('اختر ما تراقبه', 'Choose what to watch')} icon="plus" onPress={() => setChosen(source ? 'pick' : 'university')} />
           </View>
         ) : (
           watches.map((w) => <WatchCard key={`${w.code}|${w.section ?? ''}`} watch={w} onPress={() => setEditing(w)} />)

@@ -34,6 +34,15 @@ class_name = "Pages"
 tag = "v3"
 new_sqlite_classes = ["Pages"]
 
+# One Swaps object per university and campus: its «تبديل الشعب» requests (src/swaps.js).
+[[durable_objects.bindings]]
+name = "SWAPS"
+class_name = "Swaps"
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["Swaps"]
+
 # Keeps the backup's cycle going (it also starts on the first request after a deploy).
 [triggers]
 crons = ["0 */6 * * *"]
