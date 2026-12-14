@@ -1,4 +1,3 @@
-import * as Device from 'expo-device';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
@@ -8,6 +7,7 @@ import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { Card, Chip, IconButton, ScreenHeader } from '@/components/ui';
 import { VideoPlayer } from '@/components/VideoPlayer';
+import { deviceKind, videosFor, type VideoDevice } from '@/lib/howToVideos';
 import { tr } from '@/lib/i18n';
 import { goBack } from '@/lib/nav';
 import { row } from '@/lib/rtl';
@@ -15,54 +15,18 @@ import { colors } from '@/lib/theme';
 import { TOUR_TARGETS } from '@/notebook/contracts/tours';
 import { useTourTarget } from '@/notebook/ui/tourTargets';
 
-interface Tutorial {
-  title: string;
-  /** e.g. "2:30" */
-  duration?: string;
-  /** YouTube video id (the part after /shorts/ or ?v=) */
-  youtubeId: string;
-  /** width / height of the video: 9/16 for Shorts, 16/9 for normal videos */
-  aspectRatio?: number;
-}
-
-type Platform = 'phone' | 'ipad';
+type Platform = VideoDevice;
 
 const platforms = (): { key: Platform; label: string }[] => [
   { key: 'phone', label: tr('الجوال', 'Phone') },
   { key: 'ipad', label: tr('الآيباد', 'iPad') },
 ];
 
-/** How-to videos for each device. Add entries here as they are recorded. */
-const tutorials = (): Record<Platform, Tutorial[]> => ({
-  phone: [
-    {
-      title: tr(
-        'استخراج المقررات المطروحة من MyQU وإنشاء الجدول على الجوال',
-        'Importing offered courses from MyQU and building a timetable on a phone',
-      ),
-      youtubeId: '4dWYP8we7x8',
-      aspectRatio: 16 / 9,
-    },
-  ],
-  ipad: [
-    {
-      title: tr(
-        'استخراج المقررات المطروحة من MyQU وإنشاء الجدول على الآيباد',
-        'Importing offered courses from MyQU and building a timetable on iPad',
-      ),
-      youtubeId: 'udSLFZlG0t8',
-      aspectRatio: 16 / 9,
-    },
-  ],
-});
-
-/** "مقاطع شرح الاستخدام": short videos on how to use the app, played inside the app. */
+/** "مقاطع شرح الاستخدام": short videos on how to use the app, played inside the app (lib/howToVideos). */
 export default function TutorialsScreen() {
   // Tablets open on the iPad videos; everything else on the phone ones.
-  const [platform, setPlatform] = useState<Platform>(
-    Device.deviceType === Device.DeviceType.TABLET ? 'ipad' : 'phone',
-  );
-  const list = tutorials()[platform];
+  const [platform, setPlatform] = useState<Platform>(deviceKind());
+  const list = videosFor(platform);
   const devicesRef = useTourTarget(TOUR_TARGETS.tutDevices);
 
   return (
@@ -101,14 +65,17 @@ export default function TutorialsScreen() {
           list.map((t) => (
             <Card key={t.youtubeId} style={styles.item}>
               <View style={styles.heading}>
-                <AppText size={15} weight="semibold">
-                  {t.title}
-                </AppText>
-                {t.duration ? (
+                <View style={[styles.titleRow, { flexDirection: row }]}>
+                  <AppText size={15.5} weight="bold" style={{ flexShrink: 1 }}>
+                    {t.title}
+                  </AppText>
                   <AppText size={12} color={colors.muted}>
                     {t.duration}
                   </AppText>
-                ) : null}
+                </View>
+                <AppText size={12.5} color={colors.muted}>
+                  {t.subtitle}
+                </AppText>
               </View>
               {/* Vertical Shorts get a phone-sized frame instead of filling a wide screen. */}
               <View style={[styles.player, (t.aspectRatio ?? 9 / 16) < 1 && styles.playerTall]}>
@@ -139,6 +106,7 @@ const styles = StyleSheet.create({
   tabs: { gap: 8 },
   item: { gap: 12, padding: 12 },
   heading: { gap: 2, paddingHorizontal: 4 },
+  titleRow: { alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   player: { width: '100%', alignSelf: 'center' },
   playerTall: { maxWidth: 340 },
 });

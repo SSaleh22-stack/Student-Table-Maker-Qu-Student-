@@ -15,7 +15,9 @@ import { SafeAreaView } from '@/components/SafeAreaView';
 import { SectionDetails } from '@/components/SectionDetails';
 import { Toast, type ToastData } from '@/components/Toast';
 import { Button, Card, IconButton } from '@/components/ui';
+import { VideoSheet } from '@/components/VideoSheet';
 import { WeekGrid } from '@/components/WeekGrid';
+import { deviceKind, videosFor } from '@/lib/howToVideos';
 import { isEnglish, tr } from '@/lib/i18n';
 import { padSides } from '@/lib/insets';
 import { activityLabel, courseHours, coursesLabel, groupCourses, hoursLabel, slotsOf, wrongPairText } from '@/lib/courses';
@@ -817,6 +819,12 @@ function EmptyTimetable({ wide, tablet, panelW }: { wide: boolean; tablet: boole
       onPress={() => router.push('/add-course')}
     />
   );
+  // The third way to start: watch how importing works (this device's videos, in a sheet).
+  const [videoOpen, setVideoOpen] = useState(false);
+  const videoButton = (
+    <Button label={tr('شاهد مقطع الشرح', 'Watch the how-to video')} icon="play" variant="soft" onPress={() => setVideoOpen(true)} />
+  );
+  const videoSheet = <VideoSheet videos={videosFor(deviceKind())} visible={videoOpen} onClose={() => setVideoOpen(false)} />;
   const message = (
     <>
       <View style={styles.emptyIcon}>
@@ -853,6 +861,7 @@ function EmptyTimetable({ wide, tablet, panelW }: { wide: boolean; tablet: boole
               </View>
               {importButton}
               {addButton}
+              {videoButton}
               <View style={styles.stepsBox}>
                 <ImportSteps />
               </View>
@@ -881,6 +890,7 @@ function EmptyTimetable({ wide, tablet, panelW }: { wide: boolean; tablet: boole
             </Card>
           </View>
         </View>
+        {videoSheet}
       </SafeAreaView>
     );
   }
@@ -907,10 +917,12 @@ function EmptyTimetable({ wide, tablet, panelW }: { wide: boolean; tablet: boole
         </Card>
         {importButton}
         {addButton}
+        {videoButton}
         <Card>
           <ImportSteps />
         </Card>
       </View>
+      {videoSheet}
     </SafeAreaView>
   );
 }
