@@ -14,6 +14,12 @@ export default defineConfig({
     copyPublicDir: true,
   },
   publicDir: 'public',
+  // The import shares files from mobile-app (src/lib/guestImport.ts), whose tsconfig extends Expo's,
+  // which isn't installed when only web-app is (the deploy workflow): every file gets these
+  // options (web-app/tsconfig.json's that matter to esbuild) instead of its nearest tsconfig.
+  esbuild: {
+    tsconfigRaw: JSON.stringify({ compilerOptions: { target: 'ES2020', useDefineForClassFields: true, jsx: 'react-jsx' } }),
+  },
   resolve: {
     alias: {
       '@': resolve(__dirname, './src'),
