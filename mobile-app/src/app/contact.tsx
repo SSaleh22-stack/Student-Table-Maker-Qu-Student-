@@ -5,9 +5,11 @@ import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { Card, IconButton, ScreenHeader } from '@/components/ui';
+import { UniversityLogo } from '@/components/UniversityPicker';
 import { tr } from '@/lib/i18n';
 import { useColumnPadding, useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
+import { PICKER_UNIVERSITIES } from '@/lib/portal/universities';
 import { ltr, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 
@@ -56,8 +58,8 @@ const channels = (): Channel[] => [
   },
 ];
 
-/** Universities the app works with today. */
-const universities = () => [tr('جامعة القصيم', 'Qassim University')];
+/** Universities the app works with today: the ones the import's picker offers. */
+const universities = () => PICKER_UNIVERSITIES.map((u) => ({ id: u.id, name: tr(u.name, u.nameEn) }));
 
 /** "تواصل معنا": WhatsApp, Telegram, X and email, and the supported universities. */
 export default function ContactScreen() {
@@ -102,12 +104,10 @@ export default function ContactScreen() {
   const universityList = (
     <Card style={[{ gap: 12 }, tablet && { padding: 20, gap: 16 }]}>
       {universities().map((u) => (
-        <View key={u} style={[styles.university, { flexDirection: row }]}>
-          <View style={[styles.universityIcon, iconBox]}>
-            <Icon name="university" size={t(22, 28)} color={colors.accentDark} />
-          </View>
-          <AppText size={t(15, 18)} weight="semibold" style={{ flex: 1 }}>
-            {u}
+        <View key={u.id} style={[styles.university, { flexDirection: row }]}>
+          <UniversityLogo id={u.id} width={t(60, 76)} height={t(38, 48)} />
+          <AppText size={t(14.5, 17)} weight="semibold" style={{ flex: 1 }}>
+            {u.name}
           </AppText>
           <View style={[styles.supported, { flexDirection: row }]}>
             <Icon name="check" size={t(13, 15)} color={colors.success} strokeWidth={2.5} />
@@ -207,14 +207,6 @@ const styles = StyleSheet.create({
   },
   channelIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   university: { alignItems: 'center', gap: 12 },
-  universityIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: colors.accentTint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   supported: {
     alignItems: 'center',
     gap: 4,

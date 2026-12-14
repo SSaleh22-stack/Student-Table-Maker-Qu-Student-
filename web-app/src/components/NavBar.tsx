@@ -3,6 +3,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import FeedbackForm from './FeedbackForm';
 import Icon, { IconName } from './Icon';
 import Logo from './Logo';
+import { DARK_LOGOS, LOGOS, viaApp, WEB_UNIVERSITIES } from '../lib/guestImport';
 import './NavBar.css';
 
 type ViewMode = 'timetable' | 'gpa' | 'absence';
@@ -369,16 +370,23 @@ const NavBar: React.FC<NavBarProps> = ({ currentView, onViewChange }) => {
 
               <div className="qs-universities">
                 <h3 className="qs-universities-title">{isAr ? 'الجامعات المدعومة' : 'Supported universities'}</h3>
-                <div className="qs-university-item">
-                  <span className="qs-contact-icon">
-                    <Icon name="university" size={20} />
-                  </span>
-                  <span className="qs-university-name">{isAr ? 'جامعة القصيم' : 'Qassim University'}</span>
-                  <span className="qs-university-tag">
-                    <Icon name="check" size={13} />
-                    {isAr ? 'مدعومة' : 'Supported'}
-                  </span>
-                </div>
+                {/* Every university the website's import offers (lib/guestImport.ts) */}
+                {WEB_UNIVERSITIES.map((u) => (
+                  <div className="qs-university-item" key={u.id}>
+                    <span className={`qs-university-logo${DARK_LOGOS.has(u.id) ? ' is-dark' : ''}`} aria-hidden="true">
+                      {LOGOS[u.id] ? <img src={LOGOS[u.id]} alt="" /> : <Icon name="university" size={20} />}
+                    </span>
+                    <span className="qs-university-name">{isAr ? u.name : u.nameEn}</span>
+                    {viaApp(u) ? (
+                      <span className="qs-university-tag is-app">{isAr ? 'عبر التطبيق' : 'In the app'}</span>
+                    ) : (
+                      <span className="qs-university-tag">
+                        <Icon name="check" size={13} />
+                        {isAr ? 'مدعومة' : 'Supported'}
+                      </span>
+                    )}
+                  </div>
+                ))}
                 <p className="qs-university-note">
                   <Icon name="help" size={16} />
                   {isAr ? 'إذا كنت تريد إضافة جامعتك، يرجى التواصل معنا.' : 'Want your university added? Get in touch with us.'}
