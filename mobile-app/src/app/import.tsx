@@ -14,7 +14,9 @@ import { SafeAreaView } from '@/components/SafeAreaView';
 import { GuestImport, TimesProgress } from '@/components/GuestImport';
 import { ChosenUniversity, UniversityPicker } from '@/components/UniversityPicker';
 import { Button, IconButton, Tag } from '@/components/ui';
+import { VideoSheet } from '@/components/VideoSheet';
 import { WebFrame, type WebFrameHandle } from '@/components/WebFrame';
+import { importVideo, type HowToVideo, type ImportWay } from '@/lib/howToVideos';
 import {
   isLoginPage,
   isMyQuPage,
@@ -26,7 +28,7 @@ import {
 } from '@/lib/portal/portal';
 import { safariExtensionHosts } from '@/lib/portal/safariSupport';
 import { portalHostOf, QU_ID, universityById, type University } from '@/lib/portal/universities';
-import { row } from '@/lib/rtl';
+import { alignStart, row } from '@/lib/rtl';
 import { SAMPLE_COURSES } from '@/lib/sampleCourses';
 import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
@@ -178,6 +180,18 @@ function ChooseMethod({
   const signInRef = useTourTarget(TOUR_TARGETS.impSignIn);
   const browserRef = useTourTarget(TOUR_TARGETS.impBrowser);
   const guestRef = useTourTarget(TOUR_TARGETS.impGuest);
+  // «شاهد الشرح» under each way opens that way's how-to video in a sheet. The way is kept after
+  // closing so the sheet fades out with its video still in it.
+  const [videoWay, setVideoWay] = useState<ImportWay>('portal');
+  const [videoOpen, setVideoOpen] = useState(false);
+  const shownVideo = importVideo(videoWay);
+  const videoOf = (way: ImportWay) => ({
+    video: importVideo(way),
+    onVideo: () => {
+      setVideoWay(way);
+      setVideoOpen(true);
+    },
+  });
   return (
     <>
       {university ? <ChosenUniversity university={university} onChange={onChangeUniversity} /> : null}
@@ -193,6 +207,7 @@ function ChooseMethod({
           tagTone={trial ? 'warn' : 'ok'}
           onPress={onPortal}
           tourRef={signInRef}
+          {...videoOf('portal')}
         />
         {browserWay ? (
           <>
@@ -205,6 +220,7 @@ function ChooseMethod({
               tagTone="warn"
               onPress={onBrowser}
               tourRef={browserRef}
+              {...videoOf('safari')}
             />
           </>
         ) : null}
@@ -219,6 +235,7 @@ function ChooseMethod({
               tagTone="accent"
               onPress={onGuest}
               tourRef={guestRef}
+              {...videoOf('guest')}
             />
           </>
         ) : null}
@@ -247,6 +264,7 @@ function ChooseMethod({
         </AppText>
       </View>
       <FeatureTour name="import" />
+      <VideoSheet videos={shownVideo ? [shownVideo] : []} visible={videoOpen} onClose={() => setVideoOpen(false)} />
     </>
   );
 }
@@ -259,6 +277,8 @@ function MethodRow({
   tagTone = 'ok',
   onPress,
   tourRef,
+  video,
+  onVideo,
 }: {
   icon: IconName;
   title: string;
@@ -268,7 +288,11 @@ function MethodRow({
   onPress: () => void;
   /** The import tour points at each way in (components/AppTours.tsx). */
   tourRef?: Ref<ComponentRef<typeof View>>;
+  /** This way's how-to video: a «شاهد الشرح» line under the description opens it. */
+  video?: HowToVideo;
+  onVideo?: () => void;
 }) {
+  const watch = tr('شاهد الشرح', 'Watch how');
   return (
     <Pressable
       ref={tourRef}
@@ -277,6 +301,11 @@ function MethodRow({
       accessibilityRole="button"
       accessibilityLabel={tag ? `${title}، ${tag}` : title}
       accessibilityHint={body}
+      // The row reads as one element to VoiceOver/TalkBack, so the video is also a custom action on it.
+      accessibilityActions={video && onVideo ? [{ name: 'video', label: watch }] : undefined}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'video') onVideo?.();
+      }}
       style={({ pressed }) => [styles.methodRow, { flexDirection: row }, pressed && { backgroundColor: colors.surfaceMuted }]}>
       <View style={styles.methodIcon}>
         <Icon name={icon} size={18} color={colors.accent} />
@@ -291,6 +320,25 @@ function MethodRow({
         <AppText size={12} color={colors.muted}>
           {body}
         </AppText>
+        {video && onVideo ? (
+          <Pressable
+            onPress={onVideo}
+            hitSlop={{ top: 6, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel={`${watch}: ${video.title}، ${video.duration}`}
+            style={({ pressed }) => [styles.videoLink, { flexDirection: row, alignSelf: alignStart }, pressed && { opacity: 0.6 }]}>
+            <Icon name="play" size={14} color={colors.accent} />
+            <AppText size={12} weight="semibold" color={colors.accent}>
+              {watch}
+            </AppText>
+            <AppText size={12} color={colors.faint}>
+              ·
+            </AppText>
+            <AppText size={12} color={colors.faint}>
+              {video.duration}
+            </AppText>
+          </Pressable>
+        ) : null}
       </View>
       <Icon name="forward" size={18} color={colors.faint} />
     </Pressable>
@@ -880,6 +928,7 @@ const styles = StyleSheet.create({
   },
   methodRow: { alignItems: 'center', gap: 12, padding: 14 },
   methodDivider: { height: 1, backgroundColor: colors.border },
+  videoLink: { alignItems: 'center', gap: 4, marginTop: 4 },
   methodIcon: {
     width: 34,
     height: 34,
