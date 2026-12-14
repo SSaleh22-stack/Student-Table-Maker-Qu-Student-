@@ -141,38 +141,6 @@
               "mimeType": "application/zip"
             }
           ]
-        },
-        {
-          "action": "VIEW",
-          "category": [
-            "DEFAULT"
-          ],
-          "data": [
-            {
-              "scheme": "content",
-              "mimeType": "multipart/related"
-            },
-            {
-              "scheme": "file",
-              "mimeType": "multipart/related"
-            },
-            {
-              "scheme": "content",
-              "mimeType": "application/x-mimearchive"
-            },
-            {
-              "scheme": "file",
-              "mimeType": "application/x-mimearchive"
-            },
-            {
-              "scheme": "content",
-              "mimeType": "text/html"
-            },
-            {
-              "scheme": "file",
-              "mimeType": "text/html"
-            }
-          ]
         }
       ]
     },
@@ -209,10 +177,7 @@
               "image/*",
               "application/octet-stream",
               "application/zip",
-              "application/vnd.qustudent.qunote",
-              "multipart/related",
-              "application/x-mimearchive",
-              "text/html"
+              "application/vnd.qustudent.qunote"
             ],
             "multipleShareMimeTypes": [
               "image/*",
