@@ -1,107 +1,35 @@
-# Troubleshooting: Courses Not Appearing
+# Troubleshooting: «استيراد المقررات»
 
-If courses were extracted successfully but don't appear in the web app, follow these steps:
+The website imports a major's offered courses without signing in. A browser can't read the universities' pages from qustudent.net, so it asks the QU Student server (`section-watch-worker`, routes `/v1/offered/…`), which reads the university's public page right then.
 
-## Quick Fixes
+## «تعذّر الوصول إلى موقع الجامعة»
 
-### 1. Click "Refresh Courses" Button
-- Look for the orange "🔄 Refresh Courses" button
-- Click it to manually reload courses from localStorage
-- Check the browser console (F12) for any errors
+- The server or the university didn't answer. Try again in a moment.
+- Check the server: `https://qu-student-section-watch.qasd-trips.workers.dev/v1/offered/lists?u=qu` should answer `{"ok":true,…}`.
+- Live log of the server: `npx wrangler tail` in `section-watch-worker`.
+- For Qassim University, when stu-gate doesn't answer, the import offers the server's saved copy (14 days at most).
 
-### 2. Check Browser Console
-- Press F12 (or Cmd+Option+I on Mac) to open Developer Tools
-- Go to the "Console" tab
-- Look for messages like:
-  - "Loading courses from localStorage: Found data"
-  - "Parsed courses: [...]"
-  - Any error messages in red
+## «تعذّر قراءة صفحة الجامعة»
 
-### 3. Verify localStorage Data
-In the browser console, type:
-```javascript
-localStorage.getItem('qu-student-courses')
-```
-This should show a JSON string with your courses.
+The university answered with a page the reader can't read, or none at all: its page changed, or it doesn't let the server in. Six universities are hidden on the website for that (`WEB_HIDDEN` in `src/lib/guestImport.ts`, checked 14 December 2026): King Saud, Bisha, Vision and Al-Rayan refuse connections from Cloudflare's servers (error 522), the Royal Commission never answers them, and Majmaah shows a bot check. Placing the server's readers in Cloudflare's Middle East locations didn't help. The phone app reads them itself. The readers are the app's own, in `mobile-app/src/lib/portal`.
 
-To see the parsed data:
-```javascript
-JSON.parse(localStorage.getItem('qu-student-courses'))
-```
+## «لا توجد مقررات مطروحة»
 
-### 4. Check Timestamp
-```javascript
-localStorage.getItem('qu-student-courses-timestamp')
-```
-This should show when courses were last extracted.
+The university hasn't published its sections for that term yet (most publish when registration opens). Try the other term if there is one.
 
-## Common Issues
+## The page shows CORS errors
 
-### Issue: Courses extracted but not showing
+Only qustudent.net, the github.io address and `http://localhost` may read the server from a browser (`section-watch-worker/src/web.js`). A new address must be added there and the server deployed again.
 
-**Solution:**
-1. Open browser console (F12)
-2. Check if there are any errors
-3. Click the "🔄 Refresh Courses" button
-4. If still not working, check localStorage manually (see above)
+## Developing locally
 
-### Issue: "No courses found" error from bookmarklet
+1. Run the server: `npm --prefix section-watch-worker run dev -- --port 8799`.
+2. Point the website at it: `web-app/.env.development.local` with `VITE_QU_SERVER_URL=http://127.0.0.1:8799` (not committed).
+3. Run the website: `npm --prefix web-app run dev`.
 
-**Possible causes:**
-- Not on the correct QU portal page
-- Page hasn't fully loaded
-- Table structure changed
+## Kept in the browser
 
-**Solution:**
-- Make sure you're on the course listing page with the table visible
-- Wait for page to fully load
-- Try refreshing the page and running bookmarklet again
-
-### Issue: localStorage is empty
-
-**Solution:**
-- Run the bookmarklet again on the QU portal page
-- Make sure you see the success message
-- Check browser console for errors
-
-### Issue: Courses appear then disappear
-
-**Possible cause:** The save effect might be overwriting
-
-**Solution:**
-- This should be fixed in the latest version
-- Try refreshing the page
-- Check console for any save errors
-
-## Manual Debug Steps
-
-1. **Extract courses** using bookmarklet
-2. **Open web app** in same browser
-3. **Open console** (F12)
-4. **Check for logs:**
-   - Should see "Loading courses from localStorage: Found data"
-   - Should see "Parsed courses: [...]"
-   - Should see "Setting courses: X courses"
-5. **If courses don't appear:**
-   - Click "🔄 Refresh Courses" button
-   - Check console for errors
-   - Verify localStorage has data (see commands above)
-
-## Still Not Working?
-
-1. **Clear localStorage and try again:**
-   ```javascript
-   localStorage.removeItem('qu-student-courses');
-   localStorage.removeItem('qu-student-courses-timestamp');
-   ```
-   Then extract courses again with bookmarklet.
-
-2. **Check browser compatibility:**
-   - Make sure localStorage is enabled
-   - Try a different browser
-   - Check if browser has storage restrictions
-
-3. **Verify bookmarklet code:**
-   - Make sure you're using the latest bookmarklet code
-   - Check that the bookmarklet runs without errors
-
+- `qu-student-courses`: the offered courses list (imported, or added by hand)
+- `qu-student-timetable`: the timetable
+- `qu-student-import-university`: the university picked last time («آخر استخدام»)
+- `qu-student-import-courses`: the courses ticked last time, by university and major

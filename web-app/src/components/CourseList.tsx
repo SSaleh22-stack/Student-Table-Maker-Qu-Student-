@@ -4,24 +4,33 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useTimetable } from '../contexts/TimetableContext';
 import ConfirmationModal from './ConfirmationModal';
 import Icon from './Icon';
-import { getCourseTheme, formatDays, sectionsLabel, coursesLabel, hasSchedule, noTimeLabel, formatExam } from '../lib/courseTheme';
+import { getCourseTheme, formatDays, sectionsLabel, coursesLabel, hasSchedule, noTimeLabel, formatExam, examText, isDatedExam } from '../lib/courseTheme';
+import { codeKey } from '../lib/courseList';
+import DeleteAllDialog from './DeleteAllDialog';
 import './CourseList.css';
 
 interface CourseListProps {
   courses: Course[];
+  /** Deletes a course (every section) from the list, and its sections from the timetable */
+  onDeleteCourse?: (code: string) => void;
+  /** «حذف الكل»: the imported courses only, or the hand-added ones too */
+  onDeleteAll?: (scope: 'imported' | 'all') => void;
 }
 
 type ViewMode = 'detailed' | 'compact';
 type CourseFilter = 'all' | 'open' | 'added';
 
-const CourseList: React.FC<CourseListProps> = ({ courses }) => {
+const CourseList: React.FC<CourseListProps> = ({ courses, onDeleteCourse, onDeleteAll }) => {
   const { t, language } = useLanguage();
-  const { addCourse, removeCourse, isInTimetable, hasConflict, getConflictInfo, setHoveredCourse } = useTimetable();
+  const { timetable, addCourse, removeCourse, isInTimetable, hasConflict, getConflictInfo, setHoveredCourse } = useTimetable();
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('compact');
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<CourseFilter>('all');
+  /** A course to delete that has sections in the timetable (asked first) */
+  const [deleteAsk, setDeleteAsk] = useState<{ code: string; message: string } | null>(null);
+  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [confirmationModal, setConfirmationModal] = useState<{ isOpen: boolean; message: string; course: Course | null }>({
     isOpen: false,
     message: '',
@@ -205,8 +214,8 @@ const CourseList: React.FC<CourseListProps> = ({ courses }) => {
       // Exam period conflict - show warning and ask for confirmation
       if (conflictInfo.type === 'exam-period' && conflictInfo.canProceed === true) {
         const confirmMessage = language === 'en'
-          ? `${course.code} has the same exam period (${course.finalExam?.date}) as ${conflictInfo.conflictingCourse.code}. Are you sure you want to add it?`
-          : `${course.code} له نفس فترة الامتحان (${course.finalExam?.date}) مثل ${conflictInfo.conflictingCourse.code}. هل أنت متأكد من إضافته؟`;
+          ? `${course.code} has the same exam ${isDatedExam(course.finalExam) ? 'time' : 'period'} (${examText(course.finalExam, 'en')}) as ${conflictInfo.conflictingCourse.code}. Are you sure you want to add it?`
+          : `${course.code} له نفس ${isDatedExam(course.finalExam) ? 'موعد' : 'فترة'} الامتحان (${examText(course.finalExam, 'ar')}) مثل ${conflictInfo.conflictingCourse.code}. هل أنت متأكد من إضافته؟`;
         
         setConfirmationModal({
           isOpen: true,
@@ -275,8 +284,8 @@ const CourseList: React.FC<CourseListProps> = ({ courses }) => {
           <h3>{isAr ? 'لا توجد مقررات بعد' : 'No courses yet'}</h3>
           <p>
             {isAr
-              ? 'استخرج المقررات من صفحة «المقررات المطروحة وفق الخطة» في بوابة الطالب، أو أضف مقرراً يدوياً.'
-              : 'Extract courses from the “Offered Courses According to Plan” page on the student portal, or add one manually.'}
+              ? 'اضغط «استيراد المقررات» واختر جامعتك وتخصصك، أو أضف مقرراً يدوياً.'
+              : 'Tap “Import courses” and choose your university and major, or add one manually.'}
           </p>
         </div>
       </section>
@@ -342,6 +351,32 @@ const CourseList: React.FC<CourseListProps> = ({ courses }) => {
     return `${isAr ? 'اضغط للإضافة' : 'Click to add'}\n${slots}`;
   };
 
+  const showNotice = (message: string) => {
+    setNotification({ message, type: 'success' });
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  const deleteCourse = (code: string) => {
+    onDeleteCourse?.(code);
+    showNotice(isAr ? `تم حذف ${code} من القائمة` : `${code} deleted from the list`);
+  };
+
+  /** Deletes a course at once, or asks first when it has sections in the timetable. */
+  const askDeleteCourse = (courseGroup: Course[]) => {
+    const code = courseGroup[0].code;
+    const inTable = timetable.some((entry) => codeKey(entry.course.code) === codeKey(code));
+    if (!inTable) {
+      deleteCourse(code);
+      return;
+    }
+    setDeleteAsk({
+      code,
+      message: isAr
+        ? `حذف ${code} من قائمة المقررات المطروحة؟ ستُزال شعبه من جدولك أيضاً.`
+        : `Delete ${code} from the offered courses? Its sections will be removed from your timetable too.`,
+    });
+  };
+
   const renderGroupHeader = (key: string, courseGroup: Course[], isExpanded: boolean) => {
     const firstCourse = courseGroup[0];
     const theme = getCourseTheme(firstCourse.code);
@@ -349,6 +384,7 @@ const CourseList: React.FC<CourseListProps> = ({ courses }) => {
     const allClash = added.length === 0 && courseGroup.every((course) => scheduleConflictWith(course));
 
     return (
+      <div className="qs-group-head">
       <button
         type="button"
         className="qs-group-header"
@@ -374,6 +410,18 @@ const CourseList: React.FC<CourseListProps> = ({ courses }) => {
         )}
         <Icon name={isExpanded ? 'chevronUp' : 'chevronDown'} className="qs-group-chevron" />
       </button>
+      {onDeleteCourse && (
+        <button
+          type="button"
+          className="qs-group-delete"
+          onClick={() => askDeleteCourse(courseGroup)}
+          aria-label={isAr ? `حذف ${firstCourse.code}` : `Delete ${firstCourse.code}`}
+          title={isAr ? 'حذف المقرر من القائمة' : 'Delete the course from the list'}
+        >
+          <Icon name="trash" size={17} />
+        </button>
+      )}
+      </div>
     );
   };
 
@@ -572,6 +620,12 @@ const CourseList: React.FC<CourseListProps> = ({ courses }) => {
         <span className="qs-courses-count">
           {coursesLabel(totalGroups, language)} · {sectionsLabel(coursesInOrder.length, language)}
         </span>
+        {onDeleteAll && (
+          <button type="button" className="qs-btn qs-btn-danger-text qs-btn-sm qs-delete-all" onClick={() => setDeleteAllOpen(true)}>
+            <Icon name="trash" size={16} />
+            {isAr ? 'حذف الكل' : 'Delete all'}
+          </button>
+        )}
       </div>
 
       <div className="qs-search">
@@ -684,6 +738,31 @@ const CourseList: React.FC<CourseListProps> = ({ courses }) => {
           setConfirmationModal({ isOpen: false, message: '', course: null });
         }}
       />
+      <ConfirmationModal
+        isOpen={!!deleteAsk}
+        message={deleteAsk?.message ?? ''}
+        onConfirm={() => {
+          if (deleteAsk) deleteCourse(deleteAsk.code);
+          setDeleteAsk(null);
+        }}
+        onCancel={() => setDeleteAsk(null)}
+      />
+      {deleteAllOpen && onDeleteAll && (
+        <DeleteAllDialog
+          courses={courses}
+          inTimetable={(code) => timetable.some((entry) => codeKey(entry.course.code) === codeKey(code))}
+          onDelete={(scope) => {
+            onDeleteAll(scope);
+            setDeleteAllOpen(false);
+            showNotice(
+              scope === 'imported'
+                ? isAr ? 'تم حذف المقررات المستوردة' : 'Imported courses deleted'
+                : isAr ? 'تم حذف كل المقررات' : 'All courses deleted',
+            );
+          }}
+          onCancel={() => setDeleteAllOpen(false)}
+        />
+      )}
     </section>
   );
 };

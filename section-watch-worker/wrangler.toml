@@ -43,6 +43,16 @@ class_name = "Swaps"
 tag = "v4"
 new_sqlite_classes = ["Swaps"]
 
+# One Offered object per university: the website's no-sign-in import (qustudent.net) asks it to read
+# the university's public offered courses page now (src/offered.js). Kept in memory only.
+[[durable_objects.bindings]]
+name = "OFFERED"
+class_name = "Offered"
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["Offered"]
+
 # Keeps the backup's cycle going (it also starts on the first request after a deploy).
 [triggers]
 crons = ["0 */6 * * *"]
@@ -52,6 +62,13 @@ crons = ["0 */6 * * *"]
 name = "LIMITER"
 namespace_id = "1003"
 simple = { limit = 20, period = 60 }
+
+# At most 60 requests per minute from one IP address to the website's import routes (/v1/offered/):
+# a student's import takes several, and a campus network shares one address.
+[[ratelimits]]
+name = "WEB_LIMITER"
+namespace_id = "1004"
+simple = { limit = 60, period = 60 }
 
 # Secret (never put it in this file; the repo is public). See README.md.
 #   npx wrangler secret put EXPO_ACCESS_TOKEN  optional: only if "Enhanced push security" is on in Expo

@@ -143,6 +143,25 @@ a.qs-btn {
   background: var(--qs-accent-soft);
 }
 
+.qs-btn-danger {
+  background: var(--qs-danger);
+  color: #FFFFFF;
+}
+
+.qs-btn-danger:hover:not(:disabled) {
+  background: #912018;
+}
+
+.qs-btn-danger-outline {
+  background: var(--qs-surface);
+  color: var(--qs-danger);
+  border: 1px solid #F5C2BD;
+}
+
+.qs-btn-danger-outline:hover:not(:disabled) {
+  background: var(--qs-danger-soft);
+}
+
 .qs-btn-danger-text {
   background: transparent;
   color: var(--qs-danger);

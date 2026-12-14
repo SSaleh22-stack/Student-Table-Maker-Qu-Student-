@@ -8,7 +8,7 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import type { Course, Language, TimeSlot, TimetableEntry } from '../types';
-import { getCourseTheme } from './courseTheme';
+import { examKey, examText, getCourseTheme } from './courseTheme';
 
 const FILE_BASE = 'qu-schedule';
 const WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
@@ -45,14 +45,13 @@ const TEXT = {
     times: 'المواعيد',
     room: 'القاعة',
     instructor: 'المدرّس',
-    exam: 'فترة الاختبار',
+    exam: 'الاختبار النهائي',
     hours: 'الساعات',
     noTime: 'بدون وقت',
     noClash: '✓ لا يوجد تعارض في المحاضرات أو الاختبارات',
     lectureClash: (a: string, b: string) => `تعارض محاضرات: ${a} مع ${b}`,
-    examClash: (p: string, codes: string) => `تعارض اختبارات في الفترة ${p}: ${codes}`,
+    examClash: (p: string, codes: string) => `تعارض اختبارات (${p}): ${codes}`,
     more: (n: number) => `و ${n} تعارضات أخرى`,
-    period: (p: string) => `الفترة ${p}`,
     sep: '، ',
   },
   en: {
@@ -69,14 +68,13 @@ const TEXT = {
     times: 'Times',
     room: 'Room',
     instructor: 'Instructor',
-    exam: 'Exam period',
+    exam: 'Final exam',
     hours: 'Hours',
     noTime: 'No set time',
     noClash: '✓ No lecture or exam clashes',
     lectureClash: (a: string, b: string) => `Lecture clash: ${a} with ${b}`,
-    examClash: (p: string, codes: string) => `Exam clash in period ${p}: ${codes}`,
+    examClash: (p: string, codes: string) => `Exam clash (${p}): ${codes}`,
     more: (n: number) => `and ${n} more`,
-    period: (p: string) => `Period ${p}`,
     sep: ', ',
   },
 };
@@ -295,16 +293,19 @@ const clashPairs = (chosen: Course[]) => {
   return out;
 };
 
-const examClashes = (chosen: Course[]) => {
-  const byPeriod = new Map<string, Map<string, Course>>();
+/** Courses whose final exams fall together: QU's same period, or the same date and time elsewhere. */
+const examClashes = (chosen: Course[], lang: Language) => {
+  const byKey = new Map<string, Map<string, Course>>();
   for (const c of chosen) {
-    const period = c.finalExam?.date?.trim();
-    if (!period) continue;
-    const courses = byPeriod.get(period) ?? new Map<string, Course>();
+    const key = examKey(c.finalExam);
+    if (!key) continue;
+    const courses = byKey.get(key) ?? new Map<string, Course>();
     if (!courses.has(c.code)) courses.set(c.code, c);
-    byPeriod.set(period, courses);
+    byKey.set(key, courses);
   }
-  return [...byPeriod].filter(([, c]) => c.size > 1).map(([period, c]) => ({ period, courses: [...c.values()] }));
+  return [...byKey.values()]
+    .filter((c) => c.size > 1)
+    .map((c) => ({ period: examText([...c.values()][0].finalExam, lang) ?? '', courses: [...c.values()] }));
 };
 
 /** Hour range for the grid: 08:00–16:00 by default, stretched to fit every class. */
@@ -513,7 +514,7 @@ const summaryPages = (chosen: Course[], lang: Language, head: (title: string) =>
   const credit = groups.reduce((n, g) => n + courseHours(g.sections), 0);
   const weekly = groups.reduce((n, g) => n + courseWeeklyHours(g.sections), 0);
   const pairs = clashPairs(chosen);
-  const exams = examClashes(chosen);
+  const exams = examClashes(chosen, lang);
   const clashCount = pairs.length + exams.length;
 
   const stats =
@@ -565,7 +566,7 @@ const summaryPages = (chosen: Course[], lang: Language, head: (title: string) =>
             `<tr><td class="c"><b>${esc(c.section)}</b></td>` +
             `<td class="c"><span class="act">${esc(activityLabel(c, lang) ?? '—')}</span></td>` +
             `<td>${times(c)}</td><td>${esc(rooms(c))}</td><td>${esc(c.instructor || '—')}</td>` +
-            `<td class="c">${c.finalExam?.date ? esc(T.period(c.finalExam.date)) : '—'}</td>` +
+            `<td class="c">${c.finalExam?.date ? esc(examText(c.finalExam, lang) ?? '') : '—'}</td>` +
             `<td class="c">${creditHours(c) || '—'}</td></tr>`
         )
         .join('')

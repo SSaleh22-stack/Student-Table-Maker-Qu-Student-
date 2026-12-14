@@ -7,6 +7,12 @@ on:
     paths:
       - 'web-app/**'
       - '.github/workflows/deploy-web-app.yml'
+      # The import uses the app's university list, plan helpers and logos (web-app/src/lib/guestImport.ts)
+      - 'mobile-app/src/lib/portal/universities.ts'
+      - 'mobile-app/src/lib/portal/universitySearch.ts'
+      - 'mobile-app/src/lib/portal/plans.ts'
+      - 'mobile-app/src/lib/portal/guest.ts'
+      - 'mobile-app/assets/universities/**'
   workflow_dispatch:
   # Also trigger on repository settings changes (when Pages is enabled)
   repository_dispatch:

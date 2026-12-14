@@ -4,7 +4,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useTimetable } from '../contexts/TimetableContext';
 import ConfirmationModal from './ConfirmationModal';
 import Icon from './Icon';
-import { getCourseTheme, formatDays, hasSchedule, noTimeLabel } from '../lib/courseTheme';
+import { getCourseTheme, formatDays, hasSchedule, noTimeLabel, examText, isDatedExam } from '../lib/courseTheme';
 import './OfferedCoursesModal.css';
 
 interface OfferedCoursesModalProps {
@@ -102,8 +102,8 @@ const OfferedCoursesModal: React.FC<OfferedCoursesModalProps> = ({ courses, isOp
       // Exam period conflict - show warning and ask for confirmation
       if (conflictInfo.type === 'exam-period' && conflictInfo.canProceed === true) {
         const confirmMessage = language === 'en'
-          ? `${course.code} has the same exam period (${course.finalExam?.date}) as ${conflictInfo.conflictingCourse.code}. Are you sure you want to add it?`
-          : `${course.code} له نفس فترة الامتحان (${course.finalExam?.date}) مثل ${conflictInfo.conflictingCourse.code}. هل أنت متأكد من إضافته؟`;
+          ? `${course.code} has the same exam ${isDatedExam(course.finalExam) ? 'time' : 'period'} (${examText(course.finalExam, 'en')}) as ${conflictInfo.conflictingCourse.code}. Are you sure you want to add it?`
+          : `${course.code} له نفس ${isDatedExam(course.finalExam) ? 'موعد' : 'فترة'} الامتحان (${examText(course.finalExam, 'ar')}) مثل ${conflictInfo.conflictingCourse.code}. هل أنت متأكد من إضافته؟`;
         
         setConfirmationModal({
           isOpen: true,
@@ -290,8 +290,8 @@ const OfferedCoursesModal: React.FC<OfferedCoursesModalProps> = ({ courses, isOp
                 <h3>{isAr ? 'لا توجد مقررات بعد' : 'No courses yet'}</h3>
                 <p>
                   {isAr
-                    ? 'استخرج المقررات من صفحة «المقررات المطروحة وفق الخطة» في بوابة الطالب لتظهر هنا.'
-                    : 'Extract courses from the “Offered Courses According to Plan” page on the student portal to see them here.'}
+                    ? 'اضغط «استيراد المقررات» واختر جامعتك وتخصصك لتظهر مقرراته هنا.'
+                    : 'Tap “Import courses” and choose your university and major to see its courses here.'}
                 </p>
               </div>
             ) : filteredCourses.length === 0 ? (

@@ -3,7 +3,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useTimetable } from '../contexts/TimetableContext';
 import { Course, TimetableEntry } from '../types';
 import Icon from './Icon';
-import { getCourseTheme, coursesLabel, sectionsLabel, hasSchedule, noTimeLabel, formatDays, formatExam } from '../lib/courseTheme';
+import { getCourseTheme, coursesLabel, sectionsLabel, hasSchedule, noTimeLabel, formatDays, formatExam, examText } from '../lib/courseTheme';
 import { exportScheduleImage, exportSchedulePdf, sectionsFromTimetable } from '../lib/scheduleExport';
 import './TimetableGrid.css';
 
@@ -109,7 +109,7 @@ const TimetableGrid: React.FC = () => {
           `"${hasSchedule(course) ? `${course.startTime} - ${course.endTime}` : noTimeLabel(language)}"`,
           `"${course.location || '-'}"`,
           `"${course.instructor || '-'}"`,
-          `"${course.finalExam?.date ? `${language === 'en' ? 'Period' : 'الفترة'} ${course.finalExam.date}` : '-'}"`,
+          `"${examText(course.finalExam, language) ?? '-'}"`,
           `"${course.status === 'open' ? t.open : course.status === 'closed' ? t.closed : '-'}"`,
           `"${course.classType === 'practical' ? t.practical : course.classType === 'theoretical' ? t.theoretical : course.classType === 'exercise' ? t.exercise : '-'}"`,
         ];
@@ -202,7 +202,7 @@ const TimetableGrid: React.FC = () => {
         icsContent += `DTSTART:${start}\r\n`;
         icsContent += `DTEND:${end}\r\n`;
         icsContent += `SUMMARY:${course.code} - ${course.name}\r\n`;
-        icsContent += `DESCRIPTION:Section ${course.section}${course.instructor ? `\\nInstructor: ${course.instructor}` : ''}${course.finalExam?.date ? `\\nFinal Exam Period: ${course.finalExam.date}` : ''}\r\n`;
+        icsContent += `DESCRIPTION:Section ${course.section}${course.instructor ? `\\nInstructor: ${course.instructor}` : ''}${course.finalExam?.date ? `\\nFinal Exam: ${examText(course.finalExam, 'en')}` : ''}\r\n`;
         if (course.location) {
           icsContent += `LOCATION:${course.location}\r\n`;
         }
@@ -441,7 +441,7 @@ const TimetableGrid: React.FC = () => {
                       const times = [...new Set(entries.map(e => hasSchedule(e.course) ? `${e.course.startTime} - ${e.course.endTime}` : noTimeLabel(language)))].join(', ');
                       const locations = [...new Set(entries.map(e => e.course.location).filter(Boolean))].join(', ');
                       const instructors = [...new Set(entries.map(e => e.course.instructor).filter(Boolean))].join(', ');
-                      const finalExams = [...new Set(entries.map(e => e.course.finalExam?.date).filter(Boolean))].map(d => `${language === 'en' ? 'Period' : 'الفترة'} ${d}`).join(', ');
+                      const finalExams = [...new Set(entries.map(e => examText(e.course.finalExam, language)).filter(Boolean))].join(', ');
                       const statuses = [...new Set(entries.map(e => e.course.status).filter(Boolean))];
                       const classTypes = [...new Set(entries.map(e => e.course.classType).filter(Boolean))];
 

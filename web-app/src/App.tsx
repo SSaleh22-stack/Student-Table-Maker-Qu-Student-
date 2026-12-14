@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { LanguageProvider } from './contexts/LanguageContext';
-import { TimetableProvider } from './contexts/TimetableContext';
+import { TimetableProvider, useTimetable } from './contexts/TimetableContext';
 import NavBar from './components/NavBar';
 import HeroSection from './components/HeroSection';
 import AppPromo from './components/AppPromo';
@@ -11,12 +11,27 @@ import OfferedCoursesModal from './components/OfferedCoursesModal';
 import AddCourseModal from './components/AddCourseModal';
 import GpaCalculator from './components/GpaCalculator';
 import AbsenceCalculator from './components/AbsenceCalculator';
+import GuestImport from './components/guest/GuestImport';
 import { Course } from './types';
+import { codeKey, isManualCourse, MANUAL_FROM } from './lib/courseList';
 import Icon from './components/Icon';
 import './components/theme.css';
 import './App.css';
 
 type ViewMode = 'timetable' | 'gpa' | 'absence';
+
+/** The offered courses list (imported, or added by hand), kept between visits */
+const COURSES_KEY = 'qu-student-courses';
+
+/** The list kept from the last visit. */
+function savedCourses(): Course[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(COURSES_KEY) ?? 'null');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 const AppContent: React.FC = () => {
   const [currentView, setCurrentView] = useState<ViewMode>('timetable');
@@ -36,151 +51,44 @@ const AppContent: React.FC = () => {
     checkForGpaData();
   }, []);
   
-  const [courses, setCourses] = useState<Course[]>([]);
+  const [courses, setCourses] = useState<Course[]>(savedCourses);
   const [showOfferedCoursesModal, setShowOfferedCoursesModal] = useState(false);
   const [showAddCourseModal, setShowAddCourseModal] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [showImport, setShowImport] = useState(false);
 
-  // Check for extracted courses from storage on mount
+  // qustudent.net/?import=1 (the note an old bookmark shows) opens the import.
   React.useEffect(() => {
-    // Function to parse courses from hash (reusable)
-    const parseCoursesFromHash = () => {
-      const hash = window.location.hash;
-      if (hash && hash.includes('courses=')) {
-        try {
-          const hashParams = new URLSearchParams(hash.substring(1));
-          const coursesParam = hashParams.get('courses');
-          if (coursesParam) {
-            const decoded = decodeURIComponent(coursesParam);
-            const parsed = JSON.parse(decoded);
-            if (parsed && Array.isArray(parsed) && parsed.length > 0) {
-              console.log('✅ Loaded courses from URL hash:', parsed.length);
-              setCourses(parsed);
-              setCurrentView('timetable');
-              // Also save to localStorage for consistency
-              try {
-                localStorage.setItem('qu-student-courses', JSON.stringify(parsed));
-                localStorage.setItem('qu-student-courses-timestamp', Date.now().toString());
-              } catch (e) {
-                console.warn('Could not save to localStorage:', e);
-              }
-              // Clear hash to avoid re-parsing
-              window.history.replaceState({}, '', window.location.pathname + window.location.search);
-              const message = `تم تحميل ${parsed.length} مقرر من الإشارة المرجعية!`;
-              setSuccessMessage(message);
-              setTimeout(() => setSuccessMessage(null), 5000);
-              return true; // Successfully loaded
-            }
-          }
-        } catch (error) {
-          console.error('Error parsing courses from URL hash:', error);
-        }
-      }
-      return false; // No courses in hash
-    };
-    
-    // FIRST: Check URL hash for courses (iPad Safari redirects with #courses=...)
-    const hashLoaded = parseCoursesFromHash();
-    if (hashLoaded) {
-      // Courses loaded from hash, set up listeners and exit
-      const handleHashChange = () => {
-        parseCoursesFromHash();
-      };
-      window.addEventListener('hashchange', handleHashChange);
-      return () => {
-        window.removeEventListener('hashchange', handleHashChange);
-      };
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('import') === '1') {
+      setShowImport(true);
+      params.delete('import');
+      const rest = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash);
     }
-    
-    // Check URL parameter
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('extracted') === 'true') {
-      // Set view to timetable
-      setCurrentView('timetable');
-      // Load courses from localStorage (bookmarklet saves here)
-      const saved = localStorage.getItem('qu-student-courses');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (parsed && Array.isArray(parsed) && parsed.length > 0) {
-            setCourses(parsed);
-          }
-        } catch (error) {
-          console.error('Error parsing courses from localStorage:', error);
-        }
-      }
-    }
-    
-    // Also load from localStorage on mount (for bookmarklet)
-    const saved = localStorage.getItem('qu-student-courses');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (parsed && Array.isArray(parsed) && parsed.length > 0) {
-          setCourses(parsed);
-        }
-      } catch (error) {
-        console.error('Error parsing courses from localStorage:', error);
-      }
-    }
-    
-    // Listen for hash changes (important for Safari iPad redirects)
-    const handleHashChange = () => {
-      parseCoursesFromHash();
-    };
-    
-    window.addEventListener('hashchange', handleHashChange);
-    
-    // Listen for storage changes (when bookmarklet runs on another tab)
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === 'qu-student-courses' && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setCourses(parsed);
-            setCurrentView('timetable');
-            const message = `تم التحديث! تم تحميل ${parsed.length} مقرر من الإشارة المرجعية.`;
-            setSuccessMessage(message);
-            setTimeout(() => setSuccessMessage(null), 5000);
-          }
-        } catch (error) {
-          console.error('Error parsing updated courses:', error);
-        }
-      }
-    };
-    
-    window.addEventListener('storage', handleStorageChange);
-    
-    // Also check periodically (for same-tab updates when bookmarklet runs)
-    const interval = setInterval(() => {
-      const timestamp = localStorage.getItem('qu-student-courses-timestamp');
-      const lastLoaded = (window as any).__lastCoursesTimestamp;
-      if (timestamp && timestamp !== lastLoaded) {
-        (window as any).__lastCoursesTimestamp = timestamp;
-        const saved = localStorage.getItem('qu-student-courses');
-        if (saved) {
-          try {
-            const parsed = JSON.parse(saved);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              setCourses(parsed);
-              setCurrentView('timetable');
-              const message = `تم التحديث! تم تحميل ${parsed.length} مقرر من الإشارة المرجعية.`;
-              setSuccessMessage(message);
-              setTimeout(() => setSuccessMessage(null), 5000);
-            }
-          } catch (error) {
-            console.error('Error parsing courses:', error);
-          }
-        }
-      }
-    }, 500);
-    
-    return () => {
-      window.removeEventListener('hashchange', handleHashChange);
-      window.removeEventListener('storage', handleStorageChange);
-      clearInterval(interval);
-    };
   }, []);
+
+  // The list is kept in this browser (read back by savedCourses on the next visit).
+  React.useEffect(() => {
+    try {
+      localStorage.setItem(COURSES_KEY, JSON.stringify(courses));
+    } catch (error) {
+      console.warn('Could not save the courses:', error);
+    }
+  }, [courses]);
+
+  const { removeCourseCodes } = useTimetable();
+  /** Deletes courses from the list (every section), and their sections from the timetable. */
+  const deleteCourses = (doomed: (c: Course) => boolean) => {
+    const gone = courses.filter(doomed);
+    setCourses((prev) => prev.filter((c) => !doomed(c)));
+    removeCourseCodes(gone.map((c) => c.code));
+  };
+
+  const showMessage = (message: string) => {
+    setSuccessMessage(message);
+    setTimeout(() => setSuccessMessage(null), 5000);
+  };
 
   return (
     <div className="app" dir="rtl">
@@ -190,11 +98,12 @@ const AppContent: React.FC = () => {
         {currentView === 'timetable' ? (
           <>
             <AppPromo />
-            <Announcements />
+            <Announcements onShowUniversities={() => setShowImport(true)} />
             <HeroSection
               hasCourses={courses.length > 0}
               onOpenOfferedCourses={() => setShowOfferedCoursesModal(true)}
               onAddCourse={() => setShowAddCourseModal(true)}
+              onImport={() => setShowImport(true)}
             />
             {successMessage && (
               <div className="qs-alert qs-alert-success" role="status">
@@ -207,6 +116,17 @@ const AppContent: React.FC = () => {
               isOpen={showOfferedCoursesModal}
               onClose={() => setShowOfferedCoursesModal(false)}
             />
+            {showImport && (
+              <GuestImport
+                courses={courses}
+                onClose={() => setShowImport(false)}
+                onImported={(next) => setCourses(next)}
+                onShowCourses={() => {
+                  setShowImport(false);
+                  setShowOfferedCoursesModal(true);
+                }}
+              />
+            )}
             <AddCourseModal
               isOpen={showAddCourseModal}
               onClose={() => setShowAddCourseModal(false)}
@@ -214,13 +134,11 @@ const AppContent: React.FC = () => {
                 // Add __originalIndex to manually added courses so they appear at the end
                 const courseWithIndex = {
                   ...course,
-                  __originalIndex: 999999 + (courses.length || 0) // High number to ensure they appear after extracted courses
+                  __originalIndex: MANUAL_FROM + (courses.length || 0) // High number to ensure they appear after extracted courses
                 };
                 setCourses((prev) => [...prev, courseWithIndex]);
                 setShowAddCourseModal(false);
-                const message = `تمت إضافة المقرر "${course.code}" بنجاح. تجده في قائمة المقررات المطروحة.`;
-                setSuccessMessage(message);
-                setTimeout(() => setSuccessMessage(null), 5000);
+                showMessage(`تمت إضافة المقرر "${course.code}" بنجاح. تجده في قائمة المقررات المطروحة.`);
               }}
             />
             <div className="qs-main">
@@ -228,7 +146,11 @@ const AppContent: React.FC = () => {
                 <TimetableGrid />
               </div>
               <div className="qs-main-courses">
-                <CourseList courses={courses} />
+                <CourseList
+                  courses={courses}
+                  onDeleteCourse={(code) => deleteCourses((c) => codeKey(c.code) === codeKey(code))}
+                  onDeleteAll={(scope) => deleteCourses((c) => scope === 'all' || !isManualCourse(c))}
+                />
               </div>
             </div>
           </>

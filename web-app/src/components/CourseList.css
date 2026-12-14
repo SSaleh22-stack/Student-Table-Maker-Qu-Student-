@@ -129,6 +129,42 @@
   background: #FFFCF8;
 }
 
+/* The course's row: its name (opens and closes it) and the delete button */
+.qs-group-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.qs-group-head .qs-group-header {
+  flex: 1;
+  min-width: 0;
+}
+
+.qs-group-delete {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--qs-muted);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.qs-group-delete:hover {
+  background: var(--qs-danger-soft);
+  color: var(--qs-danger);
+}
+
+.qs-delete-all {
+  margin-inline-start: auto;
+}
+
 .qs-group-header {
   width: 100%;
   min-height: 48px;

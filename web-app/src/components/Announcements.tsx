@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import Icon, { IconName } from './Icon';
+import { WEB_UNIVERSITIES } from '../lib/guestImport';
 import './Announcements.css';
 
 const TELEGRAM_URL = 'https://t.me/qu4611';
@@ -18,7 +19,13 @@ interface Slide {
   contact?: boolean;
   /** Show the "follow us on X" button */
   followX?: boolean;
+  /** Show «عرض الجامعات» (opens the import's university list) */
+  universities?: boolean;
 }
+
+/** The universities the slide names after QU */
+const SOME_OTHERS = WEB_UNIVERSITIES.filter((u) => u.id !== 'qu').slice(0, 2);
+const OTHERS_COUNT = WEB_UNIVERSITIES.length - 1;
 
 /** Time each announcement stays before moving to the next. */
 const SLIDE_MS = 5000;
@@ -27,7 +34,7 @@ const SLIDE_MS = 5000;
  * "إعلانات": announcements that move to the next one by themselves (same as the mobile app).
  * Add or edit slides in `slides` below.
  */
-const Announcements: React.FC = () => {
+const Announcements: React.FC<{ onShowUniversities?: () => void }> = ({ onShowUniversities }) => {
   const { language } = useLanguage();
   const isAr = language === 'ar';
   const [index, setIndex] = useState(0);
@@ -43,12 +50,16 @@ const Announcements: React.FC = () => {
       text: isAr ? 'آخر الأخبار والتحديثات أولاً بأول' : 'News and updates as they happen',
       followX: true,
     },
+    // Every university the import can read without signing in (lib/guestImport.ts)
     {
       id: 'universities',
       icon: 'university',
       title: isAr ? 'الجامعات المدعومة' : 'Supported universities',
-      text: isAr ? 'جامعة القصيم' : 'Qassim University',
+      text: isAr
+        ? `جامعة القصيم و${OTHERS_COUNT} ${OTHERS_COUNT <= 10 ? 'جامعات وكليات أخرى' : 'جامعة وكلية أخرى'}، منها ${SOME_OTHERS.map((u) => u.name).join(' و')}`
+        : `Qassim University and ${OTHERS_COUNT} more universities and colleges, including ${SOME_OTHERS.map((u) => u.nameEn).join(', ')}`,
       tag: isAr ? 'مدعومة' : 'Supported',
+      universities: true,
     },
     {
       id: 'add-university',
@@ -126,6 +137,14 @@ const Announcements: React.FC = () => {
                   {isAr ? 'تابعنا' : 'Follow'}
                   <span className="qs-news-handle" dir="ltr">@QUStud</span>
                 </a>
+              </div>
+            )}
+            {s.universities && onShowUniversities && (
+              <div className="qs-news-actions">
+                <button type="button" className="qs-news-btn" onClick={onShowUniversities}>
+                  <Icon name="university" size={16} />
+                  {isAr ? 'عرض الجامعات' : 'See them all'}
+                </button>
               </div>
             )}
             {s.contact && (

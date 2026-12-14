@@ -52,3 +52,14 @@
 .confirm-footer .qs-btn {
   flex: 1;
 }
+
+/* «حذف الكل» (DeleteAllDialog.tsx) */
+.confirm-icon.is-danger {
+  background: var(--qs-danger-soft);
+  color: var(--qs-danger);
+  box-shadow: inset 0 0 0 1px #F5C2BD;
+}
+
+.confirm-footer.is-stacked {
+  flex-direction: column;
+}

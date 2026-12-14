@@ -8,11 +8,11 @@ interface HeroSectionProps {
   hasCourses: boolean;
   onOpenOfferedCourses: () => void;
   onAddCourse: () => void;
+  /** Opens «استيراد المقررات»: the offered courses of a major, without signing in */
+  onImport: () => void;
 }
 
-const STUDENT_PORTAL_URL = 'https://stu-gate.qu.edu.sa/';
-
-const HeroSection: React.FC<HeroSectionProps> = ({ hasCourses, onOpenOfferedCourses, onAddCourse }) => {
+const HeroSection: React.FC<HeroSectionProps> = ({ hasCourses, onOpenOfferedCourses, onAddCourse, onImport }) => {
   const { t, language } = useLanguage();
   const { timetable } = useTimetable();
   const isAr = language === 'ar';
@@ -33,18 +33,14 @@ const HeroSection: React.FC<HeroSectionProps> = ({ hasCourses, onOpenOfferedCour
     return { uniqueCourses, conflicts, totalHours };
   }, [timetable]);
 
-  const openPortal = () => {
-    window.open(STUDENT_PORTAL_URL, '_blank', 'noopener');
-  };
-
   return (
     <section className="qs-hero qs-card">
       <div className="qs-hero-text">
         <h1 className="qs-hero-title">{isAr ? 'لنبنِ جدولك الأسبوعي' : "Let's build your week"}</h1>
         <p className="qs-hero-desc">
           {isAr
-            ? 'أضف «الإشارة المرجعية» إلى متصفحك، ثم افتح صفحة «المقررات المطروحة وفق الخطة» في بوابة الطالب واضغط عليها لاستخراج المقررات. بعدها اختر شعبة لكل مقرر وستظهر مباشرة في جدولك.'
-            : 'Add the bookmarklet to your browser, open “Offered Courses According to Plan” on the student portal and tap it to extract your courses. Then pick a section for each course and it appears on your timetable.'}
+            ? 'اختر جامعتك وتخصصك، ونجلب المقررات المطروحة من موقع الجامعة بدون تسجيل الدخول. بعدها اختر شعبة لكل مقرر وستظهر مباشرة في جدولك.'
+            : 'Choose your university and major, and we bring its offered courses from the university website, no sign-in needed. Then pick a section for each course and it appears on your timetable.'}
         </p>
         <div className="qs-hero-actions">
           {hasCourses ? (
@@ -53,24 +49,19 @@ const HeroSection: React.FC<HeroSectionProps> = ({ hasCourses, onOpenOfferedCour
               {t.offeredCourses}
             </button>
           ) : (
-            <a href="./bookmarklet.html" className="qs-btn qs-btn-primary qs-btn-lg">
+            <button type="button" className="qs-btn qs-btn-primary qs-btn-lg" onClick={onImport}>
               <Icon name="download" size={20} />
-              {isAr ? 'إعداد الإشارة المرجعية' : 'Set up the bookmarklet'}
-            </a>
+              {isAr ? 'استيراد المقررات' : 'Import courses'}
+            </button>
           )}
           <button type="button" className="qs-btn qs-btn-soft qs-btn-lg" onClick={onAddCourse}>
             <Icon name="plus" size={20} />
             {isAr ? 'إضافة مقرر يدوياً' : 'Add course manually'}
           </button>
-          {hasCourses ? (
-            <a href="./bookmarklet.html" className="qs-btn qs-btn-text qs-btn-lg">
+          {hasCourses && (
+            <button type="button" className="qs-btn qs-btn-text qs-btn-lg" onClick={onImport}>
               <Icon name="download" size={18} />
-              {isAr ? 'الإشارة المرجعية' : 'Bookmarklet'}
-            </a>
-          ) : (
-            <button type="button" className="qs-btn qs-btn-text qs-btn-lg" onClick={openPortal}>
-              <Icon name="externalLink" size={18} />
-              {isAr ? 'بوابة الطالب' : 'Student portal'}
+              {isAr ? 'استيراد المقررات' : 'Import courses'}
             </button>
           )}
         </div>

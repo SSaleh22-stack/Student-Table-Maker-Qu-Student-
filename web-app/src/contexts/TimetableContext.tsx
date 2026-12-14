@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import { Course, TimetableEntry, Exam } from '../types';
+import { examKey, examText } from '../lib/courseTheme';
+import { codeKey } from '../lib/courseList';
 
 export interface ConflictInfo {
   type: 'schedule' | 'exam-period';
@@ -13,6 +15,8 @@ interface TimetableContextType {
   addCourse: (course: Course, skipConfirmation?: boolean, forceAddWithConflict?: boolean) => boolean; // Returns true if added, false if conflict
   removeCourse: (courseId: string) => void;
   removeAllCourses: () => void; // Remove all courses from timetable
+  /** Removes every section of these courses (by code) from the timetable */
+  removeCourseCodes: (codes: string[]) => void;
   hasConflict: (course: Course) => boolean;
   getConflictInfo: (course: Course) => ConflictInfo | null; // Returns conflict details
   isInTimetable: (courseId: string) => boolean;
@@ -57,8 +61,9 @@ const checkExamConflict = (exam1: Exam, exam2: Exam): boolean => {
  * Check if two exams have the same period (exam period conflict - warn only)
  */
 const checkExamPeriodConflict = (exam1: Exam, exam2: Exam): boolean => {
-  // Same exam period (date field contains period number)
-  return !!(exam1.date && exam2.date && exam1.date === exam2.date);
+  // QU: the same exam period (the date field holds its number); elsewhere the same date and start time
+  const a = examKey(exam1);
+  return !!a && a === examKey(exam2);
 };
 
 /**
@@ -204,7 +209,7 @@ const getConflictDetails = (course: Course, timetable: TimetableEntry[], exclude
         return {
           type: 'exam-period',
           conflictingCourse: existingCourse,
-          details: `Same exam period (${course.finalExam.date}) with ${existingCourse.code}`,
+          details: `Same exam time (${examText(course.finalExam, 'en')}) with ${existingCourse.code}`,
           canProceed: true, // Warn only - allow with confirmation
         };
       }
@@ -373,6 +378,11 @@ export const TimetableProvider: React.FC<{ children: ReactNode }> = ({ children 
     setTimetable([]);
   }, []);
 
+  const removeCourseCodes = useCallback((codes: string[]) => {
+    const doomed = new Set(codes.map(codeKey));
+    if (doomed.size) setTimetable((prev) => prev.filter((entry) => !doomed.has(codeKey(entry.course.code))));
+  }, []);
+
   const hasConflict = useCallback((course: Course): boolean => {
     // If course is already in timetable, it can't conflict with itself
     if (isInTimetable(course.id)) {
@@ -425,6 +435,7 @@ export const TimetableProvider: React.FC<{ children: ReactNode }> = ({ children 
     addCourse,
     removeCourse,
     removeAllCourses,
+    removeCourseCodes,
     hasConflict,
     getConflictInfo,
     isInTimetable,

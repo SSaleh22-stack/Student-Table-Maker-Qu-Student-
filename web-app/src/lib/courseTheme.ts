@@ -69,18 +69,67 @@ export const hasSchedule = (course: { days: string[]; startTime: string; endTime
 export const noTimeLabel = (language: Language): string =>
   language === 'ar' ? 'بدون وقت محدد' : 'No set time';
 
+const HIJRI_MONTHS = ['محرم', 'صفر', 'ربيع الأول', 'ربيع الآخر', 'جمادى الأولى', 'جمادى الآخرة', 'رجب', 'شعبان', 'رمضان', 'شوال', 'ذو القعدة', 'ذو الحجة'];
+const HIJRI_MONTHS_EN = ['Muharram', 'Safar', 'Rabi al-Awwal', 'Rabi al-Thani', 'Jumada al-Ula', 'Jumada al-Akhirah', 'Rajab', 'Shaban', 'Ramadan', 'Shawwal', 'Dhu al-Qadah', 'Dhu al-Hijjah'];
+const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+type ExamLike = { date?: string; day?: string; startTime?: string; endTime?: string };
+
 /**
- * Final exam text. The portal only gives an exam period number, so when a period
- * exists we show just that (never a guessed time).
+ * QU's portal gives an exam period number ("2"); other universities' pages give the exam's date,
+ * yyyy-mm-dd, Hijri when the year is below 1600 ("1449-01-09"), as the app reads them.
  */
-export const formatExam = (
-  exam: { date?: string; day?: string; startTime?: string; endTime?: string } | undefined,
-  t: DayNames,
-  language: Language
-): string | null => {
+export const isDatedExam = (exam?: ExamLike): boolean => /^\d{4}-\d{2}-\d{2}$/.test(exam?.date?.trim() ?? '');
+
+/** "1449-01-09" → "9 محرم 1449هـ", "2027-04-29" → "29 أبريل 2027" */
+export const formatExamDate = (date: string, language: Language): string => {
+  const [y, m, d] = date.trim().split('-').map(Number);
+  if (!y || !m || !d) return date;
+  const en = language === 'en';
+  if (y < 1600) return en ? `${d} ${HIJRI_MONTHS_EN[m - 1] ?? m} ${y} AH` : `${d} ${HIJRI_MONTHS[m - 1] ?? m} ${y}هـ`;
+  return en ? `${d} ${MONTHS_EN[m - 1] ?? m} ${y}` : `${d} ${MONTHS[m - 1] ?? m} ${y}`;
+};
+
+/** "14:00" → "2:00 م" / "2:00 PM" */
+const clock12 = (time: string, language: Language): string => {
+  const [h, m] = time.split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return time;
+  const pm = h >= 12;
+  const hour = h % 12 || 12;
+  const mark = language === 'en' ? (pm ? 'PM' : 'AM') : pm ? 'م' : 'ص';
+  return `${hour}:${String(m).padStart(2, '0')} ${mark}`;
+};
+
+/** A final exam as words: QU's period ("الفترة 2"), or a date with its time ("9 محرم 1449هـ، 2:00 م"). */
+export const examText = (exam: ExamLike | undefined, language: Language): string | null => {
+  const date = exam?.date?.trim();
+  if (!date) return null;
+  if (!isDatedExam(exam)) return language === 'en' ? `Period ${date}` : `الفترة ${date}`;
+  const time = exam?.startTime
+    ? exam.endTime
+      ? `${clock12(exam.startTime, language)} – ${clock12(exam.endTime, language)}`
+      : clock12(exam.startTime, language)
+    : '';
+  return `${formatExamDate(date, language)}${time ? (language === 'en' ? ', ' : '، ') + time : ''}`;
+};
+
+/** What makes two final exams fall at the same time: QU's period, or a date with its start time. */
+export const examKey = (exam?: ExamLike): string | null => {
+  const date = exam?.date?.trim();
+  if (!date) return null;
+  return isDatedExam(exam) ? `${date} ${exam?.startTime ?? ''}`.trim() : date;
+};
+
+/**
+ * Final exam text. QU's portal only gives an exam period number, so when a period exists we show
+ * just that (never a guessed time); other universities give a date.
+ */
+export const formatExam = (exam: ExamLike | undefined, t: DayNames, language: Language): string | null => {
   if (!exam) return null;
   if (exam.date) {
-    return language === 'ar' ? `الفترة ${exam.date}` : `Period ${exam.date}`;
+    const text = examText(exam, language);
+    return isDatedExam(exam) && exam.day ? `${formatDays([exam.day], t, language)} ${text}` : text;
   }
   if (exam.day && exam.startTime && exam.endTime) {
     return `${formatDays([exam.day], t, language)} · ${exam.startTime} – ${exam.endTime}`;

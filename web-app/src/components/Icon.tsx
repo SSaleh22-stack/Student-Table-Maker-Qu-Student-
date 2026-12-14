@@ -38,7 +38,13 @@ export type IconName =
   | 'user'
   | 'clock'
   | 'sliders'
-  | 'bell';
+  | 'bell'
+  | 'arrowBack'
+  | 'info'
+  | 'refresh'
+  | 'cloud'
+  | 'wifiOff'
+  | 'layers';
 
 const paths: Record<IconName, React.ReactNode> = {
   calendar: (
@@ -193,6 +199,18 @@ const paths: Record<IconName, React.ReactNode> = {
     </>
   ),
   sliders: <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />,
+  // Points to the start of the line: right in Arabic (flipped by .qs-flip-ltr in English)
+  arrowBack: <path d="M5 12h14M13 6l6 6-6 6" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4M12 8h.01" />
+    </>
+  ),
+  refresh: <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5" />,
+  cloud: <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />,
+  wifiOff: <path d="M1 1l22 22M16.72 11.06A10.94 10.94 0 0 1 19 12.55M5 12.55a10.94 10.94 0 0 1 5.17-2.39M10.71 5.05A16 16 0 0 1 22.58 9M1.42 9a15.91 15.91 0 0 1 4.7-2.88M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01" />,
+  layers: <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />,
 };
 
 interface IconProps {

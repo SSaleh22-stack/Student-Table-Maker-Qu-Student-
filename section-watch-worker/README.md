@@ -20,6 +20,15 @@ The app's «بدون تسجيل الدخول» import reads stu-gate's public gu
 - **First run:** after a deploy, the first copies appear within minutes, and a full cycle takes about a day.
 - **Local test:** `npx wrangler dev --var BACKUP_STEP_MS:1000` runs the jobs a second apart.
 
+## The website's import
+
+The website (qustudent.net) imports a major's offered courses without signing in, like the app. A browser can't read the universities' pages from another site, so it asks this Worker (`src/offered.js`):
+
+- **What's read:** a university's public «المقررات المطروحة» page, right when a student asks: the campus and degree lists, the majors, a major's sections for a term, its study plan, and (King Saud University) the chosen sections' times. Every university in `mobile-app/src/lib/portal/universities.ts` but Prince Sattam's, with the app's own readers. Six refuse this Worker (checked 14 December 2026: King Saud, Bisha, Vision, Al-Rayan and the Royal Commission drop connections from Cloudflare, also from its Middle East locations; Majmaah shows a bot check), so the website hides them (`web-app/src/lib/guestImport.ts` WEB_HIDDEN).
+- **Kind to the universities:** one `Offered` Durable Object per university reads in turn on one guest session (as the app does on a phone) and keeps each answer in memory for a few minutes (lists 30, sections 3, plans 360, times 10), sharing a read in progress, so many students choosing the same major cost the university one read.
+- **What's served:** `GET /v1/offered/lists|majors|courses|plan|times` (`src/offered.js` lists the fields). Only qustudent.net, its github.io address and `http://localhost` may read them, or the backup routes, from a browser (`src/web.js`). 60 requests per minute from one IP address.
+- **QU's backup:** when stu-gate can't be read, the website offers the backup copy (`/v1/backup/…`), as the app does.
+
 ## One-time setup
 
 Run these from this folder. If PowerShell says running scripts is disabled, type `npm.cmd` and `npx.cmd` instead.
@@ -53,6 +62,6 @@ The secrets of the earlier watch, which read the signed-in page (`SESSION_KEY`, 
 
 ## Limits
 
-- 20 requests per minute from one IP address to the app routes (`wrangler.toml`).
+- 20 requests per minute from one IP address to the app routes, 60 to the website's import routes (`wrangler.toml`).
 - One check per phone every 5 minutes, or every 15 after 6 failures in a row. A check the app asks for runs at most once a minute. A page is read from QU at most once every 4 minutes, whatever the number of phones.
 - Up to 20 watched courses per phone.

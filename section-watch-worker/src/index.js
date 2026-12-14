@@ -19,6 +19,9 @@
  *   /v1/stop    → { ok: true }                    (deletes everything kept for the phone)
  *   /v1/swaps/… → «تبديل الشعب», section swap requests per campus (./swaps.js)
  * Errors: { ok: false, error: 'bad-request' | 'busy' }
+ * Public GET routes, also readable from the website (qustudent.net, CORS: ./web.js):
+ *   /v1/backup/…  → the offered courses backup copy (./backup.js)
+ *   /v1/offered/… → the website's no-sign-in import: a university's public page read now (./offered.js)
  * Apps from before the public page sent a portal session instead of a source: they get 'idle'.
  *
  * Secret: EXPO_ACCESS_TOKEN (optional). See README.md.
@@ -29,9 +32,11 @@ import { displayCode } from '../../mobile-app/src/lib/courseCode.ts';
 import { cleanSource, cleanWatches, sourceKey, watchedCodes } from '../../mobile-app/src/lib/sectionWatch.ts';
 import { backupRoute } from './backup.js';
 import { applyRead, samePage, SLOW_AFTER } from './check.js';
+import { offeredRoute } from './offered.js';
 import { isPushToken, sendPush } from './push.js';
 import { sha256Hex } from './secret.js';
 import { swapRoute } from './swaps.js';
+import { preflight, withCors } from './web.js';
 
 const INTERVAL_MS = 5 * 60_000;
 /** After several failed reads in a row (QU down), read less often. */
@@ -161,6 +166,7 @@ export class Watcher extends DurableObject {
 }
 
 export { Backup } from './backup.js';
+export { Offered } from './offered.js';
 export { Pages } from './pages.js';
 export { Swaps } from './swaps.js';
 
@@ -172,13 +178,25 @@ export default {
 
   async fetch(request, env) {
     const url = new URL(request.url);
-    // The offered courses backup: public, read-only, for the app's no-sign-in import (./backup.js).
+    const origin = request.headers.get('Origin');
+    const isPublic = url.pathname.startsWith('/v1/backup/') || url.pathname.startsWith('/v1/offered/');
+    if (request.method === 'OPTIONS' && isPublic) return preflight(origin);
+    // The offered courses backup: public, read-only, for the no-sign-in import (./backup.js).
     if (request.method === 'GET' && url.pathname.startsWith('/v1/backup/')) {
       if (env.LIMITER) {
         const { success } = await env.LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'unknown' });
-        if (!success) return json({ ok: false, error: 'busy' }, 429);
+        if (!success) return withCors(json({ ok: false, error: 'busy' }, 429), origin);
       }
-      return (await backupRoute(url, env)) ?? json({ ok: false, error: 'not-found' }, 404);
+      return withCors((await backupRoute(url, env)) ?? json({ ok: false, error: 'not-found' }, 404), origin);
+    }
+    // The website's no-sign-in import: a university's public page, read now (./offered.js).
+    if (request.method === 'GET' && url.pathname.startsWith('/v1/offered/')) {
+      const limiter = env.WEB_LIMITER ?? env.LIMITER;
+      if (limiter) {
+        const { success } = await limiter.limit({ key: request.headers.get('CF-Connecting-IP') ?? 'unknown' });
+        if (!success) return withCors(json({ ok: false, error: 'busy' }, 429), origin);
+      }
+      return withCors((await offeredRoute(url, env)) ?? json({ ok: false, error: 'not-found' }, 404), origin);
     }
     const swap = /^\/v1\/swaps\/([a-z]+)$/.exec(url.pathname);
     if (request.method !== 'POST' || (!swap && !['/v1/watch', '/v1/status', '/v1/stop'].includes(url.pathname))) {

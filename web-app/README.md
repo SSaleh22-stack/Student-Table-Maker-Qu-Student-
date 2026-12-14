@@ -4,12 +4,11 @@ This is a standalone web application version of the Chrome extension that works 
 
 ## Features
 
-- ✅ Extract courses from QU student portal (via bookmarklet)
+- ✅ Import a major's offered courses without signing in, from 12 universities and colleges (six more are hidden: the server can't reach them, see `WEB_HIDDEN` in `src/lib/guestImport.ts`)
 - ✅ Build visual timetables
 - ✅ Course review autofill helper
 - ✅ Works on iPad, iPhone, and desktop browsers
 - ✅ No installation required - just open in browser
-- ✅ Auto-extract courses using bookmarklet (works like Chrome extension!)
 
 ## How to Use on iPad
 
@@ -20,16 +19,22 @@ This is a standalone web application version of the Chrome extension that works 
    - Select "Add to Home Screen"
    - The app will work like a native app
 
-## Auto-Extract Courses with Bookmarklet
+## Import Courses Without Signing In
 
-**NEW!** You can now automatically extract courses just like the Chrome extension!
+«استيراد المقررات» works like the app's «بدون تسجيل الدخول» import:
 
-1. **Set up the bookmarklet** (see `BOOKMARKLET_INSTRUCTIONS.md`)
-2. **Go to QU portal** course page
-3. **Click the bookmarklet** - it extracts all courses automatically
-4. **Open the web app** - courses are automatically loaded!
+1. **Choose the university** from the logo grid (QU first, then the one used last time)
+2. **Choose the campus, degree, major and term**, then «جلب المقررات»
+3. **Tick courses from the study plan** by level, or import them all
+4. **Pick a section for each course** in «المقررات المطروحة»
 
-The bookmarklet saves data to localStorage, which the web app reads automatically.
+A browser can't read the universities' pages from this site, so the QU Student server
+(`section-watch-worker`, `src/offered.js`) reads them right then with the app's own readers.
+The university list, its logos and the plan helpers come from `mobile-app/src/lib/portal`
+(`src/lib/guestImport.ts`). See `TROUBLESHOOTING.md`.
+
+The old bookmarklet is gone. `public/bookmarklet-code.js` stays only so a bookmark saved
+before shows a note pointing here.
 
 ## Setup Instructions
 

@@ -22,6 +22,16 @@ export default defineConfig({
   server: {
     host: '0.0.0.0', // Allow access from network (for iPad on same network)
     port: 3000,
+    // The import shares the app's university list, readers' types and logos (src/lib/guestImport.ts):
+    // only those folders outside web-app are served.
+    fs: {
+      allow: [
+        __dirname,
+        resolve(__dirname, '../mobile-app/src/lib/portal'),
+        resolve(__dirname, '../mobile-app/src/lib/types.ts'),
+        resolve(__dirname, '../mobile-app/assets/universities'),
+      ],
+    },
   },
 });
 
