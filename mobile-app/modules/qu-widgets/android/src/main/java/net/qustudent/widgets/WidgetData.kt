@@ -105,6 +105,9 @@ object WidgetStore {
     prefs(c).edit().putString(SNAPSHOT, json).apply()
   }
 
+  /** A change to this key changes what the car screens show (the snapshot or the widget ticks). */
+  fun isDataKey(key: String?): Boolean = key == null || key == SNAPSHOT || key == PENDING
+
   /** For screens open while the app saves a new snapshot (the Android Auto screen, car/). */
   fun listen(c: Context, l: SharedPreferences.OnSharedPreferenceChangeListener) =
     prefs(c).registerOnSharedPreferenceChangeListener(l)

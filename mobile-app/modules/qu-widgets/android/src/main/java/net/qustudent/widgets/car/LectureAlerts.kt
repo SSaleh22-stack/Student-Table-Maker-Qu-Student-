@@ -129,9 +129,10 @@ object LectureAlerts {
       b.setContentIntent(PendingIntent.getActivity(c, 7310, it, flags))
     }
 
+    // The car lays the alert out in the phone's language: keep its lines in the app's direction.
     val car = CarAppExtender.Builder()
-      .setContentTitle(title)
-      .setContentText(text)
+      .setContentTitle(x.d(title))
+      .setContentText(x.d(text))
       .setSmallIcon(small)
       .setImportance(NotificationManager.IMPORTANCE_HIGH)
     if (l.room.isNotEmpty()) {
@@ -142,7 +143,7 @@ object LectureAlerts {
       val nav = Intent(ACTION_NAVIGATE)
         .setComponent(ComponentName(c, QuCarAppService::class.java))
         .putExtra(EXTRA_ROOM, l.room)
-      car.addAction(R.drawable.qw_car_nav, x.navigateShort, CarPendingIntent.getCarApp(c, 7312, nav, PendingIntent.FLAG_UPDATE_CURRENT))
+      car.addAction(R.drawable.qw_car_nav, x.d(x.navigateShort), CarPendingIntent.getCarApp(c, 7312, nav, PendingIntent.FLAG_UPDATE_CURRENT))
     }
     b.extend(car.build())
     try {

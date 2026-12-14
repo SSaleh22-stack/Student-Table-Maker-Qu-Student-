@@ -1,5 +1,10 @@
 package net.qustudent.widgets.car
 
+import android.content.res.Resources
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.view.View
 import net.qustudent.widgets.Txt
 import net.qustudent.widgets.dayKey
 import java.time.Instant
@@ -7,15 +12,38 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-/** Car screen text in the app's language (Arabic or English), on top of the widgets' (Txt). */
+/**
+ * Car screen text in the app's language (Arabic or English), on top of the widgets' (Txt).
+ *
+ * Android Auto lays the screen out in the phone's language, not the app's: on a phone set to English
+ * an Arabic line is laid out left to right, so its parts come out in the wrong order ("CS 101 · مبنى 5",
+ * times, counts). Every line the car shows goes through [d], which keeps it in the app's direction.
+ */
 internal class CarTxt(val ar: Boolean) {
   val x = Txt(ar)
   private fun t(a: String, e: String) = if (ar) a else e
 
-  // Tabs
+  /**
+   * A line kept in the app's direction (right to left in Arabic) whatever the car's direction: wrapped
+   * in a Unicode isolate (RLI or LRI … PDI). Spans (colours, icons) are kept.
+   */
+  fun d(s: CharSequence): CharSequence {
+    if (s.isEmpty()) return s
+    val open = if (ar) RLI else LRI
+    if (s is Spanned) return SpannableStringBuilder().append(open).append(s).append(PDI)
+    return "$open$s$PDI"
+  }
+
+  /**
+   * The car lays out the other way round from the app (an English phone with the app in Arabic, or the
+   * reverse): the tabs are then put in the app's reading order, so المحاضرات sits on the right.
+   */
+  val mirrored: Boolean get() = carRtl() != ar
+
+  // Tabs. Their titles never change while the car screen is open: Android Auto counts a tab bar with a
+  // changed title as a new screen, and closes the app after five.
   val lecturesTab get() = t("المحاضرات", "Lectures")
   val tasksTab get() = t("المهام", "Tasks")
-  fun tasksTab(n: Int) = if (n > 0) t("المهام · $n", "Tasks · $n") else tasksTab
   val calendarTab get() = t("التقويم", "Calendar")
   val notebooksTab get() = t("المذكرات", "Notebooks")
 
@@ -105,6 +133,8 @@ internal class CarTxt(val ar: Boolean) {
   fun startsIn(days: Long) = t("تبدأ ${inDays(days)}", "Starts ${inDays(days)}")
   fun endsOn(end: LocalDate) = t("حتى ${day(end)}", "Until ${day(end)}")
   val noEvents get() = t("لا مواعيد قادمة في التقويم", "Nothing coming up in the calendar")
+  /** The snapshot came from an app version that doesn't write the car's calendar and notebooks. */
+  val openAppForCalendar get() = t("افتح التطبيق مرة ليظهر التقويم هنا", "Open the app once to see the calendar here")
 
   // Notebooks
   fun pages(n: Int): String = if (!ar) (if (n == 1) "1 page" else "$n pages") else when (n) {
@@ -120,7 +150,10 @@ internal class CarTxt(val ar: Boolean) {
   val previous get() = t("السابقة", "Previous")
   val next get() = t("التالية", "Next")
   val noNotebooks get() = t("لا مذكرات بعد", "No notebooks yet")
-  val noPageImages get() = t("افتح المذكرة في التطبيق مرة لتظهر صفحاتها هنا", "Open the notebook in the app once to see its pages here")
+  val openAppForNotebooks get() = t("افتح التطبيق مرة لتظهر مذكراتك هنا", "Open the app once to see your notebooks here")
+  /** The app saves page pictures for the car when it starts and when it goes to the background. */
+  val noPageImages get() = t("افتح التطبيق مرة لتظهر صفحات المذكرة هنا", "Open the app once to see this notebook's pages here")
+  val somethingWrong get() = t("تعذّر عرض هذه الصفحة", "Couldn't show this page")
 
   /** "اليوم" / "أمس" / "الأحد" / "7 ديسمبر" for an ISO time. */
   fun whenChanged(iso: String, today: LocalDate): String {
@@ -145,3 +178,14 @@ internal class CarTxt(val ar: Boolean) {
   /** 4 → "4", 4.5 → "4.5" */
   private fun num(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else "%.1f".format(java.util.Locale.ROOT, v)
 }
+
+private const val RLI = '\u2067'
+private const val LRI = '\u2066'
+private const val PDI = '\u2069'
+
+/**
+ * Whether Android Auto draws right to left. It follows the phone's language (the system's, not a
+ * per-app language the student may have picked for QU Student).
+ */
+internal fun carRtl(): Boolean =
+  TextUtils.getLayoutDirectionFromLocale(Resources.getSystem().configuration.locales[0]) == View.LAYOUT_DIRECTION_RTL

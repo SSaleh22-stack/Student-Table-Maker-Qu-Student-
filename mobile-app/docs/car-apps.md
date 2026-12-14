@@ -13,12 +13,35 @@ without opening the app. Holidays and the academic calendar are respected the sa
 | Lecture details (tap) | Time and state, room and instructor, absences (from the absence calculator, coloured by its level), tasks due for the course, the course's big tile. Navigate, and the course's tasks. | Information screen with the same items and Navigate. |
 | Exam period | During the calendar's final exams: each course with its exam period from the portal (the portal gives a period number, not a date or hall). | Same. |
 | Holiday | The holiday's name and "تعود الدراسة … · بعد 9 أيام". | Same, as the list's empty message. |
-| **المهام · N** | Overdue, today's and tomorrow's open tasks (the count is in the tab's title). A tap ticks a task off; it stays as "تمّت · اضغط مرة أخرى للتراجع" until the car screen closes. A timer icon for quizzes, a sheet for homework (guessed from the title). Tasks with notes get a button that opens the notes, shown only while parked. | Same, without the notes (CarPlay has no parked mode). |
+| **المهام** | Overdue, today's and tomorrow's open tasks (no count in the tab's title: see below). A tap ticks a task off; it stays as "تمّت · اضغط مرة أخرى للتراجع" until the car screen closes. A timer icon for quizzes, a sheet for homework (guessed from the title). Tasks with notes get a button that opens the notes, shown only while parked. | Same, without the notes (CarPlay has no parked mode). |
 | **التقويم** | The academic calendar: closing soon (withdrawal, transfers…), going on now, coming up; a tap opens the event, and the final exams list each course's exam period. | Same. |
 | **المذكرات** | Only when `carNotebooks` is on (below): the notebooks changed last, read only. A notebook opens its pages, a page opens large with Previous and Next; opening works only while parked. | — (not allowed for driving-task apps) |
 
 Cars whose Android Auto is older than car API level 6 can't show tabs: they get the Lectures tab as one
 list. All text follows the app's language (Arabic or English).
+
+**Direction.** Android Auto and CarPlay lay the screen out in the *phone's* language, not the app's, and
+an app can't change that: on an English phone the rows' pictures stay on the left and text lines start
+on the left. What the app does about it:
+- Every line goes through `CarTxt.d` (Android) / `CarText.d` (iOS), which wraps it in a Unicode isolate
+  in the app's direction (RLI … PDI for Arabic), so its parts read in the right order ("مبنى 5 · CS 101",
+  times, counts).
+- When the car's direction differs from the app's, the tabs are listed in reverse, so المحاضرات sits on
+  the right for Arabic on an English phone. CarPlay opens on the lectures tab all the same (iOS 17+).
+- The notebook page's Next and Previous buttons sit on the side their arrows point to.
+
+**Fixed tab titles.** Android Auto treats a tab bar whose titles or icons changed as a new screen and
+closes the app after five, so the titles never change while the car screen is open (the tasks tab had a
+live count, "المهام · 3", which changed with every tick). CarPlay keeps the same titles.
+
+**Over-the-air updates must carry the car data.** The car reads the `car` part of the widget snapshot,
+which only app code from the car redesign on (8b8943c) writes. On 14 December 2026 the closed-test build
+28 (1.0.5) showed an empty calendar and «لا مذكرات بعد» because it ran the 12 December update (runtime
+1.0.5, built from a branch made before the redesign): the first launch wrote the car data, the update
+took over from the next launch and wrote snapshots without it. Never publish an update for a runtime
+from code older than that runtime's newest native build; giving each native build that changes what the
+JS must write its own version (runtime) avoids it. When `car` is missing, the calendar and notebooks tabs
+now say «افتح التطبيق مرة …» instead of "nothing coming up".
 
 **Before-lecture alert** (More › Settings › "نبّهني قبل كل محاضرة", off by default): 15 minutes before
 each lecture, a notification with the time, the room and a Navigate button, on the phone and in the car.
@@ -30,7 +53,7 @@ once CarPlay is on). Android may deliver it a few minutes late when the phone do
 | --- | --- |
 | Car data in the snapshot | `src/lib/carData.ts` (tests: `tests/lib/carData.test.ts`) |
 | Android Auto | `modules/qu-widgets/android/src/main/java/net/qustudent/widgets/car/` |
-| Notebook page pictures (Android) | `src/notebook/export/carPages.ts` → `notebooks/<id>/car/<n>.png` |
+| Notebook page pictures (Android) | `src/notebook/export/carPages.ts` → `notebooks/<id>/car/<n>.png` (shown at most 256 px in grids, 480 px opened; `CarArt` sizes) |
 | CarPlay scene | `modules/qu-widgets/ios/CarPlaySceneDelegate.swift` |
 | Before-lecture alert | `car/LectureAlerts.kt` (Android), `src/lib/lectureAlerts.ts` (iOS) |
 | On/off switches | `plugins/withCarApps.ts`, set in `app.json` |
