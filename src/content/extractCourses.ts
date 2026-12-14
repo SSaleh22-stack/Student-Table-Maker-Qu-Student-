@@ -671,7 +671,7 @@ function extractFromSectionCards(doc: Document): Course[] {
             statusText: text(f.get('stT')) || text(f.get('st')) || f.get('st')?.className || '',
             instructor: inputValue(f.get('instructor')),
             examPeriod: inputValue(f.get('examPeriod') ?? Array.from(f.entries()).find(([name]) => /exam/i.test(name))?.[1]),
-            sectionDetails: inputValue(f.get('section')),
+            sectionDetails: inputValue(f.get('section')) || shownSectionDetails(row),
           })
         );
       } catch (error) {
@@ -681,6 +681,44 @@ function extractFromSectionCards(doc: Document): Course[] {
 
   console.log(`New layout: extracted ${courses.length} sections`);
   return courses;
+}
+
+/** One class time as a section card shows it: its day numbers ("4", "3 5"), "08:00 ص - 09:40 ص", its room. */
+export interface ShownSlot {
+  days: string;
+  time: string;
+  room?: string;
+}
+
+/**
+ * The shown class times in the hidden field's own format: "4 @t 08:00 ص - 09:40 ص @r 1076 @n 2 @t …".
+ * A slot without days or a time is left out.
+ */
+export function detailsOfShownSlots(slots: ShownSlot[]): string {
+  return slots
+    .map(s => ({ days: oneSpace(s.days), time: oneSpace(s.time), room: oneSpace(s.room || '') }))
+    .filter(s => s.days && /\d{1,2}:\d{2}\s*\S*\s*-\s*\d{1,2}:\d{2}/.test(s.time))
+    .map(s => `${s.days} @t ${s.time}${s.room ? ` @r ${s.room}` : ''}`)
+    .join(' @n ');
+}
+
+/**
+ * A section's times from its card: .c-times > .ocSlot, each <b>days</b><span>08:00 ص - 09:40 ص</span>
+ * <span class="rm">· <bdi>1076</bdi></span>. The portal fills them from the hidden "section" input,
+ * which a page saved in Chrome (⋮ → Download) leaves out with every other hidden input, so a saved
+ * page's times come from here.
+ */
+function shownSectionDetails(row: Element | null | undefined): string {
+  if (!row) return '';
+  const slots = Array.from(row.querySelectorAll('.c-times .ocSlot')).map(slot => {
+    const room = slot.querySelector('.rm');
+    return {
+      days: text(slot.querySelector('b')),
+      time: text(slot.querySelector('span:not(.rm)')),
+      room: text(room?.querySelector('bdi')) || text(room).replace(/^[·\s]+/, ''),
+    };
+  });
+  return detailsOfShownSlots(slots);
 }
 
 /** Where a section's details come from when its row leaves them out: its row in the page's list and its campus. */

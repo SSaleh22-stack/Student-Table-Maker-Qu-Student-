@@ -24,9 +24,21 @@ import { useAppData } from '@/store/AppData';
 type State =
   | { kind: 'reading' }
   | { kind: 'extracting'; html: string }
-  | { kind: 'done'; courses: Course[]; lost: Course[] }
+  | { kind: 'done'; courses: Course[]; lost: Course[]; fromPage: boolean }
   | { kind: 'empty' }
   | { kind: 'error'; message: string };
+
+/**
+ * A page saved in Chrome leaves out the page's hidden fields, where the instructor and the exam period
+ * are (the times are also shown on the page, so they come through). Said only when none came through.
+ */
+const savedPageNotice = (courses: Course[]): string | undefined =>
+  courses.some((c) => c.instructor || c.finalExam)
+    ? undefined
+    : tr(
+        'الصفحة المحفوظة لا تحمل اسم المحاضر ولا فترة الاختبار. لإضافتهما، استورد مرة أخرى بتسجيل الدخول هنا.',
+        'A saved page doesn’t carry the instructor or the exam period. To add them, import again by signing in here.',
+      );
 
 const NO_COURSES = () =>
   tr(
@@ -89,13 +101,13 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
   const busy = useRef(false);
 
   const finish = useCallback(
-    (courses: Course[]) => {
+    (courses: Course[], fromPage: boolean) => {
       if (courses.length === 0) {
         setState({ kind: 'error', message: NO_COURSES() });
         return;
       }
       const lost = importCourses(courses);
-      setState({ kind: 'done', courses, lost });
+      setState({ kind: 'done', courses, lost, fromPage });
     },
     [importCourses],
   );
@@ -131,7 +143,7 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
       }
       const courses = takeSafariImport();
       if (courses) {
-        finish(courses);
+        finish(courses, false);
         return;
       }
       setState((s) => (s.kind === 'reading' ? { kind: 'empty' } : s));
@@ -160,7 +172,7 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
         setState({ kind: 'error', message: tr('تعذّر قراءة المقررات من هذه الصفحة.', 'Could not read the courses from this page.') });
         return;
       }
-      finish(msg.courses);
+      finish(msg.courses, true);
     },
     [finish],
   );
@@ -208,6 +220,7 @@ function ImportSharedScreen({ pageId, openedAt }: { pageId?: string; openedAt?: 
         <ImportedSheet
           courses={state.courses}
           lost={state.lost}
+          notice={state.fromPage ? savedPageNotice(state.courses) : undefined}
           short={win.height < 520}
           onDone={() => router.dismissTo('/timetable')}
           onAgain={toImport}
