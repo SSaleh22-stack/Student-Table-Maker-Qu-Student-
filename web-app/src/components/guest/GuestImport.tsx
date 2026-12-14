@@ -44,7 +44,9 @@ import {
   type OfferedCourses,
   type Plan,
   type University,
+  viaApp,
 } from '../../lib/guestImport';
+import { StoreLinks } from '../AppPromo';
 import PlanStep from './PlanStep';
 import UniversityGrid, { UniversityLogo } from './UniversityGrid';
 import { coursesCount, failureText, savedAgo, sectionsCount, useTr, type Tr } from './words';
@@ -104,7 +106,9 @@ const GuestImport: React.FC<Props> = ({ courses: current, onClose, onImported, o
   return (
     <div className="qs-modal-overlay" onClick={onClose}>
       <div className="qs-modal gi-modal" role="dialog" aria-modal="true" aria-labelledby="gi-title" onClick={(e) => e.stopPropagation()}>
-        {uni ? (
+        {uni && viaApp(uni) ? (
+          <InTheApp university={uni} onChangeUniversity={() => setUni(null)} onClose={onClose} />
+        ) : uni ? (
           <Fields
             key={uni.id}
             university={uni}
@@ -157,6 +161,44 @@ function Note({ icon = 'info', tone, children }: { icon?: React.ComponentProps<t
       <Icon name={icon} size={16} />
       <span>{children}</span>
     </div>
+  );
+}
+
+/**
+ * A university the website can't read (its portal refuses the QU Student server) but the app can,
+ * from the student's phone: where to get the app.
+ */
+function InTheApp({ university: uni, onChangeUniversity, onClose }: { university: University; onChangeUniversity: () => void; onClose: () => void }) {
+  const tr = useTr();
+  return (
+    <>
+      <Header title={tr('استيراد المقررات', 'Import courses')} onBack={onChangeUniversity} onClose={onClose} />
+      <div className="gi-body">
+        <div className="gi-chosen">
+          <UniversityLogo id={uni.id} size="sm" />
+          <span className="gi-chosen-name">{tr(uni.name, uni.nameEn)}</span>
+          <button type="button" className="qs-btn qs-btn-text qs-btn-sm" onClick={onChangeUniversity}>
+            {tr('تغيير', 'Change')}
+          </button>
+        </div>
+        <div className="gi-app">
+          <span className="gi-app-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="6" y="2.5" width="12" height="19" rx="3" />
+              <path d="M10.5 18.5h3" />
+            </svg>
+          </span>
+          <h3 className="gi-app-title">{tr(`استورد مقررات ${uni.name} من تطبيق QU Student`, `Import ${uni.nameEn} courses in the QU Student app`)}</h3>
+          <p className="gi-app-text">
+            {tr(
+              'موقع الجامعة لا يسمح للموقع بقراءة مقرراتها، لكن التطبيق يقرؤها من جوالك مباشرة، بدون تسجيل الدخول. حمّل التطبيق، ثم اختر «استيراد المقررات» وجامعتك.',
+              'The university’s website doesn’t let this site read its courses, but the app reads them straight from your phone, no sign-in needed. Get the app, then choose “Import courses” and your university.',
+            )}
+          </p>
+          <StoreLinks className="gi-app-stores" />
+        </div>
+      </div>
+    </>
   );
 }
 

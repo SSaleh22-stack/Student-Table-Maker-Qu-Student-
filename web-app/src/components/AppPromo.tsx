@@ -30,6 +30,30 @@ const PlayLogo = () => (
   </svg>
 );
 
+/** The App Store and Google Play buttons (also on the import's «في التطبيق» step, guest/GuestImport.tsx). */
+export const StoreLinks: React.FC<{ className?: string }> = ({ className = 'qs-promo-stores' }) => {
+  const { language } = useLanguage();
+  const isAr = language === 'ar';
+  return (
+    <div className={className}>
+      <a className="qs-store" href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">
+        <AppleLogo />
+        <span className="qs-store-text">
+          <small>{isAr ? 'حمّله من' : 'Download on the'}</small>
+          <strong>App Store</strong>
+        </span>
+      </a>
+      <a className="qs-store" href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer">
+        <PlayLogo />
+        <span className="qs-store-text">
+          <small>{isAr ? 'احصل عليه من' : 'Get it on'}</small>
+          <strong>Google Play</strong>
+        </span>
+      </a>
+    </div>
+  );
+};
+
 /** "The app is now on the App Store and Google Play" card, with a link to each store. */
 const AppPromo: React.FC = () => {
   const { language } = useLanguage();
@@ -68,22 +92,7 @@ const AppPromo: React.FC = () => {
         </p>
       </div>
 
-      <div className="qs-promo-stores">
-        <a className="qs-store" href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">
-          <AppleLogo />
-          <span className="qs-store-text">
-            <small>{isAr ? 'حمّله من' : 'Download on the'}</small>
-            <strong>App Store</strong>
-          </span>
-        </a>
-        <a className="qs-store" href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer">
-          <PlayLogo />
-          <span className="qs-store-text">
-            <small>{isAr ? 'احصل عليه من' : 'Get it on'}</small>
-            <strong>Google Play</strong>
-          </span>
-        </a>
-      </div>
+      <StoreLinks />
 
       <button type="button" className="qs-promo-close" onClick={close} aria-label={isAr ? 'إغلاق' : 'Close'}>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">

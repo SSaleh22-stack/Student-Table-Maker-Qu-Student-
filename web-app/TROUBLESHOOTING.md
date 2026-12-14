@@ -11,7 +11,7 @@ The website imports a major's offered courses without signing in. A browser can'
 
 ## «تعذّر قراءة صفحة الجامعة»
 
-The university answered with a page the reader can't read, or none at all: its page changed, or it doesn't let the server in. Six universities are hidden on the website for that (`WEB_HIDDEN` in `src/lib/guestImport.ts`, checked 14 December 2026): King Saud, Bisha, Vision and Al-Rayan refuse connections from Cloudflare's servers (error 522), the Royal Commission never answers them, and Majmaah shows a bot check. Placing the server's readers in Cloudflare's Middle East locations didn't help. The phone app reads them itself. The readers are the app's own, in `mobile-app/src/lib/portal`.
+The university answered with a page the reader can't read, or none at all: its page changed, or it doesn't let the server in. Six universities are hidden on the website for that (`WEB_HIDDEN` in `src/lib/guestImport.ts`, checked 14 December 2026): King Saud, Bisha, Vision and Al-Rayan refuse connections from Cloudflare's servers (error 522), the Royal Commission never answers them, and Majmaah shows a bot check. Placing the server's readers in Cloudflare's Middle East locations didn't help. The phone app reads them itself, so King Saud still shows on the website with a link to the app (`APP_ONLY`). The readers are the app's own, in `mobile-app/src/lib/portal`.
 
 ## «لا توجد مقررات مطروحة»
 

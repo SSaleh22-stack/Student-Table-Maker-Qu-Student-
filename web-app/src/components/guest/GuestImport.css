@@ -187,6 +187,57 @@
   white-space: nowrap;
 }
 
+.gi-tag.is-app {
+  background: var(--qs-surface-2);
+  color: var(--qs-muted);
+}
+
+/* A university the website sends to the app (InTheApp) */
+.gi-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 20px;
+  border-radius: var(--qs-radius-lg);
+  background: linear-gradient(135deg, #0E7490 0%, #155E75 100%);
+  color: #FFFFFF;
+  text-align: center;
+}
+
+.gi-app-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.gi-app-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.gi-app-text {
+  margin: 0;
+  max-width: 520px;
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.gi-app-stores {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
 /* The chosen university */
 .gi-chosen {
   display: flex;

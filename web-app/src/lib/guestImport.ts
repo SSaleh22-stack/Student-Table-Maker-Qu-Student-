@@ -36,10 +36,19 @@ const MAX_AGE_MS = 14 * 24 * 3600_000;
 export const WEB_HIDDEN = new Set(['ksu', 'ub', 'vision', 'amc', 'rcjy', 'mu']);
 
 /**
- * The universities the website's import offers: the app's list but Prince Sattam, whose public page
- * lists no sections (the app imports it by signing in only), and WEB_HIDDEN.
+ * Of WEB_HIDDEN, the ones the website still lists, sending the student to the app, which reads them
+ * from the phone (the user's choice, 14 December 2026: King Saud only; the others the app hides too).
  */
-export const WEB_UNIVERSITIES: University[] = UNIVERSITIES.filter((u) => !u.signInOnly && !WEB_HIDDEN.has(u.id));
+export const APP_ONLY = new Set(['ksu']);
+
+/** Whether the website sends this university's students to the app instead of importing. */
+export const viaApp = (u: University): boolean => APP_ONLY.has(u.id);
+
+/**
+ * The universities the website's import offers: the app's list but Prince Sattam, whose public page
+ * lists no sections (the app imports it by signing in only), and WEB_HIDDEN but APP_ONLY.
+ */
+export const WEB_UNIVERSITIES: University[] = UNIVERSITIES.filter((u) => !u.signInOnly && (!WEB_HIDDEN.has(u.id) || APP_ONLY.has(u.id)));
 
 /** Each university's logo (the app's own files, mobile-app/assets/universities) */
 const LOGO_FILES = import.meta.glob('../../../mobile-app/assets/universities/*.{png,svg,webp,jpg}', {

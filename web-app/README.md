@@ -4,7 +4,7 @@ This is a standalone web application version of the Chrome extension that works 
 
 ## Features
 
-- ✅ Import a major's offered courses without signing in, from 12 universities and colleges (six more are hidden: the server can't reach them, see `WEB_HIDDEN` in `src/lib/guestImport.ts`)
+- ✅ Import a major's offered courses without signing in, from 12 universities and colleges. The server can't reach six more (`WEB_HIDDEN` in `src/lib/guestImport.ts`): King Saud still shows, sending students to the app (`APP_ONLY`), the other five are hidden
 - ✅ Build visual timetables
 - ✅ Course review autofill helper
 - ✅ Works on iPad, iPhone, and desktop browsers

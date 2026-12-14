@@ -5,7 +5,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import Icon from '../Icon';
-import { DARK_LOGOS, LOGOS, pickerOrder, searchUniversities, WEB_UNIVERSITIES, type University } from '../../lib/guestImport';
+import { DARK_LOGOS, LOGOS, pickerOrder, searchUniversities, viaApp, WEB_UNIVERSITIES, type University } from '../../lib/guestImport';
 import { useTr } from './words';
 
 export function UniversityLogo({ id, size = 'md' }: { id: string; size?: 'sm' | 'md' }) {
@@ -47,6 +47,7 @@ const UniversityGrid: React.FC<{ lastId: string | null; onPick: (u: University) 
                 <span className="gi-uni-name">{tr(u.name, u.nameEn)}</span>
                 {alias ? <span className="gi-uni-alias">{tr(alias.name, alias.nameEn)}</span> : null}
                 {u.id === lastId ? <span className="gi-tag">{tr('آخر استخدام', 'Last used')}</span> : null}
+                {viaApp(u) ? <span className="gi-tag is-app">{tr('عبر التطبيق', 'In the app')}</span> : null}
               </button>
             </li>
           ))}
