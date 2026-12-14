@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -8,6 +9,8 @@ import { WebFrame, type WebFrameHandle, type WebFrameNavState } from '@/componen
 import { tr } from '@/lib/i18n';
 import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 import { displayCode } from '@/lib/courseCode';
 
@@ -70,6 +73,8 @@ export default function QeeemScreen() {
   const [active, setActive] = useState<string | null>(null);
   /** A link outside Qeeem that the page tried to open (offered, never opened by itself) */
   const [blocked, setBlocked] = useState<string | null>(null);
+  const titleRef = useTourTarget(TOUR_TARGETS.qeeemTitle);
+  const chipsRef = useTourTarget(TOUR_TARGETS.qeeemChips);
 
   const instructors = useMemo(() => {
     const seen = new Set<string>();
@@ -88,7 +93,7 @@ export default function QeeemScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <View style={styles.top}>
-        <View style={{ flexDirection: row, alignItems: 'center', gap: 10 }}>
+        <View ref={titleRef} collapsable={false} style={{ flexDirection: row, alignItems: 'center', gap: 10 }}>
           <View style={styles.titleIcon}>
             <Icon name="star" size={21} color={colors.accent} />
           </View>
@@ -108,6 +113,7 @@ export default function QeeemScreen() {
               {tr('ابحث عن دكاترتك هذا الفصل', 'Look up your professors this term')}
             </AppText>
             <ScrollView
+              ref={chipsRef}
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 6, paddingVertical: 6, flexDirection: row }}>
@@ -171,6 +177,7 @@ export default function QeeemScreen() {
           </View>
         ) : null}
       </View>
+      <FeatureTour name="qeeem" />
     </SafeAreaView>
   );
 }

@@ -15,6 +15,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { ImportedSheet } from '@/components/ImportedSheet';
@@ -44,6 +45,8 @@ import { durationWords, formatTaskDate, formatTime, todayKey } from '@/lib/tasks
 import { row, textStart } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 
 type IconName = ComponentProps<typeof Icon>['name'];
@@ -140,6 +143,8 @@ export function GuestImport({ university, onBack, onChangeUniversity }: { univer
   const uniId = university.id;
   const isQu = uniId === QU_ID;
   const [pick, setPick] = useState<GuestPick>(EMPTY_PICK);
+  const fieldsRef = useTourTarget(TOUR_TARGETS.guestFields);
+  const getRef = useTourTarget(TOUR_TARGETS.guestGet);
   /** The last answers, each for the pick it was read for (a newer pick reads as still loading) */
   const [listsRead, setListsRead] = useState<{ key: string; load: Load<GuestLists> } | null>(null);
   const [majorsRead, setMajorsRead] = useState<{ key: string; load: Load<{ colleges: GuestCollege[]; majors: GuestMajor[] }> } | null>(null);
@@ -462,7 +467,7 @@ export function GuestImport({ university, onBack, onChangeUniversity }: { univer
 
         <ChosenUniversity university={university} onChange={onChangeUniversity} />
 
-        <View style={styles.group}>
+        <View ref={fieldsRef} collapsable={false} style={styles.group}>
           <Field
             icon="mapPin"
             label={tr('المقر', 'Campus')}
@@ -579,6 +584,8 @@ export function GuestImport({ university, onBack, onChangeUniversity }: { univer
       </ScrollView>
 
       <View style={styles.bottom}>
+        {/* The tour's «جلب المقررات» step points at the button(s), not the whole bar. */}
+        <View ref={getRef} collapsable={false} style={{ gap: 8 }}>
         {backup ? (
           <>
             <Button label={tr(`استخدام نسخة ${savedAgo(backup.savedAt)}`, `Use the copy from ${savedAgo(backup.savedAt)}`)} icon="cloud" onPress={() => takeBackup(backup)} />
@@ -613,6 +620,7 @@ export function GuestImport({ university, onBack, onChangeUniversity }: { univer
             onPress={() => void fetchCourses()}
           />
         )}
+        </View>
       </View>
 
       <OptionSheet
@@ -667,7 +675,9 @@ export function GuestImport({ university, onBack, onChangeUniversity }: { univer
           onAgain={() => setPhase({ kind: 'pick', all: phase.all, term: phase.term, saved: phase.saved, readTimes: phase.readTimes })}
           againLabel={tr('تغيير المقررات', 'Change the courses')}
         />
-      ) : null}
+      ) : (
+        <FeatureTour name="importGuest" />
+      )}
     </SafeAreaView>
   );
 }

@@ -7,6 +7,7 @@ import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { BusySheet, InstructorsSheet, LockSheet } from '@/components/builder/BuilderSheets';
 import { ChoiceChips, Field, NavRow, StepTitle, SwitchRow, TickBox, TogglePill } from '@/components/builder/parts';
@@ -34,7 +35,9 @@ import { alignStart, inputDir, leftToRightRow, padStart, row } from '@/lib/rtl';
 import { formatTime } from '@/lib/tasks';
 import { searchMatcher } from '@/lib/search';
 import { colors, fonts, shadow } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
 import { BetaBadge } from '@/notebook/ui/BetaBadge';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 import { displayCode } from '@/lib/courseCode';
 
@@ -56,6 +59,8 @@ export default function BuilderScreen() {
   const [busyOpen, setBusyOpen] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false);
   const started = useRef(false);
+  const coursesRef = useTourTarget(TOUR_TARGETS.bldCourses);
+  const suggestRef = useTourTarget(TOUR_TARGETS.bldSuggest);
 
   // First open: the saved choices that still match an offered course, else the timetable's courses.
   useEffect(() => {
@@ -178,11 +183,14 @@ export default function BuilderScreen() {
         {header}
 
         <Card style={{ gap: 10 }}>
-          <StepTitle
-            n={1}
-            title={tr('المقررات', 'Courses')}
-            text={tr('اختر المقررات التي تريدها في جدولك.', 'Pick the courses you want in your timetable.')}
-          />
+          {/* The tour points at the heading: the card itself is taller than the screen. */}
+          <View ref={coursesRef} collapsable={false}>
+            <StepTitle
+              n={1}
+              title={tr('المقررات', 'Courses')}
+              text={tr('اختر المقررات التي تريدها في جدولك.', 'Pick the courses you want in your timetable.')}
+            />
+          </View>
           <View style={{ flexDirection: row, gap: 6, flexWrap: 'wrap' }}>
             <Chip label={`${tr('الكل', 'All')} · ${groups.length}`} selected={filter === 'all'} onPress={() => setFilter('all')} />
             <Chip label={`${tr('المختارة', 'Picked')} · ${picked.length}`} selected={filter === 'picked'} onPress={() => setFilter('picked')} />
@@ -375,7 +383,7 @@ export default function BuilderScreen() {
               ? `${coursesLabel(picked.length)} · ${hoursLabel(hours)}${pool ? ` · ${tr('الحد', 'max')} ${max}` : ''}`
               : tr('لم تختر مقررات بعد', 'No courses picked yet')}
           </AppText>
-          <Button label={tr('اقترح الجداول', 'Suggest timetables')} icon="sliders" onPress={build} disabled={picked.length === 0} />
+          <Button ref={suggestRef} label={tr('اقترح الجداول', 'Suggest timetables')} icon="sliders" onPress={build} disabled={picked.length === 0} />
         </View>
       </View>
 
@@ -396,6 +404,7 @@ export default function BuilderScreen() {
         onChange={(instructors) => updatePrefs({ instructors })}
         onClose={() => setPeopleOpen(false)}
       />
+      <FeatureTour name="builder" />
     </SafeAreaView>
   );
 }

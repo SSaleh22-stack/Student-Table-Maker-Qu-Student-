@@ -3,6 +3,7 @@
  * Figma ("QU Student — Swap sections"): a request's two sides («يعرض» / «يريد»), its card in the
  * campus list, its card in «طلباتي», and the campus card with «تغيير».
  */
+import type { ComponentRef, Ref } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
@@ -115,6 +116,7 @@ export function SwapCard({
   busy,
   onWhatsApp,
   onReport,
+  tourRef,
 }: {
   item: SwapItem;
   match: SwapMatch | null;
@@ -122,9 +124,11 @@ export function SwapCard({
   busy?: boolean;
   onWhatsApp: () => void;
   onReport: () => void;
+  /** The swap list's tour points at the first card (components/AppTours.tsx). */
+  tourRef?: Ref<ComponentRef<typeof View>>;
 }) {
   return (
-    <View style={[styles.card, match === 'direct' && styles.cardDirect]}>
+    <View ref={tourRef} collapsable={tourRef ? false : undefined} style={[styles.card, match === 'direct' && styles.cardDirect]}>
       <View style={{ flexDirection: row, alignItems: 'flex-start', gap: 8 }}>
         <CourseTitle code={item.code} name={item.name} college={item.college} />
         {match === 'direct' ? (
@@ -175,6 +179,7 @@ export function MySwapCard({
   onMatches,
   onDone,
   onDelete,
+  tourRef,
 }: {
   item: SwapItem;
   matches: number;
@@ -182,11 +187,13 @@ export function MySwapCard({
   onMatches: () => void;
   onDone: () => void;
   onDelete: () => void;
+  /** «طلباتي»'s tour points at the first active card. */
+  tourRef?: Ref<ComponentRef<typeof View>>;
 }) {
   const done = item.status === 'done';
   const left = daysLeft(item.createdAt, now);
   return (
-    <View style={[styles.card, done && { opacity: 0.75 }]}>
+    <View ref={tourRef} collapsable={tourRef ? false : undefined} style={[styles.card, done && { opacity: 0.75 }]}>
       <View style={{ flexDirection: row, alignItems: 'flex-start', gap: 8 }}>
         <CourseTitle code={item.code} name={item.name} college={item.college} />
         {done ? (

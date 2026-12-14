@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ComponentRef, type Ref } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -12,6 +13,8 @@ import { courseWeeklyHours, getCourseTheme, groupCourses } from '@/lib/courses';
 import { goBack } from '@/lib/nav';
 import { fromStart, inputDir, leftToRightRow, ltr, row } from '@/lib/rtl';
 import { colors, fonts } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 
 const LEVEL = {
@@ -89,6 +92,9 @@ export default function AbsenceScreen() {
   /** Show only courses at this level (tap a counter; tap it again for all) */
   const [only, setOnly] = useState<keyof typeof LEVEL | null>(null);
   const [adding, setAdding] = useState(false);
+  const settingsRef = useTourTarget(TOUR_TARGETS.absSettings);
+  const countsRef = useTourTarget(TOUR_TARGETS.absCounts);
+  const firstRef = useTourTarget(TOUR_TARGETS.absFirst);
 
   const list = useMemo(() => {
     const result = (perWeek: number, absent: number): AbsenceResult | null =>
@@ -132,7 +138,7 @@ export default function AbsenceScreen() {
       {/* Pinned: title, the two settings, and the counters (which filter the list). */}
       <View style={styles.pinned}>
         <ScreenHeader title={tr('حاسبة الغياب', 'Absence calculator')} leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />} />
-        <View style={[styles.settings, { flexDirection: row }]}>
+        <View ref={settingsRef} collapsable={false} style={[styles.settings, { flexDirection: row }]}>
           <View style={{ flex: 1, gap: 4 }}>
             <AppText size={12} weight="semibold" color={colors.muted}>
               {tr('أسابيع الدراسة', 'Study weeks')}
@@ -159,7 +165,7 @@ export default function AbsenceScreen() {
           </View>
         </View>
         {items.length > 0 ? (
-          <View style={{ flexDirection: row, gap: 6, flexWrap: 'wrap' }} accessibilityRole="tablist">
+          <View ref={countsRef} collapsable={false} style={{ flexDirection: row, gap: 6, flexWrap: 'wrap' }} accessibilityRole="tablist">
             {(['safe', 'warning', 'danger', 'exceeded'] as const)
               .filter((k) => k !== 'exceeded' || counts.exceeded > 0)
               .map((k) => {
@@ -218,9 +224,10 @@ export default function AbsenceScreen() {
 
         {items
           .filter((it) => !only || it.result?.warningLevel === only)
-          .map(({ entry, perWeek, absent, result }) => (
+          .map(({ entry, perWeek, absent, result }, i) => (
             <CourseCard
               key={entry.key}
+              tourRef={i === 0 ? firstRef : undefined}
               entry={entry}
               perWeek={perWeek}
               absent={absent}
@@ -232,6 +239,7 @@ export default function AbsenceScreen() {
             />
           ))}
       </ScrollView>
+      <FeatureTour name="absence" />
     </SafeAreaView>
   );
 }
@@ -295,6 +303,7 @@ function CourseCard({
   onAbsent,
   onPerWeek,
   onRemove,
+  tourRef,
 }: {
   entry: Entry;
   perWeek: number;
@@ -305,6 +314,8 @@ function CourseCard({
   onPerWeek: (n: number) => void;
   /** Only for courses added by hand */
   onRemove?: () => void;
+  /** The tour points at the first course (components/AppTours.tsx). */
+  tourRef?: Ref<ComponentRef<typeof View>>;
 }) {
   const theme = getCourseTheme(entry.code || entry.name);
   const title = (
@@ -324,7 +335,7 @@ function CourseCard({
 
   if (!result) {
     return (
-      <Card style={styles.noTimeCard}>
+      <Card ref={tourRef} style={styles.noTimeCard}>
         {title}
         <AppText size={12.5} color={colors.muted} style={{ marginTop: 6 }}>
           {entry.manual
@@ -348,6 +359,7 @@ function CourseCard({
 
   return (
     <Card
+      ref={tourRef}
       style={[
         result.warningLevel === 'danger' || result.warningLevel === 'exceeded' ? styles.dangerCard : null,
         { gap: 8 },

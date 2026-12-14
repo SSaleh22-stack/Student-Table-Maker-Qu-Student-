@@ -2,6 +2,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -14,6 +15,8 @@ import { addDays, arabicDate, arabicMonth } from '@/lib/export/dates';
 import { goBack } from '@/lib/nav';
 import { ltr, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 
 const kindLabel = (kind: CalendarSection['kind']) =>
   kind === 'undergrad'
@@ -108,6 +111,10 @@ export default function CalendarScreen() {
   const { calendar, loading, failed, refresh } = useAcademicCalendar();
   const [kind, setKind] = useState<CalendarSection['kind']>('undergrad');
   const [showAll, setShowAll] = useState(false);
+  const kindRef = useTourTarget(TOUR_TARGETS.calKind);
+  const heroRef = useTourTarget(TOUR_TARGETS.calHero);
+  const closingRef = useTourTarget(TOUR_TARGETS.calClosing);
+  const upcomingRef = useTourTarget(TOUR_TARGETS.calUpcoming);
   const { width } = useWindowDimensions();
   const wide = width >= 700;
 
@@ -147,7 +154,7 @@ export default function CalendarScreen() {
         />
 
         {calendar.sections.length > 1 ? (
-          <View style={[styles.seg, { flexDirection: row }]} accessibilityRole="tablist">
+          <View ref={kindRef} collapsable={false} style={[styles.seg, { flexDirection: row }]} accessibilityRole="tablist">
             {calendar.sections.map((s) => (
               <Pressable
                 key={s.kind}
@@ -163,7 +170,11 @@ export default function CalendarScreen() {
           </View>
         ) : null}
 
-        {onBreak ? <BreakHero b={onBreak} /> : next ? <NextHero event={next} /> : null}
+        {onBreak || next ? (
+          <View ref={heroRef} collapsable={false}>
+            {onBreak ? <BreakHero b={onBreak} /> : next ? <NextHero event={next} /> : null}
+          </View>
+        ) : null}
 
         {closing.length > 0 ? (
           <>
@@ -171,7 +182,7 @@ export default function CalendarScreen() {
               title={tr('مواعيد تُغلق', 'Closing soon')}
               note={tr(`${closing.length} مفتوحة الآن`, `${closing.length} open now`)}
             />
-            <View style={styles.list}>
+            <View ref={closingRef} collapsable={false} style={styles.list}>
               {closing.map((e) => (
                 <WindowCard key={`${e.title}-${e.start.iso}`} event={e} />
               ))}
@@ -182,7 +193,7 @@ export default function CalendarScreen() {
         {notPast.length > 0 ? (
           <>
             <SectionTitle title={anyNow ? tr('الجارية والقادمة', 'Now and upcoming') : tr('القادمة', 'Upcoming')} />
-            <View style={styles.list}>
+            <View ref={upcomingRef} collapsable={false} style={styles.list}>
               {notPast.map((e) => (
                 <EventRow key={`${e.title}-${e.start.iso}`} event={e} />
               ))}
@@ -242,6 +253,7 @@ export default function CalendarScreen() {
           </View>
         </Card>
       </ScrollView>
+      <FeatureTour name="calendar" />
     </SafeAreaView>
   );
 }

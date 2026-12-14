@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -21,6 +22,8 @@ import { row, textStart } from '@/lib/rtl';
 import { MAX_WATCHED, watchKey, type Watch } from '@/lib/sectionWatch';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 
 /** What to watch: a whole course, or one of its sections (`section` = its watchKey). */
 export interface WatchTarget {
@@ -82,6 +85,10 @@ export function WatchPicker({
   /** Everything ticked now (what was watched and is no longer ticked stops) */
   onDone: (targets: WatchTarget[]) => void;
 }) {
+  // The tour points at the first course and its «عرض الشعب», then «مراقبة» (components/AppTours.tsx).
+  const courseRef = useTourTarget(TOUR_TARGETS.wpickCourse);
+  const sectionsRef = useTourTarget(TOUR_TARGETS.wpickSections);
+  const saveRef = useTourTarget(TOUR_TARGETS.wpickSave);
   const items = useMemo(() => {
     const map = new Map<string, Item>();
     for (const c of courses) {
@@ -227,7 +234,7 @@ export function WatchPicker({
             {tr('لا توجد نتائج', 'No results')}
           </AppText>
         ) : null}
-        {groups.map((g) => (
+        {groups.map((g, gi) => (
           <View key={g.key} style={styles.group}>
             {g.title ? (
               <View style={styles.groupHead}>
@@ -240,10 +247,13 @@ export function WatchPicker({
               const p = picks.get(item.key);
               const state = p?.all ? 'on' : p?.keys.size ? 'some' : 'off';
               const expanded = open.has(item.key);
+              const first = gi === 0 && i === 0;
               return (
                 <View key={item.key} style={i > 0 || g.title ? styles.divided : undefined}>
                   <View style={[styles.courseRow, { flexDirection: row }]}>
                     <Pressable
+                      ref={first ? courseRef : undefined}
+                      collapsable={first ? false : undefined}
                       onPress={() => toggleCourse(item)}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: state === 'on' ? true : state === 'some' ? 'mixed' : false }}
@@ -262,6 +272,7 @@ export function WatchPicker({
                       </View>
                     </Pressable>
                     <IconButton
+                      ref={first ? sectionsRef : undefined}
                       icon={expanded ? 'chevronUp' : 'chevronDown'}
                       label={expanded ? tr('إخفاء الشعب', 'Hide sections') : tr('عرض الشعب', 'Show sections')}
                       tone="muted"
@@ -318,8 +329,10 @@ export function WatchPicker({
             ? tr('اختر مقرراً كاملاً، أو افتحه واختر شعبة منه.', 'Pick a whole course, or open it and pick a section.')
             : tr(`${count} من ${MAX_WATCHED}`, `${count} of ${MAX_WATCHED}`)}
         </AppText>
-        <Button label={count ? tr(`مراقبة (${count})`, `Watch (${count})`) : tr('حفظ', 'Save')} icon="bell" disabled={!changed} onPress={done} />
+        <Button ref={saveRef} label={count ? tr(`مراقبة (${count})`, `Watch (${count})`) : tr('حفظ', 'Save')} icon="bell" disabled={!changed} onPress={done} />
       </View>
+      {/* Once the study plan's levels are in: their headings move the first course down. */}
+      {plan !== undefined ? <FeatureTour name="watchPick" /> : null}
     </SafeAreaView>
   );
 }
