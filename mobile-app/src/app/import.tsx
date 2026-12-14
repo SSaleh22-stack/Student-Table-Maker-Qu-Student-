@@ -1,5 +1,4 @@
 import * as Clipboard from 'expo-clipboard';
-import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
 import { sectionsLabel } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
@@ -24,7 +23,6 @@ import {
   portalSiteOf,
   type PortalSite,
 } from '@/lib/portal/portal';
-import { importPageHref, setIncomingPage } from '@/lib/portal/sharedImport';
 import { safariExtensionHosts } from '@/lib/portal/safariSupport';
 import { portalHostOf, QU_ID, universityById, type University } from '@/lib/portal/universities';
 import { row } from '@/lib/rtl';
@@ -41,16 +39,19 @@ const SHORT_WINDOW = 520;
 type IconName = ComponentProps<typeof Icon>['name'];
 
 /**
- * Where the courses come from: the student's own browser (no sign-in in the app), the portal inside
- * the app, or a university's public guest page (QU or another university on the same system: any
- * major, no sign-in at all). The first two were built on QU's portal; at the other universities they
- * read the same page of the same system but are untested with a student account, so they are tagged
- * «تجريبي» there.
+ * Where the courses come from: the student's own browser (Safari on iPhone/iPad, no sign-in in the
+ * app), the portal inside the app, or a university's public guest page (QU or another university on
+ * the same system: any major, no sign-in at all). The first two were built on QU's portal; at the
+ * other universities they read the same page of the same system but are untested with a student
+ * account, so they are tagged «تجريبي» there.
+ *
+ * Android had «من Chrome» (save the page, then pick it) until Dec 14 2026: Chrome's saved page leaves
+ * out the hidden fields that hold the instructor and the exam period, so the way was removed.
  */
 type Mode = 'university' | 'choose' | 'browser' | 'portal' | 'guest';
 
-/** Safari (iPhone/iPad) and Chrome (Android) can hand the page to the app; the web preview cannot. */
-const BROWSER_IMPORT = Platform.OS === 'ios' || Platform.OS === 'android';
+/** A phone or tablet: the import starts with the university. The web preview opens the portal. */
+const NATIVE = Platform.OS === 'ios' || Platform.OS === 'android';
 
 /**
  * The sample data is hidden from students: pressing and holding a screen title this long loads it.
@@ -64,7 +65,7 @@ const QU = universityById(QU_ID)!;
 
 export default function ImportScreen() {
   // The university comes first, then the way in.
-  const [mode, setMode] = useState<Mode>(BROWSER_IMPORT ? 'university' : 'portal');
+  const [mode, setMode] = useState<Mode>(NATIVE ? 'university' : 'portal');
   const [university, setUniversity] = useState<University | null>(null);
   const { importCourses } = useAppData();
   const [sample, setSample] = useState<Course[] | null>(null);
@@ -76,7 +77,7 @@ export default function ImportScreen() {
   };
 
   const site = portalSiteOf(university ?? QU);
-  if (mode === 'portal') return <PortalImport site={site} onBack={BROWSER_IMPORT ? () => setMode('choose') : undefined} />;
+  if (mode === 'portal') return <PortalImport site={site} onBack={NATIVE ? () => setMode('choose') : undefined} />;
   if (mode === 'guest' && university) {
     return (
       <GuestImport
@@ -104,11 +105,7 @@ export default function ImportScreen() {
           delayLongPress={SAMPLE_HOLD_MS}
           accessibilityRole="header">
           <AppText weight="bold" size={15} align="center">
-            {!browser
-              ? tr('استيراد المقررات', 'Import courses')
-              : Platform.OS === 'ios'
-                ? tr('الاستيراد من Safari', 'Import from Safari')
-                : tr('الاستيراد من Chrome', 'Import from Chrome')}
+            {!browser ? tr('استيراد المقررات', 'Import courses') : tr('الاستيراد من Safari', 'Import from Safari')}
           </AppText>
         </Pressable>
         <View style={{ width: 40 }} />
@@ -129,10 +126,8 @@ export default function ImportScreen() {
             onPortal={() => setMode('portal')}
             onGuest={() => setMode('guest')}
           />
-        ) : Platform.OS === 'ios' ? (
-          <SafariSteps site={site} />
         ) : (
-          <ChromeSteps site={site} />
+          <SafariSteps site={site} />
         )}
       </ScrollView>
       {sample ? (
@@ -148,8 +143,8 @@ export default function ImportScreen() {
 }
 
 /**
- * The ways in, as one simple list: the easiest first (tagged), the student's own browser, then any
- * major without signing in (the guest page; tagged new), except where that page lists no sections.
+ * The ways in, as one simple list: the easiest first (tagged), Safari on iPhone/iPad, then any major
+ * without signing in (the guest page; tagged new), except where that page lists no sections.
  */
 function ChooseMethod({
   university,
@@ -173,7 +168,8 @@ function ChooseMethod({
   useEffect(() => {
     if (Platform.OS === 'ios' && trial) void safariExtensionHosts().then(setSafariHosts);
   }, [trial]);
-  const browserWay = Platform.OS !== 'ios' || !trial || (!!university && !!safariHosts?.has(portalHostOf(university)));
+  // Android has no browser way since Dec 14 2026 (Chrome's saved page lacks the instructor and the exam period).
+  const browserWay = Platform.OS === 'ios' && (!trial || (!!university && !!safariHosts?.has(portalHostOf(university))));
   // A university whose guest page lists no sections (lib/portal/universities.ts: signInOnly)
   const guestWay = !university?.signInOnly;
   return (
@@ -196,7 +192,7 @@ function ChooseMethod({
             <View style={styles.methodDivider} />
             <MethodRow
               icon="globe"
-              title={Platform.OS === 'ios' ? tr('من Safari', 'From Safari') : tr('من Chrome', 'From Chrome')}
+              title={tr('من Safari', 'From Safari')}
               body={tr('بدون تسجيل الدخول في التطبيق', 'Without signing in to the app')}
               tag={trial ? trialTag : undefined}
               tagTone="warn"
@@ -435,58 +431,6 @@ function SafariSteps({ site }: { site: PortalSite }) {
         n={4}
         title={tr('اضغط «فتح» عندما يسألك Safari، ويستورد التطبيق المقررات تلقائيًا', 'Tap “Open” when Safari asks, and the app imports the courses by itself')}
       />
-      <PrivacyNote />
-    </View>
-  );
-}
-
-function ChromeSteps({ site }: { site: PortalSite }) {
-  const [error, setError] = useState<string | null>(null);
-
-  const pickPage = async () => {
-    setError(null);
-    try {
-      // Any type: Android labels a saved page differently from one phone to another.
-      const r = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false });
-      if (r.canceled || !r.assets?.[0]) return;
-      const a = r.assets[0];
-      router.push(importPageHref(setIncomingPage({ uri: a.uri, name: a.name, sharedPayload: false, ownCopy: true })));
-    } catch {
-      setError(tr('تعذّر فتح الملف. حاول مرة أخرى.', 'Could not open the file. Try again.'));
-    }
-  };
-
-  return (
-    <View style={[styles.howCard, shadow]}>
-      {site.isQu ? null : <TrialNote site={site} />}
-      <SignInStep n={1} safari={false} site={site} />
-      <StepRow n={2} title={tr('ثم افتح صفحة المقررات المطروحة في Chrome', 'Then open the offered courses page in Chrome')}>
-        <Button
-          label={tr('فتح الصفحة في المتصفح', 'Open the page in the browser')}
-          icon="external"
-          variant="soft"
-          size="sm"
-          onPress={() => openCoursesPage(site)}
-        />
-      </StepRow>
-      <StepRow
-        n={3}
-        title={tr('احفظ الصفحة: اضغط ⋮ أعلى Chrome ثم زر التنزيل ⬇', 'Save the page: tap ⋮ at the top of Chrome, then the download button ⬇')}
-      />
-      <StepRow n={4} title={tr('ارجع هنا واختر الصفحة المحفوظة من التنزيلات', 'Come back here and choose the saved page from Downloads')}>
-        <Button label={tr('اختيار الصفحة المحفوظة', 'Choose the saved page')} icon="folder" onPress={pickPage} />
-        <AppText size={12} color={colors.muted}>
-          {tr(
-            'أو من تنزيلات Chrome: اضغط ⋮ بجانب الصفحة ثم «مشاركة» واختر QU Student.',
-            'Or from Chrome’s downloads: tap ⋮ beside the page, then “Share”, and choose QU Student.',
-          )}
-        </AppText>
-        {error ? (
-          <AppText size={12.5} color={colors.clash}>
-            {error}
-          </AppText>
-        ) : null}
-      </StepRow>
       <PrivacyNote />
     </View>
   );

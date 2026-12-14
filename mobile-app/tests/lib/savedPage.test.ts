@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
@@ -128,5 +129,26 @@ describe('recognising a saved page', () => {
     assert.ok(looksLikeSavedPage('<!doctype html><html>'));
     assert.ok(!looksLikeSavedPage('%PDF-1.7'));
     assert.ok(!looksLikeSavedPage('PK\u0003\u0004'));
+  });
+});
+
+/**
+ * Android: the import from Chrome (save the page, then pick or share it) was removed on Dec 14 2026,
+ * so the app no longer offers itself for saved pages. iOS still opens one (any file, «Open in»).
+ */
+describe('Android takes no saved pages', () => {
+  const expo = JSON.parse(readFileSync(new URL('../../app.json', import.meta.url), 'utf8')).expo;
+  const SAVED_PAGE = ['multipart/related', 'application/x-mimearchive', 'text/html'];
+
+  test('not in the open-with filters', () => {
+    const mimes: string[] = expo.android.intentFilters.flatMap((f: { data: { mimeType?: string }[] }) => f.data.map((d) => d.mimeType));
+    assert.ok(mimes.includes('application/pdf'));
+    for (const m of SAVED_PAGE) assert.ok(!mimes.includes(m), m);
+  });
+
+  test('not in the share sheet', () => {
+    const sharing = expo.plugins.find((p: unknown) => Array.isArray(p) && p[0] === 'expo-sharing')[1].android;
+    assert.ok(sharing.singleShareMimeTypes.includes('application/pdf'));
+    for (const m of SAVED_PAGE) assert.ok(!sharing.singleShareMimeTypes.includes(m), m);
   });
 });

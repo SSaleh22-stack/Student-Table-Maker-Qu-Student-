@@ -7,6 +7,8 @@
  *   (expo-sharing copies each shared file into its cache) and stashed with sharedPayload true.
  *   clearSharedPayloads is NOT called here: the receive screen calls finishIncoming() only after
  *   the file is copied into a staging job, or when the student cancels.
+ * - A saved copy of the offered courses page goes to the course import (iOS), or, on Android, where
+ *   the import from Chrome was removed, to the import screen with its other ways in.
  * - Every other path (the app's own links, the dev client) is returned unchanged.
  *
  * Never throws (a throw here can crash the app): any failure falls back to the path as it came.
@@ -21,6 +23,7 @@ import type { IncomingFile } from '@/notebook/contracts/importing';
 import { nameFromUri, setIncoming } from '@/notebook/import/incoming';
 
 const RECEIVE = '/notebook/receive';
+const IMPORT = '/import';
 
 /** The first bytes of a file, as text ('' when it cannot be read). */
 async function headOf(uri: string): Promise<string> {
@@ -108,7 +111,13 @@ export async function redirectSystemPath({ path }: { path: string; initial: bool
       const files = await sharedFiles();
       if (!files.length) return '/';
       if (files.length === 1 && (await isSavedPage(files[0].uri, files[0].name, files[0].mimeType))) {
-        // A saved copy of the offered courses page (Chrome ⋮ → Download) goes to the course import.
+        if (Platform.OS === 'android') {
+          // No import from Chrome since Dec 14 2026 (its saved page lacks the instructor and the exam
+          // period). An install that still takes saved pages (built before then) opens the ways in.
+          Sharing.clearSharedPayloads();
+          return IMPORT;
+        }
+        // A saved copy of the offered courses page goes to the course import.
         return importPageHref(setIncomingPage({ uri: files[0].uri, name: files[0].name, sharedPayload: true }));
       }
       setIncoming(files);
@@ -117,6 +126,8 @@ export async function redirectSystemPath({ path }: { path: string; initial: bool
     if (path.startsWith('file://') || path.startsWith('content://')) {
       const meta = fileMeta(path);
       if (await isSavedPage(path, meta.name)) {
+        // Android: no import from Chrome (above).
+        if (Platform.OS === 'android') return IMPORT;
         return importPageHref(setIncomingPage({ uri: path, name: meta.name, sharedPayload: false }));
       }
       setIncoming([
