@@ -15,10 +15,11 @@
  * Watches don't depend on the timetable: a course is watched here whether or not it was imported.
  */
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentRef, type Ref } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -55,6 +56,8 @@ import { useServerStatus } from '@/lib/serverWatch';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 import { loadWatchSource, setWatchSource, useWatchSource, watchSourceLoaded } from '@/lib/watchSource';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 
 const QU = universityById(QU_ID)!;
@@ -86,6 +89,10 @@ export default function WatchScreen() {
   // With nothing watched, every visit starts at the university and empty filters (never chosen for the
   // student, not even from the last import).
   const step: Step | null = chosen ?? (sourceReady ? (source && watches.length ? 'list' : 'university') : null);
+  // The list's tour (components/AppTours.tsx), once something is watched.
+  const sourceRef = useTourTarget(TOUR_TARGETS.watchSource);
+  const firstRef = useTourTarget(TOUR_TARGETS.watchFirst);
+  const addRef = useTourTarget(TOUR_TARGETS.watchAdd);
 
   /** The page's courses for the picker (from the fields, or read for «+») */
   const [data, setData] = useState<{ key: string; load: Load<MajorRead> } | null>(null);
@@ -254,9 +261,10 @@ export default function WatchScreen() {
         title={tr('مراقبة الشعب', 'Section watch')}
         onBack={() => router.back()}
         onAdd={() => setChosen(source ? 'pick' : 'university')}
+        addRef={addRef}
       />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body}>
-        {source ? <SourceCard source={source} onChange={() => setChosen('university')} /> : null}
+        {source ? <SourceCard source={source} onChange={() => setChosen('university')} tourRef={sourceRef} /> : null}
         {watches.length ? <StatusLine /> : null}
         {watches.length === 0 ? (
           <View style={styles.empty}>
@@ -275,7 +283,9 @@ export default function WatchScreen() {
             <Button label={tr('اختر ما تراقبه', 'Choose what to watch')} icon="plus" onPress={() => setChosen(source ? 'pick' : 'university')} />
           </View>
         ) : (
-          watches.map((w) => <WatchCard key={`${w.code}|${w.section ?? ''}`} watch={w} onPress={() => setEditing(w)} />)
+          watches.map((w, i) => (
+            <WatchCard key={`${w.code}|${w.section ?? ''}`} watch={w} onPress={() => setEditing(w)} tourRef={i === 0 ? firstRef : undefined} />
+          ))
         )}
       </ScrollView>
 
@@ -298,25 +308,28 @@ export default function WatchScreen() {
           />
         ) : null}
       </PickerSheet>
+      {watches.length ? <FeatureTour name="watch" /> : null}
     </SafeAreaView>
   );
 }
 
-function Header({ title, onBack, onAdd }: { title: string; onBack: () => void; onAdd?: () => void }) {
+type ViewRef = Ref<ComponentRef<typeof View>>;
+
+function Header({ title, onBack, onAdd, addRef }: { title: string; onBack: () => void; onAdd?: () => void; addRef?: ViewRef }) {
   return (
     <View style={[styles.top, { flexDirection: row }]}>
       <IconButton icon="back" label={tr('رجوع', 'Back')} tone="muted" onPress={onBack} />
       <AppText weight="bold" size={15} align="center" style={{ flex: 1 }} accessibilityRole="header">
         {title}
       </AppText>
-      {onAdd ? <IconButton icon="plus" label={tr('إضافة', 'Add')} tone="soft" onPress={onAdd} /> : <View style={{ width: 40 }} />}
+      {onAdd ? <IconButton ref={addRef} icon="plus" label={tr('إضافة', 'Add')} tone="soft" onPress={onAdd} /> : <View style={{ width: 40 }} />}
     </View>
   );
 }
 
-function SourceCard({ source, onChange }: { source: WatchSource; onChange: () => void }) {
+function SourceCard({ source, onChange, tourRef }: { source: WatchSource; onChange: () => void; tourRef?: ViewRef }) {
   return (
-    <View style={[styles.card, styles.sourceCard, { flexDirection: row }]}>
+    <View ref={tourRef} collapsable={false} style={[styles.card, styles.sourceCard, { flexDirection: row }]}>
       <View style={{ flex: 1, gap: 2 }}>
         <AppText size={14} weight="semibold" numberOfLines={2}>
           {[source.majorLabel ?? source.major, source.termLabel ?? (source.term ? null : tr('أحدث فصل', 'Latest term'))].filter(Boolean).join(' · ')}
@@ -369,7 +382,7 @@ function StatusLine() {
   );
 }
 
-function WatchCard({ watch, onPress }: { watch: Watch; onPress: () => void }) {
+function WatchCard({ watch, onPress, tourRef }: { watch: Watch; onPress: () => void; tourRef?: ViewRef }) {
   const read = useWatchRead();
   const code = displayCode(watch.code);
   const ofCourse: Course[] = read ? read.sections.filter((c) => displayCode(c.code) === code) : [];
@@ -380,6 +393,8 @@ function WatchCard({ watch, onPress }: { watch: Watch; onPress: () => void }) {
   const title = watch.section ? tr(`${code} · الشعبة ${sectionNumber(watch)}`, `${code} · Section ${sectionNumber(watch)}`) : tr(`${code} · كل الشعب`, `${code} · All sections`);
   return (
     <Pressable
+      ref={tourRef}
+      collapsable={false}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={title}

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -29,6 +30,8 @@ import { useIsTablet } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { isRTL, ltr, row } from '@/lib/rtl';
 import { colors, shadow } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 import { displayCode } from '@/lib/courseCode';
 
@@ -78,6 +81,10 @@ export default function BuilderResultsScreen() {
   const [request] = useState(builderRequest);
   const [result, setResult] = useState<BuildResult | null>(null);
   const [sort, setSort] = useState<SortKey>('best');
+  const sortRef = useTourTarget(TOUR_TARGETS.resSort);
+  const pagerRef = useTourTarget(TOUR_TARGETS.resPager);
+  const gridRef = useTourTarget(TOUR_TARGETS.resGrid);
+  const applyRef = useTourTarget(TOUR_TARGETS.resUse);
   const [index, setIndex] = useState(0);
   const { width } = useWindowDimensions();
   const large = width >= 700;
@@ -173,7 +180,7 @@ export default function BuilderResultsScreen() {
               <Button label={tr('عدّل اختياراتك', 'Change your choices')} icon="sliders" variant="soft" onPress={goBack} />
             ) : current ? (
               <>
-                <View style={{ flexDirection: row, flexWrap: 'wrap', gap: 6 }} accessibilityLabel={tr('الترتيب', 'Order')}>
+                <View ref={sortRef} collapsable={false} style={{ flexDirection: row, flexWrap: 'wrap', gap: 6 }} accessibilityLabel={tr('الترتيب', 'Order')}>
                   {sorts.map((s) => (
                     <Chip
                       key={s.key}
@@ -187,7 +194,7 @@ export default function BuilderResultsScreen() {
                   ))}
                 </View>
 
-                <View style={[{ flexDirection: row, alignItems: 'center', gap: 10 }]}>
+                <View ref={pagerRef} collapsable={false} style={[{ flexDirection: row, alignItems: 'center', gap: 10 }]}>
                   <PageButton icon="back" label={tr('السابق', 'Previous')} disabled={at === 0} onPress={() => setIndex(at - 1)} />
                   <View style={{ flex: 1 }}>
                     <AppText size={16} weight="bold" align="center">
@@ -210,7 +217,10 @@ export default function BuilderResultsScreen() {
                 </View>
 
                 <Card style={{ gap: 12, padding: large ? 16 : 10 }}>
-                  <WhyTags suggestion={current} prefs={request?.prefs ?? null} />
+                  {/* The tour points at the reasons: the whole card runs under the footer on phones. */}
+                  <View ref={gridRef} collapsable={false}>
+                    <WhyTags suggestion={current} prefs={request?.prefs ?? null} />
+                  </View>
                   <WeekGrid chosen={current.sections} hourHeight={large ? 52 : 38} compact={!large} large={large} />
                 </Card>
 
@@ -225,6 +235,7 @@ export default function BuilderResultsScreen() {
         <View style={[styles.footer, shadow]}>
           <View style={styles.column}>
             <Button
+              ref={applyRef}
               label={isCurrent ? tr('هذا جدولك الحالي', 'This is your timetable') : tr('استخدم هذا الجدول', 'Use this timetable')}
               icon="check"
               disabled={isCurrent}
@@ -233,6 +244,8 @@ export default function BuilderResultsScreen() {
           </View>
         </View>
       ) : null}
+      {/* Once the suggestions are on screen (the search can take a few seconds). */}
+      {current ? <FeatureTour name="builderResults" /> : null}
     </SafeAreaView>
   );
 }

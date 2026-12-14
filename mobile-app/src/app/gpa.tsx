@@ -3,6 +3,7 @@ import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -24,6 +25,8 @@ import { useIsTablet, KEYBOARD_BEHAVIOR } from '@/lib/layout';
 import { goBack } from '@/lib/nav';
 import { inputDir, leftToRightRow, ltr, numberInputDir, row } from '@/lib/rtl';
 import { colors, fonts } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 import { displayCode } from '@/lib/courseCode';
 
@@ -72,6 +75,10 @@ export default function GpaScreen() {
   const [picking, setPicking] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scaleRef = useTourTarget(TOUR_TARGETS.gpaScale);
+  const prevRef = useTourTarget(TOUR_TARGETS.gpaPrev);
+  const coursesRef = useTourTarget(TOUR_TARGETS.gpaCourses);
+  const resultRef = useTourTarget(TOUR_TARGETS.gpaResult);
 
   // The add form sits at the end of the page: keep it above the keyboard while it's open
   useEffect(() => {
@@ -161,6 +168,8 @@ export default function GpaScreen() {
             leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />}
             trailing={
               <View
+                ref={scaleRef}
+                collapsable={false}
                 style={[styles.seg, { flexDirection: row }]}
                 accessibilityRole="radiogroup"
                 accessibilityLabel={tr('نظام المعدل', 'GPA scale')}>
@@ -180,7 +189,7 @@ export default function GpaScreen() {
             }
           />
 
-          <View style={{ flexDirection: row, gap: t(8, 14) }}>
+          <View ref={resultRef} collapsable={false} style={{ flexDirection: row, gap: t(8, 14) }}>
             <View style={[styles.result, tablet && styles.resultTablet, { backgroundColor: colors.accent }]}>
               <AppText size={t(12, 15)} color="#E6F6FA">
                 {tr('معدل الفصل', 'Term GPA')}
@@ -207,7 +216,7 @@ export default function GpaScreen() {
             </View>
           </View>
 
-          <Card style={{ flexDirection: row, gap: 10 }}>
+          <Card ref={prevRef} style={{ flexDirection: row, gap: 10 }}>
             <Field
               label={tr('المعدل التراكمي السابق', 'Previous cumulative GPA')}
               value={gpa.prevGpa}
@@ -226,7 +235,7 @@ export default function GpaScreen() {
             />
           </Card>
 
-          <Card>
+          <Card ref={coursesRef}>
             <View
               style={{
                 flexDirection: row,
@@ -362,6 +371,7 @@ export default function GpaScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+      <FeatureTour name="gpa" />
     </SafeAreaView>
   );
 }

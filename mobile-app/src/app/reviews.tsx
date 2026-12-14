@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -13,6 +14,8 @@ import { allowImportFrame, OPEN_EVALUATIONS_SCRIPT } from '@/lib/portal/portal';
 import { REVIEW_AUTOFILL_BUNDLE } from '@/lib/portal/reviewAutofill.generated';
 import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 
 /** The student portal, where course evaluations are filled in. */
 const PORTAL_URL = 'https://stu-gate.qu.edu.sa/';
@@ -56,6 +59,8 @@ export default function ReviewsScreen() {
 
 function InfoView({ onOpen }: { onOpen: () => void }) {
   const tablet = useIsTablet();
+  const howToRef = useTourTarget(TOUR_TARGETS.revHowTo);
+  const openRef = useTourTarget(TOUR_TARGETS.revOpen);
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
       <ScrollView contentContainerStyle={[styles.content, tablet && styles.contentTablet]}>
@@ -69,9 +74,12 @@ function InfoView({ onOpen }: { onOpen: () => void }) {
         </AppText>
 
         <Card style={{ gap: 10 }}>
-          <AppText size={15} weight="bold">
-            {tr('طريقة الاستخدام', 'How to use it')}
-          </AppText>
+          {/* The tour points at the heading: the whole card is taller than the screen. */}
+          <View ref={howToRef} collapsable={false}>
+            <AppText size={15} weight="bold">
+              {tr('طريقة الاستخدام', 'How to use it')}
+            </AppText>
+          </View>
           {steps().map((step, i) => (
             <View key={step} style={{ gap: 6 }}>
               <View style={[styles.step, { flexDirection: row }]}>
@@ -113,7 +121,7 @@ function InfoView({ onOpen }: { onOpen: () => void }) {
           ))}
         </Card>
 
-        <Button label={tr('فتح صفحة التقييم', 'Open the evaluation page')} icon="clipboardCheck" onPress={onOpen} />
+        <Button ref={openRef} label={tr('فتح صفحة التقييم', 'Open the evaluation page')} icon="clipboardCheck" onPress={onOpen} />
         <View style={[styles.note, { flexDirection: row }]}>
           <Icon name="lock" size={13} color={colors.muted} />
           <AppText size={12} color={colors.muted} style={{ flex: 1 }}>
@@ -124,6 +132,7 @@ function InfoView({ onOpen }: { onOpen: () => void }) {
           </AppText>
         </View>
       </ScrollView>
+      <FeatureTour name="reviews" />
     </SafeAreaView>
   );
 }

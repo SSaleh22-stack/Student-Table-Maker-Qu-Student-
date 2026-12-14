@@ -2,6 +2,7 @@ import * as Device from 'expo-device';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -11,6 +12,8 @@ import { tr } from '@/lib/i18n';
 import { goBack } from '@/lib/nav';
 import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 
 interface Tutorial {
   title: string;
@@ -60,6 +63,7 @@ export default function TutorialsScreen() {
     Device.deviceType === Device.DeviceType.TABLET ? 'ipad' : 'phone',
   );
   const list = tutorials()[platform];
+  const devicesRef = useTourTarget(TOUR_TARGETS.tutDevices);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
@@ -70,7 +74,7 @@ export default function TutorialsScreen() {
           leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />}
         />
 
-        <View style={[styles.tabs, { flexDirection: row }]}>
+        <View ref={devicesRef} collapsable={false} style={[styles.tabs, { flexDirection: row }]}>
           {platforms().map((p) => (
             <Chip key={p.key} label={p.label} selected={platform === p.key} onPress={() => setPlatform(p.key)} />
           ))}
@@ -114,6 +118,7 @@ export default function TutorialsScreen() {
           ))
         )}
       </ScrollView>
+      <FeatureTour name="tutorials" />
     </SafeAreaView>
   );
 }

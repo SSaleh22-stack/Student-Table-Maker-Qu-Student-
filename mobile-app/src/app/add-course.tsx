@@ -9,6 +9,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance, type StyleProp, type TextInputInstance, type ViewStyle } from 'react-native';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { ClassTimeSheet } from '@/components/ClassTimeSheet';
 import { Icon } from '@/components/Icon';
@@ -48,6 +49,8 @@ import { findClash, findExamClash } from '@/lib/schedule';
 import { formatTime } from '@/lib/tasks';
 import { colors, fonts } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 import { codeAndSection, displayCode } from '@/lib/courseCode';
 
@@ -98,6 +101,9 @@ function ManualCourses({ openId }: { openId?: string }) {
   const [draft, setDraft] = useState<ManualDraft>(() => (opened ? draftFromCourse(opened) : emptyDraft()));
   // Errors show once the student tries to save, then update as they type.
   const [tried, setTried] = useState(false);
+  const detailsRef = useTourTarget(TOUR_TARGETS.addDetails);
+  const timesRef = useTourTarget(TOUR_TARGETS.addTimes);
+  const saveRef = useTourTarget(TOUR_TARGETS.addSave);
   const [notice, setNotice] = useState<Notice | null>(null);
   // The slot and end whose time is being picked; kept while the sheet fades out, so its title stays.
   const [picker, setPicker] = useState<{ slot: number; which: 'start' | 'end' }>({ slot: 0, which: 'start' });
@@ -229,7 +235,7 @@ function ManualCourses({ openId }: { openId?: string }) {
             </View>
           ) : null}
 
-          <Card style={styles.card}>
+          <Card ref={detailsRef} style={styles.card}>
             <SectionTitle text={tr('بيانات المقرر', 'Course details')} />
             <Field label={tr('رمز المقرر', 'Course code')} required error={shown.code ? tr('اكتب رمز المقرر', 'Enter the course code') : undefined}>
               <TextInput
@@ -305,7 +311,7 @@ function ManualCourses({ openId }: { openId?: string }) {
             </Field>
           </Card>
 
-          <Card style={styles.card}>
+          <Card ref={timesRef} style={styles.card}>
             <View style={{ flexDirection: row, alignItems: 'center' }}>
               <SectionTitle text={tr('المواعيد', 'Class times')} />
               <AppText size={12} color={colors.faint} style={pushToEnd}>
@@ -407,6 +413,7 @@ function ManualCourses({ openId }: { openId?: string }) {
                 <Button label={tr('إلغاء', 'Cancel')} variant="outline" onPress={cancelEdit} style={{ flex: 1 }} />
               ) : null}
               <Button
+                ref={saveRef}
                 label={editing ? tr('حفظ التعديلات', 'Save changes') : tr('إضافة المقرر', 'Add course')}
                 icon={editing ? 'check' : 'plus'}
                 onPress={save}
@@ -443,6 +450,7 @@ function ManualCourses({ openId }: { openId?: string }) {
         onClose={() => setPickerOpen(false)}
         onDone={(time) => setSlot(picker.slot, picker.which === 'end' ? { endTime: time } : { startTime: time })}
       />
+      <FeatureTour name="addCourse" />
     </SafeAreaView>
   );
 }

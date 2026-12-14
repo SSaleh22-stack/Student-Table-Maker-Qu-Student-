@@ -1,7 +1,7 @@
 /**
  * Small shared building blocks: buttons, cards, chips and the screen header.
  */
-import type { ReactNode } from 'react';
+import type { ComponentRef, ReactNode, Ref } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, View, type StyleProp, type SwitchProps, type ViewStyle } from 'react-native';
 
 import { AppText } from '@/components/AppText';
@@ -21,6 +21,8 @@ interface ButtonProps {
   disabled?: boolean;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** For a tour step that points at the button (notebook/ui/tourTargets useTourTarget). */
+  ref?: Ref<ComponentRef<typeof View>>;
 }
 
 const BUTTON_COLORS: Record<ButtonVariant, { bg: string; fg: string; border?: string }> = {
@@ -40,10 +42,13 @@ export function Button({
   disabled,
   loading,
   style,
+  ref,
 }: ButtonProps) {
   const c = BUTTON_COLORS[variant];
   return (
     <Pressable
+      ref={ref}
+      collapsable={ref ? false : undefined}
       onPress={onPress}
       disabled={disabled || loading}
       accessibilityRole="button"
@@ -84,17 +89,22 @@ export function IconButton({
   label,
   tone = 'surface',
   size = 40,
+  ref,
 }: {
   icon: IconName;
   onPress?: () => void;
   label: string;
   tone?: 'surface' | 'muted' | 'soft';
   size?: number;
+  /** For a tour step that points at the button. */
+  ref?: Ref<ComponentRef<typeof View>>;
 }) {
   const bg = tone === 'surface' ? colors.surface : tone === 'soft' ? colors.accentSoft : colors.bg;
   const fg = tone === 'soft' ? colors.accent : colors.text;
   return (
     <Pressable
+      ref={ref}
+      collapsable={ref ? false : undefined}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -115,8 +125,12 @@ export function IconButton({
   );
 }
 
-export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+export function Card({ children, style, ref }: { children: ReactNode; style?: StyleProp<ViewStyle>; ref?: Ref<ComponentRef<typeof View>> }) {
+  return (
+    <View ref={ref} collapsable={ref ? false : undefined} style={[styles.card, style]}>
+      {children}
+    </View>
+  );
 }
 
 export function Chip({ label, selected, onPress }: { label: string; selected?: boolean; onPress?: () => void }) {

@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { SectionClashNotes } from '@/components/ClashNotes';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -22,6 +23,8 @@ import { row } from '@/lib/rtl';
 import { clashPairs, conflictCodes, examClashes } from '@/lib/schedule';
 import { goBack } from '@/lib/nav';
 import { colors } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 import { displayCode } from '@/lib/courseCode';
 
@@ -33,19 +36,22 @@ export default function SummaryScreen() {
   const exams = useMemo(() => examClashes(chosen), [chosen]);
   const courses = useMemo(() => groupCourses(chosen), [chosen]);
   const hours = courses.reduce((n, g) => n + courseHours(g.sections), 0);
+  const statsRef = useTourTarget(TOUR_TARGETS.sumStats);
+  const listRef = useTourTarget(TOUR_TARGETS.sumList);
+  const exportRef = useTourTarget(TOUR_TARGETS.sumExport);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content}>
         <ScreenHeader title={tr('ملخص الجدول', 'Timetable summary')} leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />} />
-        <View style={{ flexDirection: row, gap: 8 }}>
+        <View ref={statsRef} collapsable={false} style={{ flexDirection: row, gap: 8 }}>
           <Stat value={courses.length} label={tr('مقررات', 'Courses')} />
           <Stat value={hours} label={tr('ساعة معتمدة', 'Credit hours')} />
           {/* Clashes, not the courses in them: one clash between two sections counted 2. */}
           <Stat value={pairs.length + exams.length} label={tr('تعارض', 'Clashes')} good={clashes.size === 0} />
         </View>
 
-        <Card style={{ padding: 0, overflow: 'hidden' }}>
+        <Card ref={listRef} style={{ padding: 0, overflow: 'hidden' }}>
           {chosen.length === 0 ? (
             <AppText size={13} color={colors.muted} align="center" style={{ padding: 24 }}>
               {tr('لم تُضف أي مقرر إلى جدولك بعد.', 'You haven’t added any course to your timetable yet.')}
@@ -99,9 +105,10 @@ export default function SummaryScreen() {
         </Card>
 
         {chosen.length > 0 ? (
-          <Button label={tr('تصدير ومشاركة', 'Export and share')} icon="share" onPress={() => router.push('/export')} />
+          <Button ref={exportRef} label={tr('تصدير ومشاركة', 'Export and share')} icon="share" onPress={() => router.push('/export')} />
         ) : null}
       </ScrollView>
+      {chosen.length > 0 ? <FeatureTour name="summary" /> : null}
     </SafeAreaView>
   );
 }

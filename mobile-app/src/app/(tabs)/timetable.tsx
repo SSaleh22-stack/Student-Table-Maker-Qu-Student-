@@ -4,6 +4,7 @@ import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour, TIMETABLE_WIDE_STEPS } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { ClashNotes } from '@/components/ClashNotes';
 import { CourseDock } from '@/components/CourseDock';
@@ -23,7 +24,9 @@ import { clashPairs, conflictCodes, examClashes, findClash, gridHours } from '@/
 import { newWrongPairs } from '@/lib/sectionLinks';
 import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
 import { BetaBadge } from '@/notebook/ui/BetaBadge';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 import { codeAndSection, displayCode } from '@/lib/courseCode';
 import { KEYBOARD_BEHAVIOR } from '@/lib/layout';
@@ -97,6 +100,9 @@ export default function TimetableScreen() {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [phoneGridH, setPhoneGridH] = useState(0);
   const keyboardShown = useKeyboardShown();
+  // The tour's targets (components/AppTours.tsx): the course list and the timetable card, in either layout.
+  const coursesRef = useTourTarget(TOUR_TARGETS.ttCourses);
+  const gridRef = useTourTarget(TOUR_TARGETS.ttGrid);
 
   // Time clashes and exam-period clashes both count as a conflict (tile, chips, course list).
   const clashCodes = useMemo(() => conflictCodes(chosen), [chosen]);
@@ -266,12 +272,14 @@ export default function TimetableScreen() {
       <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
         <View style={[styles.wide, { flexDirection: row }, !tablet && styles.wideShort]}>
           <View
+            ref={coursesRef}
+            collapsable={false}
             style={[styles.widePanel, shadow, { width: panelW }, !tablet && { paddingTop: 10, paddingHorizontal: 12 }]}>
             <CoursePanel groups={groups} chosen={chosen} clashCodes={clashCodes} onTapSection={tapSection} />
           </View>
           <View style={[styles.wideMain, !tablet && { gap: 8 }]}>
             <TimetableHeader {...totals} large={tablet} slim={!tablet} />
-            <Card style={[styles.wideCard, !tablet && { padding: 10 }]}>
+            <Card ref={gridRef} style={[styles.wideCard, !tablet && { padding: 10 }]}>
               {tablet ? <StatTiles {...totals} wide /> : null}
               <View
                 style={{ flex: 1 }}
@@ -313,7 +321,7 @@ export default function TimetableScreen() {
             // closes; meanwhile the empty space keeps the course cards just above the keyboard.
             <View style={{ flex: 1 }} />
           ) : (
-            <Card style={styles.phoneCard}>
+            <Card ref={gridRef} style={styles.phoneCard}>
               {/* Clipped, so a short space (a split screen) never lets the hours spill over the cards. */}
               <View
                 style={{ flex: 1, overflow: 'hidden' }}
@@ -337,7 +345,7 @@ export default function TimetableScreen() {
             </Card>
           )}
 
-          <View style={styles.dock}>
+          <View ref={coursesRef} collapsable={false} style={styles.dock}>
             <CourseDock
               groups={groups}
               chosen={chosen}
@@ -382,6 +390,7 @@ export default function TimetableScreen() {
         )
       ) : null}
       {details}
+      <FeatureTour name="timetable" steps={wide ? TIMETABLE_WIDE_STEPS : undefined} />
     </View>
   );
 }
@@ -420,6 +429,7 @@ function TimetableHeader({
   // iPad held upright leaves the header narrow: the named buttons then get their own row.
   const [headerW, setHeaderW] = useState(0);
   const buttonsBelow = large && headerW > 0 && headerW < BUTTONS_BESIDE_MIN_W;
+  const actionsRef = useTourTarget(TOUR_TARGETS.ttActions);
   const actions: TimetableAction[] = [
     {
       key: 'import',
@@ -518,7 +528,7 @@ function TimetableHeader({
       </View>
       {large ? (
         // iPad: every action as a button with its name, beside the title.
-        <View style={[{ flexDirection: row, gap: 8 }, buttonsBelow ? { width: '100%' } : pushToEnd]}>
+        <View ref={actionsRef} collapsable={false} style={[{ flexDirection: row, gap: 8 }, buttonsBelow ? { width: '100%' } : pushToEnd]}>
           {actions.map((a) => (
             <View key={a.key} style={buttonsBelow ? { flex: 1 } : undefined}>
               <Button
@@ -540,6 +550,8 @@ function TimetableHeader({
       ) : (
         // Phone: one "options" button that opens a sheet listing the actions with a description.
         <Pressable
+          ref={actionsRef}
+          collapsable={false}
           onPress={() => {
             // As with the details sheet: closing the sheet must not focus the course search again.
             Keyboard.dismiss();
@@ -689,6 +701,7 @@ function StatTiles({
   examOnly?: boolean;
   wide?: boolean;
 }) {
+  const totalsRef = useTourTarget(TOUR_TARGETS.ttTotals);
   const items: { key: string; icon: IconName; value: string; word: string; a11y: string; fg: string; tint: string; ok?: boolean }[] = [
     {
       key: 'courses',
@@ -726,7 +739,7 @@ function StatTiles({
 
   if (wide) {
     return (
-      <View style={[styles.tilesWide, { flexDirection: row }]}>
+      <View ref={totalsRef} collapsable={false} style={[styles.tilesWide, { flexDirection: row }]}>
         {items.map((it) => (
           <View
             key={it.key}
@@ -749,7 +762,7 @@ function StatTiles({
   }
 
   return (
-    <View style={[styles.tiles, { flexDirection: row }]}>
+    <View ref={totalsRef} collapsable={false} style={[styles.tiles, { flexDirection: row }]}>
       {items.map((it) => (
         <View
           key={it.key}

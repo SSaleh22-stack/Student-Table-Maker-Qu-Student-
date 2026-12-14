@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Field, Note, OptionSheet, failureText } from '@/components/GuestImport';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -31,6 +32,8 @@ import { addSwap, loadPlace, loadPrefs, refreshSwaps, savePrefs, SwapError, type
 import { cleanWhatsApp, type SwapPlace, type SwapSection } from '@/lib/swaps';
 import { colors, fonts } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 
 const QU = universityById(QU_ID)!;
 
@@ -47,6 +50,9 @@ export default function SwapAddScreen() {
   const [collegeId, setCollegeId] = useState('');
   const [majorName, setMajorName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
+  const whereRef = useTourTarget(TOUR_TARGETS.saddWhere);
+  const sectionsRef = useTourTarget(TOUR_TARGETS.saddSections);
+  const postRef = useTourTarget(TOUR_TARGETS.saddPost);
   const [ready, setReady] = useState(false);
 
   const [course, setCourse] = useState<{ code: string; name?: string } | null>(null);
@@ -172,7 +178,7 @@ export default function SwapAddScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={KEYBOARD_BEHAVIOR}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <SectionLabel>{tr('أين', 'Where')}</SectionLabel>
-        <View style={styles.group}>
+        <View ref={whereRef} collapsable={false} style={styles.group}>
           <Field icon="mapPin" label={tr('المقر', 'Campus')} value={[tr(QU.name, QU.nameEn), place.campusLabel].filter(Boolean).join(' · ')} disabled onPress={() => {}} />
           <View style={styles.divider} />
           <Field
@@ -227,7 +233,7 @@ export default function SwapAddScreen() {
         ) : null}
 
         <SectionLabel>{tr('الشعب', 'Sections')}</SectionLabel>
-        <View style={[styles.group, tried && !want && { borderColor: colors.danger }]}>
+        <View ref={sectionsRef} collapsable={false} style={[styles.group, tried && !want && { borderColor: colors.danger }]}>
           <Field icon="swap" label={tr('الشعبة التي تريدها', 'The section you want')} value={wantText} placeholder={!want} onPress={() => setSheet(major ? 'want' : 'wantManual')} />
           <View style={styles.divider} />
           <Field icon="user" label={tr('شعبتك الحالية', 'Your current section')} value={hasText} placeholder={!has} disabled={!course} onPress={() => setSheet(ofCourse.length ? 'has' : 'hasManual')} />
@@ -282,7 +288,7 @@ export default function SwapAddScreen() {
         ) : null}
       </ScrollView>
       <View style={styles.bottom}>
-        <Button label={tr('نشر الطلب', 'Post the request')} icon="check" loading={saving} disabled={tried && !canPost} onPress={() => void publish()} />
+        <Button ref={postRef} label={tr('نشر الطلب', 'Post the request')} icon="check" loading={saving} disabled={tried && !canPost} onPress={() => void publish()} />
       </View>
       </KeyboardAvoidingView>
 
@@ -419,6 +425,7 @@ export default function SwapAddScreen() {
           />
         ) : null}
       </PickerSheet>
+      <FeatureTour name="swapAdd" />
     </SafeAreaView>
   );
 }

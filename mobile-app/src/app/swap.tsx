@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Note, failureText } from '@/components/GuestImport';
 import { Icon } from '@/components/Icon';
@@ -36,6 +37,8 @@ import { row } from '@/lib/rtl';
 import { refreshSwaps, reportSwap, savePlace, SwapError, useSwapList, whatsAppOf } from '@/lib/swapApi';
 import { matchOf, placeKey, whatsAppText, type SwapItem, type SwapMatch, type SwapPlace } from '@/lib/swaps';
 import { colors } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 
 const QU = universityById(QU_ID)!;
 
@@ -181,6 +184,11 @@ function SwapList({ place, initialFilter, onChangePlace }: { place: SwapPlace; i
   const [q, setQ] = useState('');
   const [picks, setPicks] = useState<SwapFilterValue>(NO_FILTER);
   const [filterOpen, setFilterOpen] = useState(false);
+  const addRef = useTourTarget(TOUR_TARGETS.swapAdd);
+  const mineRef = useTourTarget(TOUR_TARGETS.swapMine);
+  const searchRef = useTourTarget(TOUR_TARGETS.swapSearch);
+  const chipsRef = useTourTarget(TOUR_TARGETS.swapChips);
+  const cardRef = useTourTarget(TOUR_TARGETS.swapCard);
   const [busy, setBusy] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -268,7 +276,7 @@ function SwapList({ place, initialFilter, onChangePlace }: { place: SwapPlace; i
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
       <Header title={tr('تبديل الشعب', 'Swap sections')} onBack={() => router.back()}>
         <View style={{ flexDirection: row, alignItems: 'center', gap: 6 }}>
-          <Pressable onPress={() => router.push('/swap-mine')} accessibilityRole="button" accessibilityLabel={tr('طلباتي', 'My requests')} style={[styles.mineBtn, { flexDirection: row }]}>
+          <Pressable ref={mineRef} collapsable={false} onPress={() => router.push('/swap-mine')} accessibilityRole="button" accessibilityLabel={tr('طلباتي', 'My requests')} style={[styles.mineBtn, { flexDirection: row }]}>
             <Icon name="list" size={16} color={colors.accent} />
             <AppText size={13} weight="semibold" color={colors.accent}>
               {tr('طلباتي', 'Mine')}
@@ -281,7 +289,7 @@ function SwapList({ place, initialFilter, onChangePlace }: { place: SwapPlace; i
               </View>
             ) : null}
           </Pressable>
-          <IconButton icon="plus" label={tr('طلب جديد', 'New request')} tone="soft" onPress={add} />
+          <IconButton ref={addRef} icon="plus" label={tr('طلب جديد', 'New request')} tone="soft" onPress={add} />
         </View>
       </Header>
       <ScrollView
@@ -290,7 +298,7 @@ function SwapList({ place, initialFilter, onChangePlace }: { place: SwapPlace; i
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={loading && !!here?.items} onRefresh={() => void refreshSwaps(place)} tintColor={colors.accent} />}>
         <PlaceCard place={place} onChange={onChangePlace} />
-        <View style={{ flexDirection: row, gap: 8 }}>
+        <View ref={searchRef} collapsable={false} style={{ flexDirection: row, gap: 8 }}>
           <View style={{ flex: 1 }}>
             <SearchBox value={q} onChange={setQ} placeholder={tr('ابحث برمز المقرر أو رقم الشعبة', 'Search by course code or section')} />
           </View>
@@ -319,7 +327,7 @@ function SwapList({ place, initialFilter, onChangePlace }: { place: SwapPlace; i
             ))}
           </View>
         ) : null}
-        <View style={{ flexDirection: row, gap: 8 }}>
+        <View ref={chipsRef} collapsable={false} style={{ flexDirection: row, gap: 8 }}>
           <FilterChip label={tr('الكل', 'All')} count={shown.length} on={filter === 'all'} onPress={() => setFilter('all')} />
           <FilterChip label={tr('تناسبني', 'For me')} count={top.length} on={filter === 'match'} onPress={() => setFilter('match')} />
         </View>
@@ -347,12 +355,30 @@ function SwapList({ place, initialFilter, onChangePlace }: { place: SwapPlace; i
                   {myCodes.length === 1 ? tr(`تناسب طلبك في ${myCodes[0]}`, `Suit your ${myCodes[0]} request`) : tr('تناسب طلباتك', 'Suit your requests')}
                 </SectionLabel>
               ) : null}
-              {top.map((i) => (
-                <SwapCard key={i.id} item={i} match={matched.get(i.id) ?? null} now={now} busy={busy === i.id} onWhatsApp={() => void openWhatsApp(i)} onReport={() => report(i)} />
+              {top.map((i, n) => (
+                <SwapCard
+                  key={i.id}
+                  item={i}
+                  match={matched.get(i.id) ?? null}
+                  now={now}
+                  busy={busy === i.id}
+                  onWhatsApp={() => void openWhatsApp(i)}
+                  onReport={() => report(i)}
+                  tourRef={n === 0 ? cardRef : undefined}
+                />
               ))}
               {rest.length ? <SectionLabel>{tr('كل الطلبات', 'All requests')}</SectionLabel> : null}
-              {rest.map((i) => (
-                <SwapCard key={i.id} item={i} match={null} now={now} busy={busy === i.id} onWhatsApp={() => void openWhatsApp(i)} onReport={() => report(i)} />
+              {rest.map((i, n) => (
+                <SwapCard
+                  key={i.id}
+                  item={i}
+                  match={null}
+                  now={now}
+                  busy={busy === i.id}
+                  onWhatsApp={() => void openWhatsApp(i)}
+                  onReport={() => report(i)}
+                  tourRef={n === 0 && top.length === 0 ? cardRef : undefined}
+                />
               ))}
             </>
           )
@@ -368,6 +394,8 @@ function SwapList({ place, initialFilter, onChangePlace }: { place: SwapPlace; i
           }}
         />
       </PickerSheet>
+      {/* Once the campus's requests are read, so the first card can be shown too. */}
+      {here?.items ? <FeatureTour name="swap" /> : null}
     </SafeAreaView>
   );
 }

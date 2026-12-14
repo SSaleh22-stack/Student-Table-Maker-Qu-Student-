@@ -5,8 +5,9 @@
  * - Targets: every id of every step, from the tour target registry (ui/tourTargets.ts). The overlay
  *   waits up to waitMs (1.5 s) for them to attach and get a size, then goes on with what it has.
  *   A target entirely off screen counts as missing; a partly visible one is clipped to the window.
- * - Each step re-measures its targets when it opens and when the window size changes (rotation,
- *   Split View), so the spotlight follows the layout.
+ * - Each step re-measures its targets when it opens, when the window size changes (rotation,
+ *   Split View), when a target is attached again, and every FOLLOW_MS while it is open (content that
+ *   loads late can move it), so the spotlight follows the layout.
  * - Drawing: a transparent full-window Modal (it covers the header and tab bar too, and blocks every
  *   touch underneath). The dim + hole is one SVG; the card and its pointer are placed with
  *   physicalBox, because measured rects are physical.
@@ -61,6 +62,8 @@ const WELCOME_DIM = 0.42;
 const RETRY_MS = 150;
 /** A second measure of the current step, once the layout underneath has settled. */
 const SETTLE_MS = 350;
+/** While a step is open its target is measured again this often (only a moved target re-renders). */
+const FOLLOW_MS = 700;
 const POINTER_W = 26;
 const POINTER_H = 13;
 
@@ -222,9 +225,15 @@ export function TourOverlay({ steps, onFinish, welcome = false, waitMs = 1500, a
     // The window size changes before the screen underneath has laid out again (rotation, Split
     // View), and a toolbar may still be animating in: measure once more when the layout settled.
     const again = setTimeout(measure, SETTLE_MS);
+    // Content that arrives late can still move the target (a list's headings loading above it), or a
+    // re-render can hand the target id to a new view: follow both while the step is open.
+    const unsubscribe = subscribeTourTargets(measure);
+    const follow = setInterval(measure, FOLLOW_MS);
     return () => {
       alive = false;
       clearTimeout(again);
+      clearInterval(follow);
+      unsubscribe();
     };
   }, [current, viewW, viewH, visible]);
 

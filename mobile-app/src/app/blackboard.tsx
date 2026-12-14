@@ -13,6 +13,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
@@ -39,6 +40,8 @@ import { ensureReminderPermission } from '@/lib/reminders';
 import { inputDir, row } from '@/lib/rtl';
 import { dateKey, formatTaskDate, formatTime } from '@/lib/tasks';
 import { colors, fonts } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 
 const BLACKBOARD_URL = 'https://lms.qu.edu.sa';
 
@@ -114,6 +117,8 @@ function BlackboardSettings() {
   const [signingIn, setSigningIn] = useState(false);
   const [mailError, setMailError] = useState<SyncError | null>(null);
   const [aiOn, setAiOn] = useState(false);
+  const calendarRef = useTourTarget(TOUR_TARGETS.bbCalendar);
+  const outlookRef = useTourTarget(TOUR_TARGETS.bbOutlook);
 
   useEffect(() => {
     Promise.all([getCalendarLink(), outlookAccount(), readAiConsent()]).then(([l, a, ai]) => {
@@ -231,7 +236,7 @@ function BlackboardSettings() {
           </AppText>
 
           {/* Calendar link */}
-          <Card style={{ gap: 12 }}>
+          <Card ref={calendarRef} style={{ gap: 12 }}>
             <SourceHeader
               icon="calendar"
               title={tr('تقويم Blackboard', 'Blackboard calendar')}
@@ -292,7 +297,7 @@ function BlackboardSettings() {
 
           {/* Outlook */}
           {outlookAvailable() ? (
-            <Card style={{ gap: 12 }}>
+            <Card ref={outlookRef} style={{ gap: 12 }}>
               <SourceHeader
                 icon="mail"
                 title={tr('بريد الجامعة (Outlook)', 'University mail (Outlook)')}
@@ -362,6 +367,7 @@ function BlackboardSettings() {
           </Note>
         </ScrollView>
       </KeyboardAvoidingView>
+      <FeatureTour name="blackboard" />
     </SafeAreaView>
   );
 }

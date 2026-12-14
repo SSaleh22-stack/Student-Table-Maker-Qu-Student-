@@ -9,6 +9,7 @@ import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Note } from '@/components/GuestImport';
 import { Icon } from '@/components/Icon';
@@ -21,6 +22,8 @@ import { tr } from '@/lib/i18n';
 import { deleteSwap, fetchSwaps, loadPlace, markSwapDone, postedPlaces, refreshSwaps, SwapError, type SwapFailure } from '@/lib/swapApi';
 import { matchOf, placeKey, type SwapItem, type SwapPlace } from '@/lib/swaps';
 import { colors } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 
 interface PlaceRead {
   place: SwapPlace;
@@ -33,6 +36,7 @@ export default function SwapMineScreen() {
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [current, setCurrent] = useState<string>('');
+  const cardRef = useTourTarget(TOUR_TARGETS.smineCard);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -163,6 +167,7 @@ export default function SwapMineScreen() {
                   onMatches={() => router.navigate({ pathname: '/swap', params: { filter: 'match', campus: r.place.campus, campusLabel: r.place.campusLabel ?? '' } })}
                   onDone={() => done(r.place, i)}
                   onDelete={() => remove(r.place, i)}
+                  tourRef={n === 0 ? cardRef : undefined}
                 />
               </View>
             ))}
@@ -173,6 +178,7 @@ export default function SwapMineScreen() {
           </>
         )}
       </ScrollView>
+      {active.length ? <FeatureTour name="swapMine" /> : null}
     </SafeAreaView>
   );
 }

@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,6 +16,7 @@ import { captureRef } from 'react-native-view-shot';
 
 import { canOpenFiles, shareText as openShareSheet } from '../../modules/text-share';
 
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { Logo } from '@/components/Logo';
@@ -44,6 +45,8 @@ import { buildXlsx } from '@/lib/export/xlsx';
 import { goBack } from '@/lib/nav';
 import { leftToRightRow, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 
 type Option = 'image' | 'pdf' | 'print' | 'calendar' | 'excel' | 'text' | 'numbers';
@@ -78,6 +81,17 @@ export default function ExportScreen() {
   // Same rule as the timetable: side by side on iPad (or any big enough screen).
   const wide = width >= 700 && height >= 500;
   const previewRef = useRef<ComponentRef<typeof View>>(null);
+  // The tour (components/AppTours.tsx): the preview (also captured for «صورة»), the ways out, the calendar.
+  const previewTourRef = useTourTarget(TOUR_TARGETS.expPreview);
+  const setPreview = useCallback(
+    (node: ComponentRef<typeof View> | null) => {
+      previewRef.current = node;
+      previewTourRef(node);
+    },
+    [previewTourRef],
+  );
+  const optionsRef = useTourTarget(TOUR_TARGETS.expOptions);
+  const calendarRef = useTourTarget(TOUR_TARGETS.expCalendar);
   // The image frame's measured size: the gradient is drawn at exactly this size
   // ("100%" sizes are not reliable on Android and can leave part of the frame uncovered).
   const [frame, setFrame] = useState({ width: 0, height: 0 });
@@ -275,7 +289,7 @@ export default function ExportScreen() {
   /* What the image looks like; this view is captured for "صورة": a white card on a teal gradient. */
   const preview = (
     <View
-      ref={previewRef}
+      ref={setPreview}
       collapsable={false}
       style={[styles.preview, slimFrame && styles.previewSlim]}
       onLayout={(e) => {
@@ -327,7 +341,7 @@ export default function ExportScreen() {
       <AppText size={15} weight="bold">
         {tr('اختر طريقة التصدير', 'Choose how to export')}
       </AppText>
-      <View style={styles.options}>
+      <View ref={optionsRef} collapsable={false} style={styles.options}>
         <OptionCard
           icon="image"
           title={tr('صورة', 'Image')}
@@ -377,7 +391,7 @@ export default function ExportScreen() {
       </View>
 
       {/* Calendar: needs the semester dates, so it has its own card. */}
-      <Card style={styles.calendar}>
+      <Card ref={calendarRef} style={styles.calendar}>
         <View style={[styles.optionHead, { flexDirection: row }]}>
           <View style={styles.optionIcon}>
             <Icon name="calendarPlus" size={20} color={colors.accentDark} />
@@ -442,6 +456,7 @@ export default function ExportScreen() {
           </ScrollView>
         </View>
         {floating}
+        <FeatureTour name="export" />
       </SafeAreaView>
     );
   }
@@ -455,6 +470,7 @@ export default function ExportScreen() {
         {options}
       </ScrollView>
       {floating}
+      <FeatureTour name="export" />
     </SafeAreaView>
   );
 }

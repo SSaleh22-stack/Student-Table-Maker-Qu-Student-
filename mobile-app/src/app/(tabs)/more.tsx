@@ -1,17 +1,19 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useRef, type ComponentRef, type ReactNode } from 'react';
+import { useRef, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { shareText, type ShareAnchor } from '../../../modules/text-share';
 
 import { appAlert } from '@/components/AppAlert';
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { Logo } from '@/components/Logo';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { AppSwitch, Button, ScreenHeader } from '@/components/ui';
+import { resetAppTours } from '@/lib/appTours';
 import { arabicDate } from '@/lib/export/dates';
 import { blackboardEnabled } from '@/lib/features';
 import { tr } from '@/lib/i18n';
@@ -20,8 +22,11 @@ import { ensureReminderPermission } from '@/lib/reminders';
 import { row } from '@/lib/rtl';
 import { formatTime } from '@/lib/tasks';
 import { colors } from '@/lib/theme';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
 import { notebookSupported } from '@/notebook/flags';
 import { getNotebooksStore } from '@/notebook/store/hooks';
+import { resetTours } from '@/notebook/tours/tourState';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 import { useTasks } from '@/store/Tasks';
 
@@ -53,6 +58,20 @@ export default function MoreScreen() {
   const { importedAt, clearAll, settings, setSettings } = useAppData();
   const { tasks, deleteTasks } = useTasks();
   const tablet = useIsTablet();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const portalRef = useTourTarget(TOUR_TARGETS.morePortal);
+  const toolsRef = useTourTarget(TOUR_TARGETS.moreTools);
+  const settingsRef = useTourTarget(TOUR_TARGETS.moreSettings);
+
+  /**
+   * «إعادة جولات التعريف»: every tour (the app's and the notebook's) shows again the next time its
+   * screen opens. This screen's own starts at once, from the top, which also shows that it worked.
+   */
+  const replayTours = () => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    resetAppTours();
+    resetTours();
+  };
 
   /**
    * Turning a lecture notification on (the after-lecture question, the before-lecture alert) needs
@@ -156,10 +175,10 @@ export default function MoreScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.content}>
         <ScreenHeader title={tr('المزيد', 'More')} />
 
-        <View style={[styles.card, { flexDirection: row, alignItems: 'center', gap: 12, padding: 12 }]}>
+        <View ref={portalRef} collapsable={false} style={[styles.card, { flexDirection: row, alignItems: 'center', gap: 12, padding: 12 }]}>
           <Logo size={44} />
           <View style={{ flex: 1 }}>
             <AppText weight="bold" size={15}>
@@ -172,7 +191,7 @@ export default function MoreScreen() {
           <Button label={tr('تحديث', 'Refresh')} icon="refresh" variant="soft" size="sm" onPress={() => router.push('/import')} />
         </View>
 
-        <Group title={tr('أدوات', 'Tools')}>
+        <Group title={tr('أدوات', 'Tools')} tourRef={toolsRef}>
           {!blackboardEnabled() ? null : (
             <Item
               icon="university"
@@ -222,7 +241,7 @@ export default function MoreScreen() {
         {/* The next class card is only on the phone home screen (the iPad one has none), and the
             after-lecture notification needs the phone apps (no notifications on web). */}
         {tablet && Platform.OS === 'web' ? null : (
-          <Group title={tr('الإعدادات', 'Settings')}>
+          <Group title={tr('الإعدادات', 'Settings')} tourRef={settingsRef}>
             {tablet ? null : (
               <ToggleItem
                 icon="sun"
@@ -266,6 +285,12 @@ export default function MoreScreen() {
             subtitle={tr('شاهد طريقة الاستخدام', 'See how to use the app')}
             onPress={() => router.push('/tutorials')} />
           <Item
+            icon="help"
+            title={tr('إعادة جولات التعريف', 'Show the tours again')}
+            subtitle={tr('تظهر جولة كل شاشة مرة أخرى عند فتحها', 'Each screen’s tour shows again when you open it')}
+            onPress={replayTours}
+          />
+          <Item
             icon="message"
             title={tr('أرسل مشكلة أو اقتراح', 'Report a problem or suggest')}
             subtitle={tr('تصلنا رسالتك مباشرة من داخل التطبيق', 'Reaches us directly from inside the app')}
@@ -300,16 +325,23 @@ export default function MoreScreen() {
           QU Student · v{Constants.expoConfig?.version ?? '1.0.0'}
         </AppText>
       </ScrollView>
+      <FeatureTour name="more" />
     </SafeAreaView>
   );
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+/**
+ * A titled group of rows. tourRef marks its title for the More tab's tour: the whole group can run
+ * under the tab bar, which the spotlight would then light up too.
+ */
+function Group({ title, children, tourRef }: { title: string; children: ReactNode; tourRef?: Ref<ComponentRef<typeof View>> }) {
   return (
     <View style={{ gap: 6 }}>
-      <AppText size={12.5} weight="semibold" color={colors.muted} style={{ paddingHorizontal: 6 }}>
-        {title}
-      </AppText>
+      <View ref={tourRef} collapsable={tourRef ? false : undefined}>
+        <AppText size={12.5} weight="semibold" color={colors.muted} style={{ paddingHorizontal: 6 }}>
+          {title}
+        </AppText>
+      </View>
       <View style={[styles.card, { overflow: 'hidden' }]}>{children}</View>
     </View>
   );

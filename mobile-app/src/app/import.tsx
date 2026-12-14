@@ -3,9 +3,10 @@ import { router } from 'expo-router';
 import { sectionsLabel } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
 import { goBack } from '@/lib/nav';
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { ImportedSheet } from '@/components/ImportedSheet';
@@ -29,6 +30,8 @@ import { row } from '@/lib/rtl';
 import { SAMPLE_COURSES } from '@/lib/sampleCourses';
 import { colors, shadow } from '@/lib/theme';
 import type { Course } from '@/lib/types';
+import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { useTourTarget } from '@/notebook/ui/tourTargets';
 import { useAppData } from '@/store/AppData';
 
 type Step = 1 | 2 | 3;
@@ -172,6 +175,9 @@ function ChooseMethod({
   const browserWay = Platform.OS === 'ios' && (!trial || (!!university && !!safariHosts?.has(portalHostOf(university))));
   // A university whose guest page lists no sections (lib/portal/universities.ts: signInOnly)
   const guestWay = !university?.signInOnly;
+  const signInRef = useTourTarget(TOUR_TARGETS.impSignIn);
+  const browserRef = useTourTarget(TOUR_TARGETS.impBrowser);
+  const guestRef = useTourTarget(TOUR_TARGETS.impGuest);
   return (
     <>
       {university ? <ChosenUniversity university={university} onChange={onChangeUniversity} /> : null}
@@ -186,6 +192,7 @@ function ChooseMethod({
           tag={trial ? trialTag : tr('الأسهل', 'Easiest')}
           tagTone={trial ? 'warn' : 'ok'}
           onPress={onPortal}
+          tourRef={signInRef}
         />
         {browserWay ? (
           <>
@@ -197,6 +204,7 @@ function ChooseMethod({
               tag={trial ? trialTag : undefined}
               tagTone="warn"
               onPress={onBrowser}
+              tourRef={browserRef}
             />
           </>
         ) : null}
@@ -210,6 +218,7 @@ function ChooseMethod({
               tag={tr('جديد', 'New')}
               tagTone="accent"
               onPress={onGuest}
+              tourRef={guestRef}
             />
           </>
         ) : null}
@@ -237,6 +246,7 @@ function ChooseMethod({
                 : tr('في الطريقة الأولى تسجّل دخولك في موقع الجامعة نفسه.', 'With the first one, you sign in on the university website itself.')}
         </AppText>
       </View>
+      <FeatureTour name="import" />
     </>
   );
 }
@@ -248,6 +258,7 @@ function MethodRow({
   tag,
   tagTone = 'ok',
   onPress,
+  tourRef,
 }: {
   icon: IconName;
   title: string;
@@ -255,9 +266,13 @@ function MethodRow({
   tag?: string;
   tagTone?: 'ok' | 'accent' | 'warn';
   onPress: () => void;
+  /** The import tour points at each way in (components/AppTours.tsx). */
+  tourRef?: Ref<ComponentRef<typeof View>>;
 }) {
   return (
     <Pressable
+      ref={tourRef}
+      collapsable={false}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={tag ? `${title}، ${tag}` : title}
@@ -483,6 +498,8 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
   const PanelBody = short ? ScrollView : View;
   const { importCourses } = useAppData();
   const frame = useRef<WebFrameHandle>(null);
+  const stepsRef = useTourTarget(TOUR_TARGETS.impSteps);
+  const reloadRef = useTourTarget(TOUR_TARGETS.impReload);
   const [url, setUrl] = useState(site.startUrl);
   const [found, setFound] = useState(0);
   /** The page on screen says the student is signed in (MyQU's tiles, or stu-gate without its login form). */
@@ -633,10 +650,10 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
             </AppText>
           </View>
         </View>
-        <IconButton icon="refresh" label={tr('إعادة تحميل الصفحة', 'Reload the page')} tone="muted" onPress={() => frame.current?.reload()} />
+        <IconButton ref={reloadRef} icon="refresh" label={tr('إعادة تحميل الصفحة', 'Reload the page')} tone="muted" onPress={() => frame.current?.reload()} />
       </View>
 
-      <View style={[styles.steps, { flexDirection: row }]} accessibilityLabel={tr('خطوات الاستيراد', 'Import steps')}>
+      <View ref={stepsRef} collapsable={false} style={[styles.steps, { flexDirection: row }]} accessibilityLabel={tr('خطوات الاستيراد', 'Import steps')}>
         <StepPill
           n={1}
           label={site.isQu ? tr('الدخول في MyQU', 'Sign in to MyQU') : tr('تسجيل الدخول', 'Sign in')}
@@ -754,7 +771,9 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
           onDone={() => router.dismissTo('/timetable')}
           onAgain={() => setResult(null)}
         />
-      ) : null}
+      ) : (
+        <FeatureTour name="importPortal" />
+      )}
     </SafeAreaView>
   );
 }
