@@ -28,6 +28,7 @@ import { setCrashReportLanguage, startCrashReports } from '@/lib/crashReports';
 import { useIsTablet } from '@/lib/layout';
 import { useOtaUpdates } from '@/lib/otaUpdates';
 import { setupReminders } from '@/lib/reminders';
+import { sectionWatchEnabled } from '@/lib/features';
 import { reminderFireDate } from '@/lib/tasks';
 import { colors } from '@/lib/theme';
 import { NotebookServices } from '@/notebook/NotebookServices';
@@ -111,7 +112,7 @@ export default function RootLayout() {
               <BlackboardSync />
               <SharedImportWatcher />
               {/* Re-reads the offered courses while a course is watched (the bell on the course list). */}
-              <SectionWatcher />
+              {sectionWatchEnabled() ? <SectionWatcher /> : null}
               <StatusBar style="dark" />
               {/* Changing the language remounts every screen so text and layout direction update. */}
               <View key={lang} style={{ flex: 1 }}>

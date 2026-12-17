@@ -15,6 +15,7 @@ import { carNotebookKey } from '@/lib/carData';
 import { useLang } from '@/lib/i18n';
 import { buildWidgetSnapshot } from '@/lib/widgets';
 import { indexStore, loadIndex } from '@/notebook/store/indexStore';
+import { lectureAlertEnabled } from '@/lib/features';
 import { useAppData } from '@/store/AppData';
 import { useTasks } from '@/store/Tasks';
 
@@ -30,7 +31,8 @@ export function WidgetSync() {
 
 function Sync() {
   const { ready, chosen, absence, settings } = useAppData();
-  const lectureAlert = settings.lectureAlert;
+  // Android schedules the before-lecture alert natively from this; off while its switch is off.
+  const lectureAlert = settings.lectureAlert && lectureAlertEnabled();
   // The car's notebooks tab (المذكرات) lists the notebook index. It is saved often while a notebook
   // is written in, so the snapshot follows only what the car shows of it (carNotebookKey).
   const notebookIndex = useSyncExternalStore(indexStore.subscribe, indexStore.getSnapshot);
