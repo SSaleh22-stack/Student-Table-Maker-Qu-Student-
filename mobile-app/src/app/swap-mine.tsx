@@ -4,7 +4,8 @@
  *   «تم التبديل» (hidden from everyone, kept here under «مكتملة») or «حذف» (gone everywhere).
  * - «مكتملة» only this phone sees; they too disappear 45 days after they were posted.
  */
-import { router, useFocusEffect } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
+import { swapEnabled } from '@/lib/features';
 import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 
@@ -30,7 +31,12 @@ interface PlaceRead {
   items: SwapItem[];
 }
 
-export default function SwapMineScreen() {
+/** While section swaps is switched off (lib/features.ts), a link or a notification lands on Home. */
+export default function SwapMineScreenRoute() {
+  return swapEnabled() ? <SwapMineScreen /> : <Redirect href="/" />;
+}
+
+function SwapMineScreen() {
   const [reads, setReads] = useState<PlaceRead[] | null>(null);
   const [failure, setFailure] = useState<SwapFailure | null>(null);
   const [loading, setLoading] = useState(false);

@@ -13,12 +13,13 @@ import { useAcademicCalendar } from '@/lib/calendar/useAcademicCalendar';
 import { useLang } from '@/lib/i18n';
 import { cancelLectureFollowUps, lectureSlots, syncLectureFollowUps } from '@/lib/lectureFollowUps';
 import type { Course } from '@/lib/types';
+import { lectureAlertEnabled } from '@/lib/features';
 import { useAppData } from '@/store/AppData';
 
 export function LectureFollowUps() {
   const { ready, settings, chosen } = useAppData();
   const on = settings.lectureFollowUp;
-  const slots = lectureSlots(on, settings.lectureAlert).followUp;
+  const slots = lectureSlots(on, settings.lectureAlert && lectureAlertEnabled()).followUp;
 
   useEffect(() => {
     if (ready && !on) cancelLectureFollowUps();

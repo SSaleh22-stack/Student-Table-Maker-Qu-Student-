@@ -14,7 +14,8 @@
  *
  * Watches don't depend on the timetable: a course is watched here whether or not it was imported.
  */
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
+import { sectionWatchEnabled } from '@/lib/features';
 import { useEffect, useState, type ComponentRef, type Ref } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -78,7 +79,12 @@ const agoWords = (ms: number): string => {
 /** The number in a section watch's key ("CS 222|51|theory" → "51"). */
 const sectionNumber = (w: Watch): string => w.section?.split('|')[1] ?? '';
 
-export default function WatchScreen() {
+/** While the section watch is switched off (lib/features.ts), a link or a notification lands on Home. */
+export default function WatchScreenRoute() {
+  return sectionWatchEnabled() ? <WatchScreen /> : <Redirect href="/" />;
+}
+
+function WatchScreen() {
   const { watches, setWatch, setWatches } = useAppData();
   const source = useWatchSource();
   const [sourceReady, setSourceReady] = useState(watchSourceLoaded());

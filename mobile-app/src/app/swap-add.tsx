@@ -7,7 +7,8 @@
  * empty every time (never chosen for the student); only the WhatsApp number is remembered. The
  * request keeps the college, for the list's filter.
  */
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
+import { swapEnabled } from '@/lib/features';
 import { useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
 
@@ -43,7 +44,12 @@ const majorKey = (m: SwapMajor) => `${m.degree}|${m.collegeId}|${m.major}`;
 
 type Sheet = 'degree' | 'college' | 'major' | 'want' | 'wantManual' | 'has' | 'hasManual' | null;
 
-export default function SwapAddScreen() {
+/** While section swaps is switched off (lib/features.ts), a link or a notification lands on Home. */
+export default function SwapAddScreenRoute() {
+  return swapEnabled() ? <SwapAddScreen /> : <Redirect href="/" />;
+}
+
+function SwapAddScreen() {
   const [place, setPlace] = useState<SwapPlace | null>(null);
   // «الدرجة العلمية» → «الكلية» → «التخصص»: all empty at first, the student picks each (never chosen for them).
   const [degree, setDegree] = useState('');
