@@ -169,6 +169,13 @@ const IMPORT_STEPS: readonly TourStepDef[] = [
   ),
 ];
 
+const IMPORT_RELOAD_STEP = step(
+  T.impReload,
+  ['إعادة التحميل', 'Reload'],
+  ['إن توقّفت الصفحة أو لم تكتمل، أعد تحميلها من هنا.', 'If the page stops or doesn’t finish loading, reload it here.'],
+  { radius: 14 },
+);
+
 const IMPORT_PORTAL_STEPS: readonly TourStepDef[] = [
   step(
     T.impSteps,
@@ -180,12 +187,38 @@ const IMPORT_PORTAL_STEPS: readonly TourStepDef[] = [
     // The bar runs edge to edge: no padding, or the highlight is cut off at the sides.
     { radius: 14, pad: 0 },
   ),
+  IMPORT_RELOAD_STEP,
+];
+
+/**
+ * Al Baha (Banner): the sign-in way reads the student's registered timetable, so these cards name
+ * its page and button (lib/portal/universities.ts importsTimetable). The same tours ('import',
+ * 'importPortal') and flags: app/import.tsx passes them as `steps`. Not «الأسهل»: it is the only way
+ * there, tagged «تجريبي».
+ */
+export const IMPORT_TIMETABLE_STEPS: readonly TourStepDef[] = [
   step(
-    T.impReload,
-    ['إعادة التحميل', 'Reload'],
-    ['إن توقّفت الصفحة أو لم تكتمل، أعد تحميلها من هنا.', 'If the page stops or doesn’t finish loading, reload it here.'],
+    T.impSignIn,
+    ['سجّل الدخول هنا', 'Sign in here'],
+    [
+      'تفتح بوابة الجامعة داخل التطبيق، تسجّل دخولك وتفتح جدولك الدراسي، ثم تضغط «استيراد الجدول».',
+      'The university portal opens inside the app: sign in, open your timetable, then tap “Import the timetable”.',
+    ],
     { radius: 14 },
   ),
+];
+
+export const IMPORT_PORTAL_TIMETABLE_STEPS: readonly TourStepDef[] = [
+  step(
+    T.impSteps,
+    ['ثلاث خطوات', 'Three steps'],
+    [
+      'سجّل دخولك، ثم افتح جدولك الدراسي من قائمة البوابة، ثم اضغط «استيراد الجدول». يوضّح لك هذا الشريط في أي خطوة أنت.',
+      'Sign in, open your timetable from the portal’s menu, then tap “Import the timetable”. This bar shows which step you’re on.',
+    ],
+    { radius: 14, pad: 0 },
+  ),
+  IMPORT_RELOAD_STEP,
 ];
 
 const IMPORT_GUEST_STEPS: readonly TourStepDef[] = [

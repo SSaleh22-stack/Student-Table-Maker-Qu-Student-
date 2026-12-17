@@ -6,7 +6,7 @@ import { goBack } from '@/lib/nav';
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { FeatureTour } from '@/components/AppTours';
+import { FeatureTour, IMPORT_PORTAL_TIMETABLE_STEPS, IMPORT_TIMETABLE_STEPS } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { ImportedSheet } from '@/components/ImportedSheet';
@@ -27,7 +27,7 @@ import {
   type PortalSite,
 } from '@/lib/portal/portal';
 import { safariExtensionHosts } from '@/lib/portal/safariSupport';
-import { portalHostOf, QU_ID, universityById, type University } from '@/lib/portal/universities';
+import { importsTimetable, portalHostOf, QU_ID, universityById, type University } from '@/lib/portal/universities';
 import { alignStart, row } from '@/lib/rtl';
 import { SAMPLE_COURSES } from '@/lib/sampleCourses';
 import { colors, shadow } from '@/lib/theme';
@@ -166,6 +166,8 @@ function ChooseMethod({
 }) {
   // Outside QU the two sign-in ways are untested with a student account.
   const trial = !!university && university.id !== QU_ID;
+  // Al Baha (Banner): the sign-in way reads the student's registered timetable, in the app only.
+  const timetable = !!university && importsTimetable(university);
   const trialTag = tr('تجريبي', 'Beta');
   // iPhone / iPad: «من Safari» needs the installed app's Safari extension to know the portal. An
   // over-the-air update can reach an install whose extension knows QU's only (lib/portal/safariSupport.ts).
@@ -174,7 +176,8 @@ function ChooseMethod({
     if (Platform.OS === 'ios' && trial) void safariExtensionHosts().then(setSafariHosts);
   }, [trial]);
   // Android has no browser way since Dec 14 2026 (Chrome's saved page lacks the instructor and the exam period).
-  const browserWay = Platform.OS === 'ios' && (!trial || (!!university && !!safariHosts?.has(portalHostOf(university))));
+  const browserWay =
+    Platform.OS === 'ios' && !timetable && (!trial || (!!university && !!safariHosts?.has(portalHostOf(university))));
   // A university whose guest page lists no sections (lib/portal/universities.ts: signInOnly)
   const guestWay = !university?.signInOnly;
   const signInRef = useTourTarget(TOUR_TARGETS.impSignIn);
@@ -202,12 +205,13 @@ function ChooseMethod({
         <MethodRow
           icon="university"
           title={tr('تسجيل الدخول هنا', 'Sign in here')}
-          body={tr('نستخرج مقرراتك مباشرة', 'We extract your courses right away')}
+          body={timetable ? tr('نستورد جدولك الدراسي مباشرة', 'We import your timetable right away') : tr('نستخرج مقرراتك مباشرة', 'We extract your courses right away')}
           tag={trial ? trialTag : tr('الأسهل', 'Easiest')}
           tagTone={trial ? 'warn' : 'ok'}
           onPress={onPortal}
           tourRef={signInRef}
-          {...videoOf('portal')}
+          // The video shows QU's portal (MyQU, the offered courses): not Al Baha's timetable.
+          {...(timetable ? {} : videoOf('portal'))}
         />
         {browserWay ? (
           <>
@@ -244,10 +248,15 @@ function ChooseMethod({
         <View style={[styles.privacy, styles.chooseLabel, { flexDirection: row }]}>
           <Icon name="info" size={12} color={colors.faint} />
           <AppText size={11.5} color={colors.faint} style={styles.privacyText}>
-            {tr(
-              `${university.name} لا تعرض المقررات المطروحة إلا بعد تسجيل الدخول.`,
-              `${university.nameEn} shows its offered courses only after you sign in.`,
-            )}
+            {timetable
+              ? tr(
+                  `نقرأ جدولك الدراسي المسجّل من بوابة ${university.name}، فتُضاف شعبك إلى الجدول مباشرة.`,
+                  `We read your registered timetable from the ${university.nameEn} portal, so your sections go straight into the timetable.`,
+                )
+              : tr(
+                  `${university.name} لا تعرض المقررات المطروحة إلا بعد تسجيل الدخول.`,
+                  `${university.nameEn} shows its offered courses only after you sign in.`,
+                )}
           </AppText>
         </View>
       ) : null}
@@ -263,7 +272,8 @@ function ChooseMethod({
                 : tr('في الطريقة الأولى تسجّل دخولك في موقع الجامعة نفسه.', 'With the first one, you sign in on the university website itself.')}
         </AppText>
       </View>
-      <FeatureTour name="import" />
+      {/* Al Baha: its own cards (its page and button names) */}
+      <FeatureTour name="import" steps={timetable ? IMPORT_TIMETABLE_STEPS : undefined} />
       <VideoSheet videos={shownVideo ? [shownVideo] : []} visible={videoOpen} onClose={() => setVideoOpen(false)} />
     </>
   );
@@ -544,7 +554,9 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
   const short = win.height < SHORT_WINDOW;
   // Only a short window scrolls the panel; elsewhere it keeps its own height under the page.
   const PanelBody = short ? ScrollView : View;
-  const { importCourses } = useAppData();
+  const { importCourses, replaceTimetable } = useAppData();
+  /** Al Baha's portal: the student's registered timetable, straight into the timetable (nothing to pick) */
+  const timetable = site.kind === 'timetable';
   const frame = useRef<WebFrameHandle>(null);
   const stepsRef = useTourTarget(TOUR_TARGETS.impSteps);
   const reloadRef = useTourTarget(TOUR_TARGETS.impReload);
@@ -575,7 +587,8 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
    * Offered courses load once the portal shows the student signed in: at QU after the button opened
    * MyQU's "بوابة الطالب"; elsewhere from the start (signing in usually ends on the portal's home).
    */
-  const toOffered = useRef(!site.isQu);
+  // Not on a timetable portal: its main menu is where signing in ends anyway.
+  const toOffered = useRef(!site.isQu && !timetable);
 
   const host = useMemo(() => {
     try {
@@ -630,14 +643,21 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
       );
       if (msg.courses.length === 0) {
         setError(
-          tr(
-            'لم نجد مقررات في هذه الصفحة. افتح صفحة «المقررات المطروحة وفق الخطة» ثم حاول مرة أخرى.',
-            'No courses found on this page. Open the “Offered courses by plan” page and try again.',
-          ),
+          timetable
+            ? tr(
+                'لم نجد جدولك في هذه الصفحة. افتح صفحة جدولك الدراسي من قائمة البوابة ثم حاول مرة أخرى.',
+                'Your timetable isn’t on this page. Open your timetable from the portal’s menu and try again.',
+              )
+            : tr(
+                'لم نجد مقررات في هذه الصفحة. افتح صفحة «المقررات المطروحة وفق الخطة» ثم حاول مرة أخرى.',
+                'No courses found on this page. Open the “Offered courses by plan” page and try again.',
+              ),
         );
         return;
       }
       setLost(importCourses(msg.courses));
+      // The registered sections are the timetable (courses added by hand stay in it).
+      if (timetable) replaceTimetable(msg.courses.map((c) => c.id));
       setResult(msg.courses);
     }
     if (msg.type === 'error') {
@@ -666,7 +686,7 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
       return;
     }
     // Signed out, the portal sends the page to its login; once in, it opens by itself (toOffered).
-    toOffered.current = !site.isQu && !signedIn;
+    toOffered.current = !site.isQu && !timetable && !signedIn;
     frame.current?.load(site.offeredUrl);
   };
 
@@ -707,7 +727,11 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
           label={site.isQu ? tr('الدخول في MyQU', 'Sign in to MyQU') : tr('تسجيل الدخول', 'Sign in')}
           state={step > 1 ? 'done' : 'current'}
         />
-        <StepPill n={2} label={tr('المقررات المطروحة', 'Offered courses')} state={step > 2 ? 'done' : step === 2 ? 'current' : 'todo'} />
+        <StepPill
+          n={2}
+          label={timetable ? tr('الجدول الدراسي', 'Your timetable') : tr('المقررات المطروحة', 'Offered courses')}
+          state={step > 2 ? 'done' : step === 2 ? 'current' : 'todo'}
+        />
         <StepPill n={3} label={tr('الاستخراج', 'Extract')} state={step === 3 ? 'current' : 'todo'} />
       </View>
 
@@ -762,36 +786,55 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
               </View>
               <View style={{ flex: 1 }}>
                 <AppText weight="bold" size={16}>
-                  {tr(`وجدنا ${sectionsLabel(found)} في هذه الصفحة`, `Found ${found} sections on this page`)}
+                  {timetable
+                    ? tr(`وجدنا ${sectionsLabel(found)} في جدولك`, `Found ${found} sections in your timetable`)
+                    : tr(`وجدنا ${sectionsLabel(found)} في هذه الصفحة`, `Found ${found} sections on this page`)}
                 </AppText>
                 <AppText size={12} color={colors.muted}>
-                  {tr('الرمز والاسم والشعبة والأوقات والمدرّس وفترة الاختبار', 'Code, name, section, times, instructor and exam period')}
+                  {timetable
+                    ? tr('الرمز والاسم والشعبة والأوقات والقاعات', 'Code, name, section, times and rooms')
+                    : tr('الرمز والاسم والشعبة والأوقات والمدرّس وفترة الاختبار', 'Code, name, section, times, instructor and exam period')}
                 </AppText>
               </View>
             </View>
-            <Button label={tr('استخراج المقررات', 'Extract courses')} icon="download" onPress={extract} loading={extracting} />
+            <Button
+              label={timetable ? tr('استيراد الجدول', 'Import the timetable') : tr('استخراج المقررات', 'Extract courses')}
+              icon="download"
+              onPress={extract}
+              loading={extracting}
+            />
           </>
         ) : (
           <>
             <AppText size={13} color={colors.muted}>
-              {step === 1
-                ? site.isQu
+              {timetable
+                ? step === 1
                   ? tr(
-                      'سجّل دخولك في MyQU باسم المستخدم أو عبر تطبيق نفاذ. بعد الدخول افتح صفحة المقررات المطروحة.',
-                      'Sign in to MyQU with your username or through the Nafath app. Then open the offered courses page.',
+                      `سجّل دخولك في بوابة ${site.university.name} بالرقم الجامعي والرمز السري، ثم افتح جدولك الدراسي من قائمة البوابة.`,
+                      `Sign in to the ${site.university.nameEn} portal with your university number and PIN, then open your timetable from the portal's menu.`,
                     )
                   : tr(
-                      `سجّل دخولك في بوابة ${site.university.name}. بعد الدخول نفتح لك صفحة المقررات المطروحة.`,
-                      `Sign in to the ${site.university.nameEn} portal. Once you're in, we open the offered courses page for you.`,
+                      'افتح جدولك الدراسي من قائمة البوابة. سيظهر زر الاستيراد عندما نجد جدولك.',
+                      'Open your timetable from the portal’s menu. The import button appears once we find it.',
                     )
-                : tr(
-                    'افتح صفحة «المقررات المطروحة وفق الخطة». سيظهر زر الاستخراج عندما نجد المقررات.',
-                    'Open the “Offered courses by plan” page. The extract button appears once we find the courses.',
-                  )}
+                : step === 1
+                  ? site.isQu
+                    ? tr(
+                        'سجّل دخولك في MyQU باسم المستخدم أو عبر تطبيق نفاذ. بعد الدخول افتح صفحة المقررات المطروحة.',
+                        'Sign in to MyQU with your username or through the Nafath app. Then open the offered courses page.',
+                      )
+                    : tr(
+                        `سجّل دخولك في بوابة ${site.university.name}. بعد الدخول نفتح لك صفحة المقررات المطروحة.`,
+                        `Sign in to the ${site.university.nameEn} portal. Once you're in, we open the offered courses page for you.`,
+                      )
+                  : tr(
+                      'افتح صفحة «المقررات المطروحة وفق الخطة». سيظهر زر الاستخراج عندما نجد المقررات.',
+                      'Open the “Offered courses by plan” page. The extract button appears once we find the courses.',
+                    )}
             </AppText>
             <Button
-              label={tr('فتح صفحة المقررات المطروحة', 'Open the offered courses page')}
-              icon="calendar"
+              label={timetable ? tr('فتح القائمة الرئيسية', 'Open the main menu') : tr('فتح صفحة المقررات المطروحة', 'Open the offered courses page')}
+              icon={timetable ? 'home' : 'calendar'}
               variant={step === 1 ? 'outline' : 'soft'}
               onPress={openOffered}
             />
@@ -814,13 +857,14 @@ function PortalImport({ site, onBack }: { site: PortalSite; onBack?: () => void 
           courses={result}
           lost={lost}
           notice={timesNotice}
+          placed={timetable}
           short={short}
           // Straight to the timetable to pick sections (wherever the import was opened from).
           onDone={() => router.dismissTo('/timetable')}
           onAgain={() => setResult(null)}
         />
       ) : (
-        <FeatureTour name="importPortal" />
+        <FeatureTour name="importPortal" steps={timetable ? IMPORT_PORTAL_TIMETABLE_STEPS : undefined} />
       )}
     </SafeAreaView>
   );
