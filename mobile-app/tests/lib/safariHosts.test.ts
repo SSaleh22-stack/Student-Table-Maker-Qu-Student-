@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
+  importsTimetable,
   offeredCoursesUrl,
   portalHostOf,
   universityAtHost,
@@ -14,6 +15,12 @@ import { hostsInManifest } from '../../src/lib/portal/extensionHosts.ts';
 
 const asset = (name: string) => readFileSync(new URL(`../../targets/safari/assets/${name}`, import.meta.url), 'utf8');
 const hosts = UNIVERSITIES.map(portalHostOf);
+/**
+ * The portals the Safari extension reads: not Al Baha's, whose registered timetable is imported in
+ * the app only (the student's choice of ways, 17 December 2026).
+ */
+const SAFARI_UNIVERSITIES = UNIVERSITIES.filter((u) => !importsTimetable(u));
+const safariHosts = SAFARI_UNIVERSITIES.map(portalHostOf);
 
 describe('the portals of the sign-in import', () => {
   test('host, domain and courses page of a portal', () => {
@@ -41,12 +48,12 @@ describe('the portals of the sign-in import', () => {
   });
 });
 
-describe('the Safari extension lists every portal (keep in step with universities.ts)', () => {
+describe('the Safari extension lists every portal but Al Baha’s (keep in step with universities.ts)', () => {
   const manifest = JSON.parse(asset('manifest.json')) as {
     content_scripts: { matches: string[] }[];
     host_permissions: string[];
   };
-  const patterns = hosts.map((h) => `*://${h}/*`).sort();
+  const patterns = safariHosts.map((h) => `*://${h}/*`).sort();
 
   test('manifest: content script and host permissions', () => {
     assert.deepEqual([...manifest.content_scripts[0].matches].sort(), patterns);
@@ -55,21 +62,21 @@ describe('the Safari extension lists every portal (keep in step with universitie
 
   test('background.js takes courses from those hosts only', () => {
     const listed = [...asset('background.js').matchAll(/^ {2}'([a-z0-9.-]+)',$/gm)].map((m) => m[1]);
-    assert.deepEqual(listed.sort(), [...hosts].sort());
+    assert.deepEqual(listed.sort(), [...safariHosts].sort());
   });
 
   test('popup.js opens each portal’s courses page, QU’s first', () => {
     const pages = [...asset('popup.js').matchAll(/^ {2}'([a-z0-9.-]+)': '([^']+)',$/gm)].map((m) => [m[1], m[2]]);
     assert.deepEqual(
       pages,
-      UNIVERSITIES.map((u) => [portalHostOf(u), offeredCoursesUrl(u)]),
+      SAFARI_UNIVERSITIES.map((u) => [portalHostOf(u), offeredCoursesUrl(u)]),
     );
   });
 });
 
 describe('reading the installed extension’s portals (lib/portal/safariSupport.ts)', () => {
   test('this build’s extension: every portal', () => {
-    assert.deepEqual(hostsInManifest(asset('manifest.json')).sort(), [...hosts].sort());
+    assert.deepEqual(hostsInManifest(asset('manifest.json')).sort(), [...safariHosts].sort());
   });
 
   test('the extension in builds before it: QU’s stu-gate only', () => {
