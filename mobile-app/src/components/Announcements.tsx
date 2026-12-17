@@ -7,6 +7,7 @@ import { AppText } from '@/components/AppText';
 import { Icon, type IconName } from '@/components/Icon';
 import { tr } from '@/lib/i18n';
 import { useIsTablet } from '@/lib/layout';
+import { PICKER_UNIVERSITIES, QU_ID } from '@/lib/portal/universities';
 import { isRTL, ltr, row } from '@/lib/rtl';
 import { showNotebookOnHome } from '@/notebook/flags';
 
@@ -37,6 +38,20 @@ interface Slide {
   cta?: string;
 }
 
+/**
+ * «جامعة القصيم و5 جامعات وكليات أخرى»: QU and the other universities the import's picker offers
+ * (PICKER_UNIVERSITIES), so the number follows HIDDEN_UNIVERSITIES by itself.
+ */
+function supportedText(): string {
+  const others = PICKER_UNIVERSITIES.filter((u) => u.id !== QU_ID);
+  const n = others.length;
+  if (n === 0) return tr('جامعة القصيم', 'Qassim University');
+  if (n <= 2) {
+    return tr(`جامعة القصيم و${others.map((u) => u.name).join(' و')}`, `Qassim University and ${others.map((u) => u.nameEn).join(' and ')}`);
+  }
+  return tr(`جامعة القصيم و${n} ${n <= 10 ? 'جامعات وكليات أخرى' : 'جامعة وكلية أخرى'}`, `Qassim University and ${n} more`);
+}
+
 /** What tapping a slide does: open its page or website, or nothing. */
 const openerFor = (s: Slide) =>
   s.href ? () => router.push(s.href as Href) : s.url ? () => Linking.openURL(s.url as string).catch(() => {}) : undefined;
@@ -62,12 +77,14 @@ const slides = (tablet: boolean): Slide[] => [
           text: tr('ننصح باستخدام جهاز لوحي', 'We recommend using a tablet'),
         },
       ]),
+  // Opens the import's university grid, like «عرض الجامعات» on the website.
   {
     id: 'universities',
     icon: 'university',
     title: tr('الجامعات المدعومة', 'Supported universities'),
-    text: tr('جامعة القصيم', 'Qassim University'),
-    tag: tr('مدعومة', 'Supported'),
+    text: supportedText(),
+    href: '/import',
+    cta: tr('عرض الجامعات', 'See them all'),
   },
   {
     id: 'add-university',
