@@ -15,7 +15,12 @@
  * No imports, so the tests can run it in Node.
  */
 
-export type Layout = 'qu' | 'classic';
+/**
+ * qu / classic: the ATS-Ware system above. banner: Ellucian Banner 8 (Al Baha), where the sign-in
+ * import reads the student's registered timetable instead of the offered courses
+ * (./registeredTimetable.ts); it has no guest import here (signInOnly).
+ */
+export type Layout = 'qu' | 'classic' | 'banner';
 
 export interface University {
   /** Short and stable: saved picks are keyed by it */
@@ -45,6 +50,9 @@ export const UNIVERSITIES: University[] = [
   { id: 'iu', name: 'الجامعة الإسلامية بالمدينة المنورة', nameEn: 'Islamic University of Madinah', base: 'https://eduportal.iu.edu.sa/iu', layout: 'classic' },
   { id: 'psau', name: 'جامعة الأمير سطام بن عبدالعزيز', nameEn: 'Prince Sattam bin Abdulaziz University', base: 'https://eserve.psau.edu.sa/ku', layout: 'classic', signInOnly: true },
   { id: 'psu', name: 'جامعة الأمير سلطان', nameEn: 'Prince Sultan University', base: 'https://edugate.psu.edu.sa/psu', layout: 'classic' },
+  // Banner 8 in Arabic (PROD_ar). Its public «الجدول الديناميكي» is open, but not read yet: only the
+  // signed-in student's timetable is (17 December 2026).
+  { id: 'bu', name: 'جامعة الباحة', nameEn: 'Al Baha University', base: 'https://banner.bu.edu.sa/PROD_ar', layout: 'banner', signInOnly: true },
   { id: 'ub', name: 'جامعة بيشة', nameEn: 'University of Bisha', base: 'https://registration.ub.edu.sa/bisha', layout: 'classic' },
   { id: 'ut', name: 'جامعة تبوك', nameEn: 'University of Tabuk', base: 'https://myut.ut.edu.sa/ut', layout: 'classic' },
   { id: 'mu', name: 'جامعة المجمعة', nameEn: 'Majmaah University', base: 'https://edugate.mu.edu.sa/mu', layout: 'classic' },
@@ -110,6 +118,16 @@ export const universityById = (id: string): University | undefined => UNIVERSITI
 export const OFFERED_PATH = '/ui/student/offeredCourses/index/offeredCoursesIndex.faces';
 
 export const offeredCoursesUrl = (u: University): string => `${u.base}${OFFERED_PATH}`;
+
+/**
+ * The sign-in import reads the student's registered timetable here (Banner), not the offered
+ * courses: its sections go straight into the timetable.
+ */
+export const importsTimetable = (u: University): boolean => u.layout === 'banner';
+
+/** Banner's sign-in page and its main menu (the timetable page's own address isn't known). */
+export const bannerLoginUrl = (u: University): string => `${u.base}/twbkwbis.P_WWWLogin`;
+export const bannerMenuUrl = (u: University): string => `${u.base}/twbkwbis.P_GenMenu?name=bmenu.P_MainMnu`;
 
 /** The portal's host name (edugate.ksu.edu.sa). */
 export const portalHostOf = (u: University): string => u.base.replace(/^https?:\/\//, '').split('/')[0];

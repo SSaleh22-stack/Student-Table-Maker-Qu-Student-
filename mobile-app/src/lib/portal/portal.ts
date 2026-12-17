@@ -8,7 +8,17 @@ import type { ClassStatus, ClassType, Course, Exam, TimeSlot } from '@/lib/types
 
 import { parseExamDate } from './edugate.ts';
 import { EXTRACTOR_BUNDLE } from './extractor.generated.ts';
-import { offeredCoursesUrl, portalHostOf, QU_ID, universityDomainOf, type University } from './universities.ts';
+import { TIMETABLE_BUNDLE } from './timetable.generated.ts';
+import {
+  bannerLoginUrl,
+  bannerMenuUrl,
+  importsTimetable,
+  offeredCoursesUrl,
+  portalHostOf,
+  QU_ID,
+  universityDomainOf,
+  type University,
+} from './universities.ts';
 
 export const PORTAL_HOST = 'stu-gate.qu.edu.sa';
 export const OFFERED_COURSES_URL =
@@ -65,12 +75,24 @@ const PORTAL_TILE = `a[href*=${JSON.stringify(PORTAL_HOST)}]`;
 export const isPortalUrl = (url: string): boolean => hostOf(url) === PORTAL_HOST;
 
 /**
+ * What reads the sections in the page: the offered courses reader (window.__quExtract, ATS-Ware
+ * portals), or the registered timetable reader (window.__quTimetable, Al Baha's Banner).
+ */
+interface PageReader {
+  bundle: string;
+  fn: '__quExtract' | '__quTimetable';
+}
+
+const OFFERED_READER: PageReader = { bundle: EXTRACTOR_BUNDLE, fn: '__quExtract' };
+const TIMETABLE_READER: PageReader = { bundle: TIMETABLE_BUNDLE, fn: '__quTimetable' };
+
+/**
  * Runs after every page load. Reports how many sections the current page has, and keeps
  * reporting while the page changes (the portal loads tables without full reloads), with whether the
  * student is signed in there. MyQU's home and its login page share one address, so on MyQU that is
  * read from the page: its "بوابة الطالب" tile appears (after the page has loaded) once signed in.
  */
-export const scanScriptFor = (portalHost: string): string => `(function(){
+export const scanScriptFor = (portalHost: string, reader: PageReader = OFFERED_READER): string => `(function(){
   ${POST_FN}
   if (location.hostname === ${JSON.stringify(MYQU_HOST)}) {
     if (window.__quMyQuInstalled) { return; }
@@ -90,7 +112,7 @@ export const scanScriptFor = (portalHost: string): string => `(function(){
   if (!(${onPortal(portalHost)})) { __quPost({ type: 'scan', count: 0, url: location.href }); return; }
   if (window.__quScanInstalled) { return; }
   window.__quScanInstalled = true;
-  ;${EXTRACTOR_BUNDLE};
+  ;${reader.bundle};
   var timer = null;
   function signedIn(){
     try {
@@ -107,7 +129,7 @@ export const scanScriptFor = (portalHost: string): string => `(function(){
   }
   function scan(){
     var count = 0;
-    try { count = window.__quExtract(document).length; } catch (e) { count = 0; }
+    try { count = window.${reader.fn}(document).length; } catch (e) { count = 0; }
     __quPost({ type: 'scan', count: count, url: location.href, signedIn: signedIn() });
   }
   scan();
@@ -145,6 +167,18 @@ export const extractScriptFor = (portalHost: string): string => `(function(){
 
 export const EXTRACT_SCRIPT = extractScriptFor(PORTAL_HOST);
 
+/** Runs when the student taps «استيراد الجدول» on Al Baha's portal: sends the registered timetable. */
+export const timetableExtractScriptFor = (portalHost: string): string => `(function(){
+  ${POST_FN}
+  if (!(${onPortal(portalHost)})) { __quPost({ type: 'courses', courses: [] }); return; }
+  try {
+    if (!window.__quTimetable) { ;${TIMETABLE_BUNDLE}; }
+    __quPost({ type: 'courses', courses: window.__quTimetable(document) });
+  } catch (e) {
+    __quPost({ type: 'error', message: String((e && e.message) || e) });
+  }
+})(); true;`;
+
 /**
  * A university's portal for the sign-in import inside the app. QU's goes through MyQU (its own
  * constants above); the others sign in on the portal itself, or on another site of the university
@@ -153,9 +187,17 @@ export const EXTRACT_SCRIPT = extractScriptFor(PORTAL_HOST);
 export interface PortalSite {
   university: University;
   isQu: boolean;
+  /**
+   * What the import reads: the offered courses (the student then picks sections), or the student's
+   * registered timetable (Al Baha's Banner: its sections go straight into the timetable).
+   */
+  kind: 'offered' | 'timetable';
   /** stu-gate.qu.edu.sa, edugate.ksu.edu.sa, … */
   host: string;
-  /** The signed-in «المقررات المطروحة» page */
+  /**
+   * The page the «فتح …» button opens: the signed-in «المقررات المطروحة» page; for a timetable
+   * portal its main menu, where the student opens their timetable (that page's address isn't known).
+   */
   offeredUrl: string;
   /** Where the sign-in starts: MyQU for QU; elsewhere the courses page, which sends a signed-out student to the portal's login */
   startUrl: string;
@@ -166,17 +208,19 @@ export interface PortalSite {
 
 export function portalSiteOf(u: University): PortalSite {
   const isQu = u.id === QU_ID;
+  const timetable = importsTimetable(u);
   const host = portalHostOf(u);
   const domain = universityDomainOf(u);
-  const offeredUrl = isQu ? OFFERED_COURSES_URL : offeredCoursesUrl(u);
+  const offeredUrl = isQu ? OFFERED_COURSES_URL : timetable ? bannerMenuUrl(u) : offeredCoursesUrl(u);
   return {
     university: u,
     isQu,
+    kind: timetable ? 'timetable' : 'offered',
     host,
     offeredUrl,
-    startUrl: isQu ? MYQU_LOGIN_URL : offeredUrl,
-    scanScript: isQu ? SCAN_SCRIPT : scanScriptFor(host),
-    extractScript: isQu ? EXTRACT_SCRIPT : extractScriptFor(host),
+    startUrl: isQu ? MYQU_LOGIN_URL : timetable ? bannerLoginUrl(u) : offeredUrl,
+    scanScript: isQu ? SCAN_SCRIPT : timetable ? scanScriptFor(host, TIMETABLE_READER) : scanScriptFor(host),
+    extractScript: isQu ? EXTRACT_SCRIPT : timetable ? timetableExtractScriptFor(host) : extractScriptFor(host),
     allowUrl: isQu
       ? allowImportFrame
       : (url) => {
