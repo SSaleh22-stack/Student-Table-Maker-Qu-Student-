@@ -71,6 +71,7 @@ export const TOUR_TARGETS = {
   absSettings: 'abs.settings',
   absCounts: 'abs.counts',
   absFirst: 'abs.first',
+  calUniversity: 'cal.university',
   calKind: 'cal.kind',
   calHero: 'cal.hero',
   calClosing: 'cal.closing',

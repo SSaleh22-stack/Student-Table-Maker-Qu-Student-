@@ -1,54 +1,72 @@
 /**
- * The academic calendar, read from the university's site and kept on the device.
+ * A university's academic calendar (lib/calendar/sources.ts), kept on the device.
  *
- * Shows the last saved copy straight away (or the copy bundled with the app), then reads the
- * live page in the background when the saved one is older than a few hours.
+ * Shows the last saved copy straight away (or the copy that ships with the app), then, for a
+ * university with a live page (Qassim University), reads it in the background when the saved one is
+ * older than a few hours. Universities whose calendar is a file have only the copy in the app.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
 
 import { isEnglish } from '@/lib/i18n';
+import { QU_ID } from '@/lib/portal/universities';
 
-import { CALENDAR_URL, isCalendarSections, parseAcademicCalendar, type CalendarSection } from './parse';
-import { CALENDAR_SNAPSHOT, CALENDAR_SNAPSHOT_DATE } from './snapshot';
+import { backgroundCalendarUniversity, useCalendarUniversity } from './calendarUniversity';
+import { isCalendarSections, type CalendarSection } from './parse';
+import { calendarSource } from './sources';
 
-const CACHE_KEY = 'qu-student:academic-calendar';
+/** QU's saved copy keeps the key it had before other universities came in. */
+const cacheKey = (id: string) => (id === QU_ID ? 'qu-student:academic-calendar' : `qu-student:academic-calendar:${id}`);
 const MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const TIMEOUT_MS = 15000;
 
 export interface AcademicCalendar {
+  /** Empty: the university hasn't published a calendar the app has */
   sections: CalendarSection[];
-  /** When this copy was read from the site (ISO) */
+  /** When this copy was read from the site (ISO, or YYYY-MM-DD for the app's copy) */
   updatedAt: string;
   /** "live": read now · "saved": from the device · "bundled": the copy that ships with the app */
   source: 'live' | 'saved' | 'bundled';
 }
 
-const bundled: AcademicCalendar = { sections: CALENDAR_SNAPSHOT, updatedAt: CALENDAR_SNAPSHOT_DATE, source: 'bundled' };
+const bundledOf = (id: string): AcademicCalendar => {
+  const copy = calendarSource(id)?.copy;
+  return { sections: copy?.sections ?? [], updatedAt: copy?.date ?? '', source: 'bundled' };
+};
 
-/**
- * The saved copy of the calendar, or the bundled one, without reading the site (for the
- * home-screen widgets, which should not cause a download on every app start).
- */
-export async function readSavedCalendarSections(): Promise<CalendarSection[]> {
+/** The device's copy of a live calendar, if any. */
+async function readSaved(id: string): Promise<{ sections: CalendarSection[]; updatedAt: string } | null> {
+  if (!calendarSource(id)?.live) return null;
   try {
-    const raw = await AsyncStorage.getItem(CACHE_KEY);
-    const saved = raw ? (JSON.parse(raw) as { sections?: unknown }) : null;
-    if (saved && isCalendarSections(saved.sections)) return saved.sections;
+    const raw = await AsyncStorage.getItem(cacheKey(id));
+    const saved = raw ? (JSON.parse(raw) as { sections?: unknown; updatedAt?: unknown }) : null;
+    if (saved && isCalendarSections(saved.sections) && typeof saved.updatedAt === 'string') return { sections: saved.sections, updatedAt: saved.updatedAt };
   } catch {
-    // Damaged saved copy: the bundled one below.
+    // Damaged saved copy: the app's copy instead.
   }
-  return bundled.sections;
+  return null;
 }
 
-async function readLive(): Promise<CalendarSection[]> {
+/**
+ * The saved copy of the calendar the background follows (calendarUniversity.ts), or the app's copy,
+ * without reading the site (for the home-screen widgets and the car screens, which should not cause
+ * a download on every app start).
+ */
+export async function readSavedCalendarSections(): Promise<CalendarSection[]> {
+  const id = await backgroundCalendarUniversity();
+  return (await readSaved(id))?.sections ?? bundledOf(id).sections;
+}
+
+async function readLive(id: string): Promise<CalendarSection[]> {
+  const live = calendarSource(id)?.live;
+  if (!live) throw new Error('no live page');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(CALENDAR_URL, { signal: controller.signal, headers: { Accept: 'text/html' } });
+    const res = await fetch(live.url, { signal: controller.signal, headers: { Accept: 'text/html' } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const html = (await res.text()).slice(0, 3_000_000);
-    const sections = parseAcademicCalendar(html);
+    const sections = live.parse(html);
     if (sections.length === 0) throw new Error('no calendar tables');
     return sections;
   } finally {
@@ -56,49 +74,70 @@ async function readLive(): Promise<CalendarSection[]> {
   }
 }
 
-export function useAcademicCalendar() {
-  const [calendar, setCalendar] = useState<AcademicCalendar>(bundled);
+/**
+ * The university the background readers follow, as a hook: the picked one as soon as it is picked,
+ * otherwise the last import's (or QU).
+ */
+function useBackgroundUniversity(): string | null {
+  const picked = useCalendarUniversity();
+  const [fallback, setFallback] = useState<string | null>(null);
+  useEffect(() => {
+    if (picked !== null) return;
+    let live = true;
+    void backgroundCalendarUniversity().then((id) => live && setFallback(id));
+    return () => {
+      live = false;
+    };
+  }, [picked]);
+  return picked ?? (picked === null ? fallback : null);
+}
+
+/**
+ * The calendar of `universityId`; without one, of the university the background follows (lecture
+ * alerts and follow-ups).
+ */
+export function useAcademicCalendar(universityId?: string | null) {
+  const background = useBackgroundUniversity();
+  const id = universityId === undefined ? background : universityId;
+  const [calendar, setCalendar] = useState<{ id: string | null; value: AcademicCalendar }>(() => ({ id, value: id ? bundledOf(id) : bundledOf('') }));
   const [loading, setLoading] = useState(false);
-  /** The last attempt to read the site failed (the shown copy may be old) */
-  const [failed, setFailed] = useState(false);
+  /** The university whose last attempt to read the site failed (the shown copy may be old) */
+  const [failedFor, setFailedFor] = useState<string | null>(null);
+  const hasLive = !!id && !!calendarSource(id)?.live;
 
   const refresh = useCallback(async () => {
+    if (!id || !calendarSource(id)?.live) return;
     setLoading(true);
     try {
-      const sections = await readLive();
+      const sections = await readLive(id);
       const fresh: AcademicCalendar = { sections, updatedAt: new Date().toISOString(), source: 'live' };
-      setCalendar(fresh);
-      setFailed(false);
-      AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ sections, updatedAt: fresh.updatedAt })).catch(() => {});
+      setCalendar({ id, value: fresh });
+      setFailedFor(null);
+      AsyncStorage.setItem(cacheKey(id), JSON.stringify({ sections, updatedAt: fresh.updatedAt })).catch(() => {});
     } catch {
-      setFailed(true);
+      setFailedFor(id);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [id]);
 
   useEffect(() => {
+    if (!id) return;
     let cancelled = false;
     (async () => {
-      let savedAt = 0;
-      try {
-        const raw = await AsyncStorage.getItem(CACHE_KEY);
-        const saved = raw ? (JSON.parse(raw) as { sections?: unknown; updatedAt?: unknown }) : null;
-        if (saved && isCalendarSections(saved.sections) && typeof saved.updatedAt === 'string' && !cancelled) {
-          setCalendar({ sections: saved.sections, updatedAt: saved.updatedAt, source: 'saved' });
-          savedAt = Date.parse(saved.updatedAt) || 0;
-        }
-      } catch {
-        // Damaged saved copy: keep the bundled one.
-      }
-      if (!cancelled && Date.now() - savedAt > MAX_AGE_MS) refresh();
+      const saved = await readSaved(id);
+      if (cancelled) return;
+      if (saved) setCalendar({ id, value: { ...saved, source: 'saved' } });
+      if (calendarSource(id)?.live && Date.now() - (saved ? Date.parse(saved.updatedAt) || 0 : 0) > MAX_AGE_MS) void refresh();
     })();
     return () => {
       cancelled = true;
     };
-  }, [refresh]);
+  }, [id, refresh]);
 
-  return { calendar, loading, failed, refresh };
+  // Until the effect above catches up with a new university, its own copy rather than the last one's.
+  const value = calendar.id === id ? calendar.value : bundledOf(id ?? '');
+  return { calendar: value, universityId: id, loading, failed: !!id && failedFor === id, refresh, hasLive };
 }
 
 /** Local midnight of "2026-08-23". */
