@@ -49,7 +49,7 @@ const NAMED: Record<string, string> = {
   amp: '&',
 };
 
-const decode = (s: string) =>
+export const decode = (s: string) =>
   s
     .replace(/&#(\d{1,7});/g, (_, n: string) => safeChar(Number(n)))
     .replace(/&#x([0-9a-f]{1,6});/gi, (_, h: string) => safeChar(parseInt(h, 16)))
@@ -58,7 +58,7 @@ const decode = (s: string) =>
 const safeChar = (code: number) => (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '');
 
 /** Visible text of an HTML fragment, spaces collapsed. */
-const textOf = (html: string) =>
+export const textOf = (html: string) =>
   decode(html.replace(/<[^>]*>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim()

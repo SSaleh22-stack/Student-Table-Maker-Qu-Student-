@@ -63,14 +63,25 @@ export function ChosenUniversity({ university, onChange }: { university: Univers
   );
 }
 
-export function UniversityPicker({ onPick }: { onPick: (university: University) => void }) {
-  const [last, setLast] = useState<string | null>(null);
+export function UniversityPicker({
+  onPick,
+  remember = true,
+  current,
+}: {
+  onPick: (university: University) => void;
+  /** Keep the pick as the import's «آخر استخدام» (the calendar keeps its own choice instead) */
+  remember?: boolean;
+  /** Marked «الحالية» instead of the import's last pick (the calendar's chosen university) */
+  current?: string | null;
+}) {
+  const [importLast, setImportLast] = useState<string | null>(null);
+  const last = current !== undefined ? current : importLast;
   const [q, setQ] = useState('');
   const [width, setWidth] = useState(0);
 
   useEffect(() => {
-    void lastUniversity().then(setLast);
-  }, []);
+    if (current === undefined) void lastUniversity().then(setImportLast);
+  }, [current]);
 
   const query = q.trim();
   const shown = useMemo(() => searchUniversities(pickerOrder(PICKER_UNIVERSITIES, last), query), [last, query]);
@@ -79,9 +90,10 @@ export function UniversityPicker({ onPick }: { onPick: (university: University) 
   const tileWidth = width ? Math.floor((width - GAP * (columns - 1)) / columns) : 0;
 
   const pick = (u: University) => {
-    void rememberUniversity(u.id);
+    if (remember) void rememberUniversity(u.id);
     onPick(u);
   };
+  const lastLabel = current !== undefined ? tr('الحالية', 'Current') : tr('آخر استخدام', 'Last used');
 
   return (
     <View style={{ gap: 12 }}>
@@ -111,7 +123,7 @@ export function UniversityPicker({ onPick }: { onPick: (university: University) 
                   key={u.id}
                   onPress={() => pick(u)}
                   accessibilityRole="button"
-                  accessibilityLabel={[tr(u.name, u.nameEn), also, isLast ? tr('آخر استخدام', 'Last used') : null].filter(Boolean).join('، ')}
+                  accessibilityLabel={[tr(u.name, u.nameEn), also, isLast ? lastLabel : null].filter(Boolean).join('، ')}
                   style={({ pressed }) => [
                     styles.tile,
                     { width: tileWidth },
@@ -129,7 +141,7 @@ export function UniversityPicker({ onPick }: { onPick: (university: University) 
                   ) : null}
                   {isLast ? (
                     <View style={styles.tag}>
-                      <Tag label={tr('آخر استخدام', 'Last used')} tone="accent" />
+                      <Tag label={lastLabel} tone="accent" />
                     </View>
                   ) : null}
                 </Pressable>

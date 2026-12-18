@@ -10,9 +10,15 @@
  * - A holiday "بنهاية دوام يوم ..." (starts at the end of that day's work): the day itself still has
  *   classes; the days after it have none until the next "استئناف الدراسة" or "بداية الدراسة" event.
  *   Without such an event, only the days up to its end date (if any) are off.
+ * - A holiday "بداية إجازة ..." without an end date (Prince Sultan University lists the start and the
+ *   return as two events): from that day until the next resume event within LONG_BREAK_DAYS, or
+ *   that one day.
  * - Any other holiday without an end date: that one day.
- * - Final exams ("الاختبارات النهائية"): from their start until the next "بداية الدراسة" event. When
- *   no later term start is known yet, every day from then on (the term's classes are over).
+ * - Final exams ("الاختبارات النهائية", not the preparatory year's): from their start until the next
+ *   term start. When no later term start is known yet, every day from then on (the term's classes
+ *   are over). The same from the day after "آخر يوم للمحاضرات" / "آخر يوم دراسي".
+ * - Resume and term-start events, as the universities word them: "استئناف الدراسة", "بداية الدراسة",
+ *   "بداية الفصل الدراسي", "أول يوم دراسي".
  *
  * Undergraduate tables are used when there are any (most students), otherwise every table.
  */
@@ -27,8 +33,14 @@ export interface NoClassRange {
 
 const AFTER_WORK = 'بنهاية دوام';
 const FINALS = 'الاختبارات النهائية';
-const isResume = (e: CalendarEvent) => e.title.includes('استئناف الدراسة') || e.title.includes('بداية الدراسة');
-const isTermStart = (e: CalendarEvent) => e.title.includes('بداية الدراسة');
+const TERM_START = /بداية الدراسة|بداية الفصل الدراسي|بداية الفصل الصيفي|أول يوم دراسي/;
+const isResume = (e: CalendarEvent) => e.title.includes('استئناف الدراسة') || TERM_START.test(e.title);
+const isTermStart = (e: CalendarEvent) => TERM_START.test(e.title);
+/** The preparatory year's own finals start before everyone else's: they don't end the term's classes. */
+const isFinals = (e: CalendarEvent) => e.title.includes(FINALS) && !e.title.includes('السنة التحضيرية') && !/^نهاية/.test(e.title);
+const isLastClassDay = (e: CalendarEvent) => /آخر يوم للمحاضرات|آخر يوم دراسي/.test(e.title);
+/** How far ahead a "بداية إجازة" looks for its return (Eid breaks run about five weeks). */
+const LONG_BREAK_DAYS = 70;
 
 /** "2026-11-19" plus `days` days, as a key (calendar math in UTC, so no daylight-saving drift). */
 export function addDays(iso: string, days: number): string {
@@ -59,12 +71,18 @@ export function noClassRanges(sections: readonly CalendarSection[]): NoClassRang
   for (const e of events) {
     const start = e.start.iso;
     const end = e.end?.iso;
-    if (e.title.includes(FINALS)) {
+    if (isFinals(e) || isLastClassDay(e)) {
+      const from = isLastClassDay(e) ? addDays(start, 1) : start;
       const next = nextAfter(start, isTermStart);
-      ranges.push({ from: start, to: next ? addDays(next.start.iso, -1) : undefined });
+      ranges.push({ from, to: next ? addDays(next.start.iso, -1) : undefined });
       continue;
     }
     if (!e.holiday) continue;
+    if (!end && /^بداية إجازة/.test(e.title)) {
+      const resume = nextAfter(start, isResume);
+      ranges.push({ from: start, to: resume && resume.start.iso <= addDays(start, LONG_BREAK_DAYS) ? addDays(resume.start.iso, -1) : start });
+      continue;
+    }
     if (e.title.includes(AFTER_WORK)) {
       const from = addDays(start, 1);
       const resume = nextAfter(start, isResume);

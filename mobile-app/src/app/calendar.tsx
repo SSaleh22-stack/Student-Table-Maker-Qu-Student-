@@ -6,11 +6,15 @@ import { FeatureTour } from '@/components/AppTours';
 import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { SafeAreaView } from '@/components/SafeAreaView';
+import { ChosenUniversity, UniversityPicker } from '@/components/UniversityPicker';
 import { Button, Card, IconButton, ScreenHeader, Tag } from '@/components/ui';
 import { isEnglish, tr } from '@/lib/i18n';
+import { setCalendarUniversity, useCalendarUniversity } from '@/lib/calendar/calendarUniversity';
 import { eventKind, isExamEvent, shortEventTitle, type EventKind } from '@/lib/calendar/eventKind';
-import { CALENDAR_URL, type CalendarEvent, type CalendarSection } from '@/lib/calendar/parse';
+import type { CalendarEvent, CalendarSection } from '@/lib/calendar/parse';
+import { calendarSource } from '@/lib/calendar/sources';
 import { dateOf, daysFromToday, inDaysLabel, timingOf, useAcademicCalendar } from '@/lib/calendar/useAcademicCalendar';
+import { universityById } from '@/lib/portal/universities';
 import { addDays, arabicDate, arabicMonth } from '@/lib/export/dates';
 import { goBack } from '@/lib/nav';
 import { ltr, row } from '@/lib/rtl';
@@ -68,7 +72,8 @@ const daysNoun = (n: number) => {
 const isoOf = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-const RESUME = /استئناف الدراسة|بداية الدراسة/;
+/** Back in class, as the universities word it (lib/calendar/classDays.ts) */
+const RESUME = /استئناف الدراسة|بداية الدراسة|بداية الفصل الدراسي|بداية الفصل الصيفي|أول يوم دراسي/;
 
 interface Break {
   event: CalendarEvent;
@@ -88,7 +93,8 @@ function currentBreak(sorted: CalendarEvent[]): Break | null {
     if (fromStart > 0) continue;
     // A study-resumes event shortly after the holiday tells the real first day back.
     const lastDay = h.end?.iso ?? h.start.iso;
-    const limit = isoOf(addDays(dateOf(lastDay), h.end ? 4 : 21));
+    // A "بداية إجازة …" with no end (Prince Sultan University) runs until classes resume, up to ten weeks.
+    const limit = isoOf(addDays(dateOf(lastDay), h.end ? 4 : /^بداية إجازة/.test(h.title) ? 70 : 21));
     const resume = sorted.find((e) => !e.holiday && RESUME.test(e.title) && e.start.iso > lastDay && e.start.iso <= limit);
     const backIso = resume?.start.iso ?? isoOf(addDays(dateOf(lastDay), 1));
     if (daysFromToday(backIso) <= 0) continue;
@@ -106,17 +112,56 @@ function currentBreak(sorted: CalendarEvent[]): Break | null {
   return null;
 }
 
-/** Qassim University's academic calendar: where the semester is, what is closing, what is next. */
+/**
+ * The academic calendar of the student's university or college: where the semester is, what is
+ * closing, what is next. The first visit asks which university (the import's grid); the choice stays
+ * until «تغيير» (lib/calendar/calendarUniversity.ts).
+ */
 export default function CalendarScreen() {
-  const { calendar, loading, failed, refresh } = useAcademicCalendar();
+  const picked = useCalendarUniversity();
+  const [changing, setChanging] = useState(false);
+  const { width } = useWindowDimensions();
+  const wide = width >= 700;
+
+  if (picked === undefined) return <SafeAreaView style={styles.screen} edges={['top', 'bottom']} />;
+
+  if (picked === null || changing) {
+    return (
+      <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
+        <ScrollView contentContainerStyle={[styles.content, wide && styles.contentWide]} keyboardShouldPersistTaps="handled">
+          <ScreenHeader
+            title={tr('التقويم الأكاديمي', 'Academic calendar')}
+            subtitle={tr('نعرض تقويم جامعتك دائماً حتى تغيّرها', 'We keep showing your university’s calendar until you change it')}
+            leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={() => (picked && changing ? setChanging(false) : goBack())} />}
+          />
+          <UniversityPicker
+            remember={false}
+            current={picked}
+            onPick={(u) => {
+              setCalendarUniversity(u.id);
+              setChanging(false);
+            }}
+          />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  return <UniversityCalendar universityId={picked} onChange={() => setChanging(true)} wide={wide} />;
+}
+
+function UniversityCalendar({ universityId, onChange, wide }: { universityId: string; onChange: () => void; wide: boolean }) {
+  const { calendar, loading, failed, refresh, hasLive } = useAcademicCalendar(universityId);
+  const university = universityById(universityId)!;
+  const source = calendarSource(universityId);
+  const uniName = tr(university.name, university.nameEn);
   const [kind, setKind] = useState<CalendarSection['kind']>('undergrad');
   const [showAll, setShowAll] = useState(false);
+  const uniRef = useTourTarget(TOUR_TARGETS.calUniversity);
   const kindRef = useTourTarget(TOUR_TARGETS.calKind);
   const heroRef = useTourTarget(TOUR_TARGETS.calHero);
   const closingRef = useTourTarget(TOUR_TARGETS.calClosing);
   const upcomingRef = useTourTarget(TOUR_TARGETS.calUpcoming);
-  const { width } = useWindowDimensions();
-  const wide = width >= 700;
 
   const section = calendar.sections.find((s) => s.kind === kind) ?? calendar.sections[0];
   const events = section?.events ?? [];
@@ -137,21 +182,51 @@ export default function CalendarScreen() {
   // Something going on now in that list (a holiday) makes it "now and upcoming", not just "upcoming".
   const anyNow = notPast.some((e) => timingOf(e.start.iso, e.end?.iso) === 'now');
 
+  // A copy typed in from the university's file says when; QU's live page says when it was last read.
   const updated =
-    calendar.source === 'bundled'
-      ? tr('نسخة محفوظة مع التطبيق', 'Copy saved with the app')
-      : tr(`آخر تحديث ${arabicDate(new Date(calendar.updatedAt))}`, `Last updated ${arabicDate(new Date(calendar.updatedAt))}`);
+    calendar.source !== 'bundled'
+      ? tr(`آخر تحديث ${arabicDate(new Date(calendar.updatedAt))}`, `Last updated ${arabicDate(new Date(calendar.updatedAt))}`)
+      : hasLive
+        ? tr('نسخة محفوظة مع التطبيق', 'Copy saved with the app')
+        : calendar.updatedAt
+          ? tr(`منقول من الملف الرسمي في ${arabicDate(dateOf(calendar.updatedAt))}`, `Copied from the official file on ${arabicDate(dateOf(calendar.updatedAt))}`)
+          : '';
+  const officialUrl = source?.pageUrl ?? source?.site;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
       <ScrollView
         contentContainerStyle={[styles.content, wide && styles.contentWide]}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colors.accent} />}>
+        refreshControl={hasLive ? <RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colors.accent} /> : undefined}>
         <ScreenHeader
           title={tr('التقويم الأكاديمي', 'Academic calendar')}
           subtitle={section ? subtitleOf(section.title) : undefined}
           leading={<IconButton icon="back" label={tr('رجوع', 'Back')} onPress={goBack} />}
         />
+
+        <View ref={uniRef} collapsable={false}>
+          <ChosenUniversity university={university} onChange={onChange} />
+        </View>
+
+        {calendar.sections.length === 0 ? (
+          <Card style={styles.none}>
+            <View style={styles.noneIcon}>
+              <Icon name="calendar" size={26} color={colors.accent} />
+            </View>
+            <AppText size={15} weight="bold" align="center">
+              {tr('لم تنشر الجامعة تقويمها بعد', 'The university hasn’t published its calendar yet')}
+            </AppText>
+            <AppText size={13} color={colors.muted} align="center">
+              {tr(
+                `لم نجد تقويم ${uniName} الأكاديمي لهذا العام. سنضيفه هنا حين تنشره، وتجده حتى ذلك الحين في موقعها.`,
+                `We couldn’t find ${uniName}’s academic calendar for this year. We’ll add it here once it’s published; until then, check its website.`,
+              )}
+            </AppText>
+            {source?.site ? (
+              <Button label={tr('موقع الجامعة', 'University website')} icon="external" variant="soft" onPress={() => WebBrowser.openBrowserAsync(source.site).catch(() => {})} />
+            ) : null}
+          </Card>
+        ) : null}
 
         {calendar.sections.length > 1 ? (
           <View ref={kindRef} collapsable={false} style={[styles.seg, { flexDirection: row }]} accessibilityRole="tablist">
@@ -221,37 +296,41 @@ export default function CalendarScreen() {
           </View>
         ) : null}
 
-        <Card style={{ gap: 10 }}>
-          <View style={[{ flexDirection: row, alignItems: 'center', gap: 8 }]}>
-            <Icon name="info" size={16} color={colors.muted} />
-            <AppText size={12} color={colors.muted} style={{ flex: 1 }}>
-              {tr('المصدر: موقع جامعة القصيم', 'Source: Qassim University website')} · {updated}
-              {failed
-                ? tr(' · تعذّر التحديث الآن، اسحب للأسفل للمحاولة مجدداً', ' · Could not update now; pull down to try again')
-                : ''}
-            </AppText>
-          </View>
-          <View style={[{ flexDirection: row, gap: 8 }]}>
-            <Button
-              label={tr('فتح في موقع الجامعة', 'Open on the university site')}
-              icon="external"
-              variant="soft"
-              size="sm"
-              onPress={() => WebBrowser.openBrowserAsync(CALENDAR_URL).catch(() => {})}
-              style={{ flex: 1 }}
-            />
-            {section?.imageUrl ? (
-              <Button
-                label={tr('التقويم كصورة', 'Calendar as image')}
-                icon="image"
-                variant="outline"
-                size="sm"
-                onPress={() => WebBrowser.openBrowserAsync(section.imageUrl!).catch(() => {})}
-                style={{ flex: 1 }}
-              />
-            ) : null}
-          </View>
-        </Card>
+        {calendar.sections.length > 0 ? (
+          <Card style={{ gap: 10 }}>
+            <View style={[{ flexDirection: row, alignItems: 'center', gap: 8 }]}>
+              <Icon name="info" size={16} color={colors.muted} />
+              <AppText size={12} color={colors.muted} style={{ flex: 1 }}>
+                {[tr(`المصدر: موقع ${university.name}`, `Source: ${university.nameEn} website`), updated].filter(Boolean).join(' · ')}
+                {failed
+                  ? tr(' · تعذّر التحديث الآن، اسحب للأسفل للمحاولة مجدداً', ' · Could not update now; pull down to try again')
+                  : ''}
+              </AppText>
+            </View>
+            <View style={[{ flexDirection: row, gap: 8 }]}>
+              {officialUrl ? (
+                <Button
+                  label={tr('فتح في موقع الجامعة', 'Open on the university site')}
+                  icon="external"
+                  variant="soft"
+                  size="sm"
+                  onPress={() => WebBrowser.openBrowserAsync(officialUrl).catch(() => {})}
+                  style={{ flex: 1 }}
+                />
+              ) : null}
+              {section?.imageUrl ? (
+                <Button
+                  label={tr('التقويم كصورة', 'Calendar as image')}
+                  icon="image"
+                  variant="outline"
+                  size="sm"
+                  onPress={() => WebBrowser.openBrowserAsync(section.imageUrl!).catch(() => {})}
+                  style={{ flex: 1 }}
+                />
+              ) : null}
+            </View>
+          </Card>
+        ) : null}
       </ScrollView>
       <FeatureTour name="calendar" />
     </SafeAreaView>
@@ -464,4 +543,6 @@ const styles = StyleSheet.create({
   },
   dateHoliday: { backgroundColor: colors.successSoft },
   dateExam: { backgroundColor: KIND.exam.bg },
+  none: { alignItems: 'center', gap: 10, paddingVertical: 24 },
+  noneIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' },
 });

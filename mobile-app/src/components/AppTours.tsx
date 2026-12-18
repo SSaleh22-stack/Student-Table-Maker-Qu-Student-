@@ -476,6 +476,12 @@ const ABSENCE_STEPS: readonly TourStepDef[] = [
 ];
 
 const CALENDAR_STEPS: readonly TourStepDef[] = [
+  step(
+    T.calUniversity,
+    ['جامعتك', 'Your university'],
+    ['نعرض تقويمها في كل مرة. «تغيير» لاختيار جامعة أو كلية أخرى.', 'We show its calendar every time. “Change” picks another university or college.'],
+    { radius: 18 },
+  ),
   step(T.calKind, ['المرحلة', 'Level'], ['تقويم المرحلة الجامعية أو الدراسات العليا.', 'The undergraduate or graduate studies calendar.'], { radius: 14 }),
   step(T.calHero, ['القادم', 'Coming up'], ['أقرب حدث، وكم يوماً بقي عليه.', 'The next event, and how many days are left.']),
   step(
