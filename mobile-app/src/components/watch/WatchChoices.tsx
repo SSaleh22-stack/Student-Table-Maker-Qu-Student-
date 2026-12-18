@@ -2,6 +2,10 @@
  * «نبّهني عند»: the changes a watch tells about (lib/sectionWatch.ts WatchEvent), as switches, then
  * Save and, for a watch that is on, Stop watching. Used by the watch page (app/watch.tsx): for
  * what was just picked, and for one watch's «تعديل التنبيهات».
+ *
+ * When whole courses and single sections are picked together, the choices a section can't have
+ * (`courseOnly`: a new section) say «للمقررات الكاملة فقط», and Save waits for one that fits the
+ * sections too, so nothing switched on is dropped without a word.
  */
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -19,7 +23,10 @@ export const CHOICE_LABELS: Record<WatchEvent, { course: () => string; section: 
   closed: { course: () => tr('إغلاق شعبة مفتوحة', 'An open section closes'), section: () => tr('تُغلق الشعبة', 'It closes') },
   added: { course: () => tr('إضافة شعبة جديدة', 'A new section is added'), section: () => '' },
   removed: { course: () => tr('حذف شعبة', 'A section is removed'), section: () => tr('تُحذف الشعبة', "It's removed") },
-  changed: { course: () => tr('تغيّر موعد شعبة أو مدرّسها', "A section's time or instructor changes"), section: () => '' },
+  changed: {
+    course: () => tr('تغيّر موعد شعبة أو مدرّسها', "A section's time or instructor changes"),
+    section: () => tr('يتغيّر موعدها أو مدرّسها', 'Its time or instructor changes'),
+  },
 };
 
 /** A watch's choices in a few words, for its card: «عند الفتح والإغلاق». */
@@ -44,6 +51,7 @@ export function WatchChoices({
   initial,
   on,
   saveLabel,
+  courseOnly = [],
   onSave,
 }: {
   subtitle: string | null;
@@ -53,9 +61,13 @@ export function WatchChoices({
   /** Already watched: Save and Stop watching; otherwise only `saveLabel` */
   on: boolean;
   saveLabel?: string;
+  /** Choices that apply to the whole courses picked but not to the single sections picked with them */
+  courseOnly?: readonly WatchEvent[];
   onSave: (events: WatchEvent[]) => void;
 }) {
   const [picked, setPicked] = useState<ReadonlySet<WatchEvent>>(() => new Set(initial));
+  // Picked with sections, at least one choice must fit them too.
+  const noneForSections = courseOnly.length > 0 && picked.size > 0 && [...picked].every((e) => courseOnly.includes(e));
   const flip = (e: WatchEvent) =>
     setPicked((cur) => {
       const next = new Set(cur);
@@ -83,9 +95,14 @@ export function WatchChoices({
             accessibilityState={{ checked: picked.has(e) }}
             accessibilityLabel={text}
             style={({ pressed }) => [styles.choice, { flexDirection: row }, pressed && { backgroundColor: colors.surfaceMuted }]}>
-            <AppText size={14.5} style={{ flex: 1 }}>
-              {text}
-            </AppText>
+            <View style={{ flex: 1 }}>
+              <AppText size={14.5}>{text}</AppText>
+              {courseOnly.includes(e) ? (
+                <AppText size={11.5} color={colors.muted}>
+                  {tr('للمقررات الكاملة فقط، لا للشعب', 'Whole courses only, not single sections')}
+                </AppText>
+              ) : null}
+            </View>
             <AppSwitch
               value={picked.has(e)}
               onValueChange={() => flip(e)}
@@ -98,10 +115,15 @@ export function WatchChoices({
         );
       })}
       <View style={{ gap: 8, marginTop: 10 }}>
+        {noneForSections ? (
+          <AppText size={12} color={colors.warning} align="center">
+            {tr('اختر أيضاً تنبيهاً يناسب الشعب التي اخترتها.', 'Also choose an alert that fits the sections you picked.')}
+          </AppText>
+        ) : null}
         <Button
           label={saveLabel ?? (on ? tr('حفظ', 'Save') : tr('تشغيل التنبيه', 'Turn on alerts'))}
           icon="bell"
-          disabled={picked.size === 0}
+          disabled={picked.size === 0 || noneForSections}
           onPress={() => onSave(choices.filter((e) => picked.has(e)))}
         />
         {on ? <Button label={tr('إيقاف المراقبة', 'Stop watching')} variant="danger" onPress={() => onSave([])} /> : null}

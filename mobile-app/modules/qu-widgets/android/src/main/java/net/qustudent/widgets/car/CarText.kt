@@ -149,6 +149,8 @@ internal class CarTxt(val ar: Boolean) {
   val viewOnly get() = t("للعرض فقط", "View only")
   val previous get() = t("السابقة", "Previous")
   val next get() = t("التالية", "Next")
+  val firstPage get() = t("هذه أول صفحة", "This is the first page")
+  val lastPage get() = t("هذه آخر صفحة", "This is the last page")
   val noNotebooks get() = t("لا مذكرات بعد", "No notebooks yet")
   val openAppForNotebooks get() = t("افتح التطبيق مرة لتظهر مذكراتك هنا", "Open the app once to see your notebooks here")
   /** The app saves page pictures for the car when it starts and when it goes to the background. */

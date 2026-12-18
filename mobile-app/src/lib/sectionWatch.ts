@@ -23,8 +23,8 @@ export type WatchEvent = 'opened' | 'closed' | 'added' | 'removed' | 'changed';
 
 /** The choices on a course's bell, in the order shown. */
 export const COURSE_EVENTS: readonly WatchEvent[] = ['opened', 'closed', 'added', 'removed', 'changed'];
-/** The choices on one section's bell, in the order shown. */
-export const SECTION_EVENTS: readonly WatchEvent[] = ['opened', 'closed', 'removed'];
+/** The choices on one section's bell, in the order shown (a single section can't be "added"). */
+export const SECTION_EVENTS: readonly WatchEvent[] = ['opened', 'closed', 'removed', 'changed'];
 /** What a new watch starts with. */
 export const DEFAULT_EVENTS: readonly WatchEvent[] = ['opened'];
 

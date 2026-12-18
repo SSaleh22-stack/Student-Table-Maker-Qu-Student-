@@ -124,6 +124,8 @@ describe('findChanges: what the student chose', () => {
     assert.deepEqual(events([one(sec('CS101', '52', 'open'), ['opened', 'closed'])]), ['closed:52']);
     assert.deepEqual(events([one(sec('CS101', '53', 'open'), ['removed'])]), ['removed:53']);
     assert.deepEqual(events([one(sec('CS101', '51', 'closed'), ['closed'])]), []);
+    assert.deepEqual(events([one(sec('CS101', '54', 'open'), ['changed'])]), ['changed:54']);
+    assert.deepEqual(events([one(sec('CS101', '51', 'closed'), ['changed'])]), []);
   });
 
   test('a section watched on its own and through its course is told once, with both choices', () => {
@@ -190,7 +192,7 @@ describe('cleanWatches and keepWatches', () => {
     assert.deepEqual(cleanWatches(['CS101']), [{ code: 'CS101', events: ['opened'] }]);
   });
 
-  test('drops unknown events, empty watches and duplicates; a section bell has no "added" or "changed"', () => {
+  test('drops unknown events, empty watches and duplicates; a section bell has no "added"', () => {
     const key = watchKey(sec('CS101', '51', 'closed'));
     assert.deepEqual(
       cleanWatches([
@@ -204,7 +206,7 @@ describe('cleanWatches and keepWatches', () => {
       ]),
       [
         { code: 'CS101', events: ['opened'] },
-        { code: 'CS101', section: key, events: ['closed'] },
+        { code: 'CS101', section: key, events: ['closed', 'changed'] },
       ],
     );
   });

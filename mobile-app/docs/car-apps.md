@@ -15,7 +15,7 @@ without opening the app. Holidays and the academic calendar are respected the sa
 | Holiday | The holiday's name and "تعود الدراسة … · بعد 9 أيام". | Same, as the list's empty message. |
 | **المهام** | Overdue, today's and tomorrow's open tasks (no count in the tab's title: see below). A tap ticks a task off; it stays as "تمّت · اضغط مرة أخرى للتراجع" until the car screen closes. A timer icon for quizzes, a sheet for homework (guessed from the title). Tasks with notes get a button that opens the notes, shown only while parked. | Same, without the notes (CarPlay has no parked mode). |
 | **التقويم** | The academic calendar: closing soon (withdrawal, transfers…), going on now, coming up; a tap opens the event, and the final exams list each course's exam period. | Same. |
-| **المذكرات** | Only when `carNotebooks` is on (below): the notebooks changed last, read only. A notebook opens its pages, a page opens large with Previous and Next; opening works only while parked. | — (not allowed for driving-task apps) |
+| **المذكرات** | Only when `carNotebooks` is on (below): the notebooks changed last, read only. A notebook opens its pages, a page opens with Previous and Next; opening works only while parked. On cars with Car App API level 7 the page is drawn on the screen itself and fills it at full height beside a small card with the buttons (`car/PageSurface.kt`); older cars show it as a pane's side picture. | — (not allowed for driving-task apps) |
 
 Cars whose Android Auto is older than car API level 6 can't show tabs: they get the Lectures tab as one
 list. All text follows the app's language (Arabic or English).
@@ -77,7 +77,10 @@ Turned on, `app.json` has:
 - `carNotebooks` adds the Android Auto notebooks tab. Google's rules for places apps allow no pictures
   other than icons and driving aids (quality rule IU-1), so it has its own switch: if the car review
   objects, set it to `false` and the rest stays. The app saves page pictures only on phones where the
-  car screen has been opened with the tab on.
+  car screen has been opened with the tab on. It also asks for the car's drawing surface
+  (`androidx.car.app.ACCESS_SURFACE` and `androidx.car.app.MAP_TEMPLATES`): a places app may draw only
+  on the surface of `MapWithContentTemplate`, which is how an opened page fills the screen. Turning a
+  page only draws again, so it never counts towards the car's limit of screens in a row.
 - Leave out a key, or set `androidAuto` to `false`, and that platform is built exactly as before.
 
 `android/` is generated, so after changing `androidAuto` run `npx expo prebuild --platform android --no-install`
@@ -167,7 +170,9 @@ where `true` also allows several windows.
   smart home (IoT) and weather. The car quality rules say an app "must not include features outside
   the app types intended for cars". Lectures as places to drive to fit POI; the Tasks, Calendar and
   Notebooks tabs go beyond it, and the notebooks' pictures break IU-1. They were added knowing this
-  (December 2026): if the review objects, turn off `carNotebooks` first, then the car screen.
+  (December 2026): if the review objects, turn off `carNotebooks` first, then the car screen. Since
+  1.0.7 an opened page is drawn on the map template's surface, which Google means for maps: one more
+  reason the review may object to the notebooks tab.
 - **Apple:** CarPlay apps are limited to the categories in the granted entitlement, for tasks that help
   with the drive. The Tasks and Calendar tabs may be questioned the same way.
 - On iPhone, the Tasks, Timetable and Countdown **widgets** already appear on the CarPlay dashboard

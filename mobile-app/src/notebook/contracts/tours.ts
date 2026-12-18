@@ -51,6 +51,7 @@ export const TOUR_TARGETS = {
   watchSource: 'watch.source',
   watchFirst: 'watch.first',
   watchAdd: 'watch.add',
+  wpickLevel: 'wpick.level',
   wpickCourse: 'wpick.course',
   wpickSections: 'wpick.sections',
   wpickSave: 'wpick.save',

@@ -18,6 +18,9 @@
  * - carNotebooks: true adds the Notebooks tab (المذكرات) to Android Auto, read only and opened only
  *   while parked. Google's rules for places apps allow no pictures other than icons, so it has its own
  *   switch: set it to false if the car review objects, and the rest of the car screen stays.
+ *   It also asks for the car's drawing surface (ACCESS_SURFACE and MAP_TEMPLATES): an opened page is
+ *   drawn on the surface of the map template, the only way a places app can fill the screen with it
+ *   (car/PageSurface.kt). Off, neither permission is asked for.
  */
 import {
   AndroidConfig,
@@ -35,6 +38,8 @@ export interface CarAppsProps {
 }
 
 const CAR_SERVICE = 'net.qustudent.widgets.car.QuCarAppService';
+/** The car's drawing surface, for the notebooks tab's full-screen page (car/PageSurface.kt). */
+const SURFACE_PERMISSIONS = ['androidx.car.app.ACCESS_SURFACE', 'androidx.car.app.MAP_TEMPLATES'];
 const CARPLAY_DELEGATE = 'QUCarPlaySceneDelegate';
 const CARPLAY_ROLE = 'CPTemplateApplicationSceneSessionRoleApplication';
 
@@ -64,6 +69,10 @@ const withAndroidAuto: ConfigPlugin<{ notebooks: boolean }> = (config, { noteboo
       ],
     });
     app.service = services;
+
+    const asked = (cfg.modResults.manifest['uses-permission'] ?? []).filter((p) => !SURFACE_PERMISSIONS.includes(p.$['android:name']));
+    if (notebooks) SURFACE_PERMISSIONS.forEach((name) => asked.push({ $: { 'android:name': name } }));
+    cfg.modResults.manifest['uses-permission'] = asked;
     return cfg;
   });
 
