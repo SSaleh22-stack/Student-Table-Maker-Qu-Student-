@@ -57,11 +57,11 @@ describe('the picker’s order', () => {
 
 describe('the universities the picker offers', () => {
   test('only those publishing sections, QU first', () => {
-    assert.deepEqual(PICKER_UNIVERSITIES.map((u) => u.id), ['qu', 'iu', 'psau', 'psu', 'ksu', 'fayha']);
+    assert.deepEqual(PICKER_UNIVERSITIES.map((u) => u.id), ['qu', 'iu', 'psau', 'psu', 'bu', 'ksu', 'fayha']);
   });
 
-  test('Prince Sattam: sign-in only (its guest page lists no sections); the others offer every way', () => {
-    assert.deepEqual(PICKER_UNIVERSITIES.filter((u) => u.signInOnly).map((u) => u.id), ['psau']);
+  test('sign-in only: Prince Sattam (its guest page lists no sections) and Al Baha (its timetable); the others offer every way', () => {
+    assert.deepEqual(PICKER_UNIVERSITIES.filter((u) => u.signInOnly).map((u) => u.id), ['psau', 'bu']);
   });
 
   test('every hidden id is a real university, and QU is never hidden', () => {

@@ -15,7 +15,7 @@ import { SafeAreaView } from '@/components/SafeAreaView';
 import { AppSwitch, Button, ScreenHeader } from '@/components/ui';
 import { resetAppTours } from '@/lib/appTours';
 import { arabicDate } from '@/lib/export/dates';
-import { blackboardEnabled } from '@/lib/features';
+import { blackboardEnabled, lectureAlertEnabled } from '@/lib/features';
 import { tr } from '@/lib/i18n';
 import { useIsTablet } from '@/lib/layout';
 import { ensureReminderPermission } from '@/lib/reminders';
@@ -263,7 +263,7 @@ export default function MoreScreen() {
                 onChange={(on) => void setLectureNotification('lectureFollowUp', on)}
               />
             )}
-            {Platform.OS === 'web' ? null : (
+            {!lectureAlertEnabled() ? null : (
               <ToggleItem
                 icon="clock"
                 title={tr('نبّهني قبل كل محاضرة', 'Alert me before every lecture')}

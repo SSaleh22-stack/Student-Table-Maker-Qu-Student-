@@ -11,6 +11,7 @@ export const UNIVERSITY_LOGOS: Record<string, { source: Asset; dark?: boolean }>
   iu: { source: require('../../../assets/universities/iu.png') },
   psau: { source: require('../../../assets/universities/psau.svg') },
   psu: { source: require('../../../assets/universities/psu.png') },
+  bu: { source: require('../../../assets/universities/bu.svg') },
   ub: { source: require('../../../assets/universities/ub.svg') },
   ut: { source: require('../../../assets/universities/ut.svg') },
   mu: { source: require('../../../assets/universities/mu.png') },

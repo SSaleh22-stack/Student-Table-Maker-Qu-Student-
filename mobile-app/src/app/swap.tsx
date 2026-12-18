@@ -12,7 +12,8 @@
  *   «واتساب» opens a chat with a ready message; «إبلاغ» reports a fake one (3 reports hide it).
  * - «+» adds a request (app/swap-add.tsx); «طلباتي» lists the phone's own (app/swap-mine.tsx).
  */
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { swapEnabled } from '@/lib/features';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -47,7 +48,12 @@ type Step = 'university' | 'campus' | 'list';
 /** "cs-222 " → "CS222", for searching codes typed any way. */
 const squash = (s: string) => s.toUpperCase().replace(/[\s.\-_]/g, '');
 
-export default function SwapScreen() {
+/** While section swaps is switched off (lib/features.ts), a link or a notification lands on Home. */
+export default function SwapScreenRoute() {
+  return swapEnabled() ? <SwapScreen /> : <Redirect href="/" />;
+}
+
+function SwapScreen() {
   // «طلباتي» opens a campus's list directly (its campus in the params); otherwise every visit starts
   // at the university, with nothing chosen (the user's rule: never choose for the student).
   const params = useLocalSearchParams<{ filter?: string; campus?: string; campusLabel?: string }>();

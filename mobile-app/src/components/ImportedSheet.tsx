@@ -20,7 +20,13 @@ export function ImportedSheet({
   lost = [],
   lostReason = 'portal',
   notice,
+  placed = false,
 }: {
+  /**
+   * The sections are already in the timetable: the student's registered timetable was imported
+   * (Al Baha's portal), so there is nothing to pick.
+   */
+  placed?: boolean;
   /** Why `lost` sections left the timetable: the portal stopped offering them, or this import didn't take them */
   lostReason?: 'portal' | 'notPicked';
   courses: Course[];
@@ -46,7 +52,7 @@ export function ImportedSheet({
           <Icon name="check" size={28} color={colors.accent} strokeWidth={2.6} />
         </View>
         <AppText weight="bold" size={21} align="center" style={{ marginTop: 10 }}>
-          {tr('تم استخراج المقررات', 'Courses extracted')}
+          {placed ? tr('تم استيراد جدولك', 'Your timetable was imported') : tr('تم استخراج المقررات', 'Courses extracted')}
         </AppText>
         <AppText size={13} color={colors.muted} align="center">
           {coursesLabel(groups.length)} · {courses.length} {tr('شعبة', 'sections')}
@@ -102,7 +108,11 @@ export function ImportedSheet({
             {tr('المقررات التي ليس لها وقت محدد تظهر في الملخص فقط ولا تُضاف إلى الجدول.', 'Courses without a set time show in the summary only and are not added to the timetable.')}
           </AppText>
         </View>
-        <Button label={tr('ابدأ بناء الجدول', 'Start building the timetable')} onPress={onDone} style={{ marginTop: 12 }} />
+        <Button
+          label={placed ? tr('عرض الجدول', 'Open the timetable') : tr('ابدأ بناء الجدول', 'Start building the timetable')}
+          onPress={onDone}
+          style={{ marginTop: 12 }}
+        />
         <Button label={againLabel ?? tr('إعادة الاستخراج', 'Extract again')} variant="ghost" onPress={onAgain} />
         </Body>
       </View>

@@ -1,7 +1,7 @@
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { setStatusBarStyle, useVerticalBarEdgeIOS } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
@@ -24,6 +24,7 @@ import {
   toMinutes,
 } from '@/lib/courses';
 import { arabicDate } from '@/lib/export/dates';
+import { sectionWatchEnabled, swapEnabled } from '@/lib/features';
 import { useIsTablet } from '@/lib/layout';
 import { alignStart, fromEnd, pushToEnd, row } from '@/lib/rtl';
 import { conflictCodes } from '@/lib/schedule';
@@ -115,8 +116,9 @@ const features = (): Feature[] => [
     text: tr('المقررات المطروحة من MyQU', 'Offered courses from MyQU'),
     href: '/import',
   },
-  // The section watch (app/watch.tsx): phones only, the website has no watch.
-  ...(Platform.OS !== 'web'
+  // The section watch (app/watch.tsx): phones only, the website has no watch. Behind its release
+  // switch (lib/features.ts).
+  ...(sectionWatchEnabled()
     ? [
         {
           icon: 'bell' as IconName,
@@ -126,7 +128,12 @@ const features = (): Feature[] => [
           href: '/watch' as Href,
           badge: tr('جديد', 'New'),
         },
-        // «تبديل الشعب» (app/swap.tsx): students of a campus post section swaps.
+      ]
+    : []),
+  // «تبديل الشعب» (app/swap.tsx): students of a campus post section swaps. Phones only, behind its
+  // release switch.
+  ...(swapEnabled()
+    ? [
         {
           icon: 'swap' as IconName,
           label: tr('تبديل الشعب', 'Swap sections'),

@@ -13,11 +13,13 @@ import { cancelLectureAlerts, syncLectureAlerts } from '@/lib/lectureAlerts';
 import { lectureSlots } from '@/lib/lectureFollowUps';
 import { useLang } from '@/lib/i18n';
 import type { Course } from '@/lib/types';
+import { lectureAlertEnabled } from '@/lib/features';
 import { useAppData } from '@/store/AppData';
 
 export function LectureAlerts() {
   const { ready, settings, chosen } = useAppData();
-  const on = settings.lectureAlert;
+  // Off while its release switch is off (lib/features.ts), even if an earlier test build turned it on.
+  const on = settings.lectureAlert && lectureAlertEnabled();
   const slots = lectureSlots(settings.lectureFollowUp, on).alert;
 
   useEffect(() => {
