@@ -313,6 +313,16 @@ const WATCH_STEPS: readonly TourStepDef[] = [
 ];
 
 const WATCH_PICK_STEPS: readonly TourStepDef[] = [
+  // Levels start closed, so the course steps below only show when one is open (or with no levels).
+  step(
+    T.wpickLevel,
+    ['المستويات', 'Levels'],
+    [
+      'اضغط على المستوى لعرض مقرراته، ثم اضغط على مقرر لمراقبة كل شعبه أو افتحه واختر شعبة واحدة. ومربّع المستوى يراقب كل مقرراته.',
+      'Tap a level to show its courses, then tap a course to watch all its sections, or open it and pick one section. The level’s box watches all its courses.',
+    ],
+    { radius: 12, pad: 4 },
+  ),
   step(T.wpickCourse, ['مقرر كامل', 'A whole course'], ['اضغط على المقرر لمراقبة كل شعبه.', 'Tap a course to watch all its sections.'], { radius: 14 }),
   step(
     T.wpickSections,

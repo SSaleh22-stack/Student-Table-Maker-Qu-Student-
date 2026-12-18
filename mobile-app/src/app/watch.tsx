@@ -134,7 +134,10 @@ function WatchScreen() {
       QU,
       { campus: source.campus, degree: source.degree, collegeId: source.collegeId, major: source.major },
       { degreeLabel: source.degreeLabel, collegeName: source.collegeName ?? '' },
-    ).then((p) => live && setPlan({ key, plan: p }));
+    ).then(
+      (p) => live && setPlan({ key, plan: p }),
+      () => live && setPlan({ key, plan: null }),
+    );
     return () => {
       live = false;
     };
@@ -206,6 +209,10 @@ function WatchScreen() {
 
   if (step === 'pick' && source) {
     const load = data?.key === key ? data.load : { kind: 'loading' as const };
+    // The alerts sheet offers what fits what was just added: a single section has no «شعبة جديدة».
+    const added = pending?.filter((t) => !watches.some((w) => sameTarget(w, t))) ?? [];
+    const addedCourses = added.some((t) => !t.section);
+    const addedSections = added.some((t) => !!t.section);
     if (load.kind === 'ready') {
       return (
         <>
@@ -220,12 +227,14 @@ function WatchScreen() {
           />
           <PickerSheet visible={!!pending} title={tr('التنبيهات', 'Alerts')} onClose={() => setPending(null)}>
             <WatchChoices
+              key={addedCourses ? (addedSections ? 'both' : 'courses') : 'sections'}
               subtitle={tr('لكل ما اخترته الآن، ويمكنك تغييره لكل مقرر لاحقاً.', 'For everything you just picked; change it for each one later.')}
-              kind="course"
-              choices={COURSE_EVENTS}
+              kind={addedCourses ? 'course' : 'section'}
+              choices={addedCourses ? COURSE_EVENTS : SECTION_EVENTS}
               initial={DEFAULT_EVENTS}
               on={false}
               saveLabel={tr('تشغيل التنبيهات', 'Turn on alerts')}
+              courseOnly={addedCourses && addedSections ? COURSE_EVENTS.filter((e) => !SECTION_EVENTS.includes(e)) : undefined}
               onSave={saveNew}
             />
           </PickerSheet>

@@ -9,12 +9,17 @@ import WidgetKit
 ///   them), or the next study day's once today's are over; during the final exams each course with its
 ///   exam period, and on a holiday its name and when classes resume. A lecture opens its details
 ///   (time, room, instructor, absences, tasks due) with a Navigate button that opens Maps.
-/// - المهام · N: overdue, today's and tomorrow's tasks. A tap ticks one off (the app applies it the
+/// - المهام: overdue, today's and tomorrow's tasks. A tap ticks one off (the app applies it the
 ///   next time it opens, as a tick on the widget); a second tap undoes it.
 /// - التقويم: the academic calendar's windows closing soon, what is going on, what is coming up.
 ///
 /// Used only when app.json turns CarPlay on (plugins/withCarApps.ts adds this scene and the entitlement
 /// Apple granted). It reads the widget snapshot from the App Group, so it works without opening the app.
+///
+/// CarPlay lays the screen out in the iPhone's language, not the app's. Every line goes through
+/// CarText.d, which keeps it in the app's direction, and when the two differ the tabs are listed in
+/// reverse so they read in the app's order (المحاضرات on the right for Arabic on an English iPhone).
+/// The tab titles never change while connected (the task count was dropped from its tab).
 /// The rules follow targets/widgets/Store.swift and android/.../WidgetData.kt: keep them in step.
 @objc(QUCarPlaySceneDelegate)
 public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
@@ -27,7 +32,6 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
   private var timer: Timer?
   /// What each tab shows now, to skip redraws that change nothing.
   private var shown = ["", "", ""]
-  private var tasksTitle = ""
   /// Tasks ticked in this CarPlay session, as they were before the tick: shown as done until it ends.
   private var ticked: [String: CarTask] = [:]
 
@@ -38,18 +42,20 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
     scene = templateApplicationScene
     controller = interfaceController
     let x = CarText(ar: CarSnapshot.load()?.ar ?? true)
-    lectures.tabTitle = x.lecturesTab
+    lectures.tabTitle = x.d(x.lecturesTab)
     lectures.tabImage = UIImage(systemName: "graduationcap")
-    tasks.tabTitle = x.tasksTab
+    tasks.tabTitle = x.d(x.tasksTab)
     tasks.tabImage = UIImage(systemName: "checklist")
-    calendar.tabTitle = x.calendarTab
+    calendar.tabTitle = x.d(x.calendarTab)
     calendar.tabImage = UIImage(systemName: "calendar")
-    let bar = CPTabBarTemplate(templates: [lectures, tasks, calendar])
+    let tabs: [CPTemplate] = [lectures, tasks, calendar]
+    let bar = CPTabBarTemplate(templates: x.mirrored ? Array(tabs.reversed()) : tabs)
     tabBar = bar
     shown = ["", "", ""]
-    tasksTitle = ""
     reload()
     interfaceController.setRootTemplate(bar, animated: false, completion: nil)
+    // Reversed, the lectures tab is last: open on it all the same (iOS 16 and older open on the first).
+    if #available(iOS 17.0, *), x.mirrored { bar.selectTemplate(lectures) }
 
     // The lecture labels (now, next, minutes left) change by the minute; a new snapshot shows up the same way.
     timer?.invalidate()
@@ -94,10 +100,10 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
       if let exams = snap.events.first(where: { $0.kind == "exam" && $0.isOn(today) }) {
         // The final exams: lectures have stopped; the portal gives each course an exam period.
         let items = snap.courses.map { l -> CPListItem in
-          let item = CPListItem(text: l.title, detailText: l.exam.map { x.examPeriod($0) } ?? x.noExamPeriod, image: courseTile(l), accessoryImage: nil, accessoryType: .none)
+          let item = CPListItem(text: x.d(l.title), detailText: x.d(l.exam.map { x.examPeriod($0) } ?? x.noExamPeriod), image: courseTile(l), accessoryImage: nil, accessoryType: .none)
           return item
         }
-        sections = [CPListSection(items: items, header: x.examsUntil(exams.title, exams.end ?? exams.start), sectionIndexTitle: nil)]
+        sections = [CPListSection(items: items, header: x.d(x.examsUntil(exams.title, exams.end ?? exams.start)), sectionIndexTitle: nil)]
         key = "exam" + snap.courses.map { $0.code + ($0.exam ?? "") }.joined()
       } else if snap.isNoClassDay(now), let holiday = snap.holiday(on: today) {
         // A holiday: its name and when classes resume.
@@ -114,7 +120,7 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
           if let i = day.firstIndex(where: { $0.1 == .now }) {
             let l = day[i].0
             let item = lectureItem(l, detail: [x.range(l.startMin, l.endMin), l.roomText, x.endsIn(l.endMin - minute)], x: x)
-            sections.append(CPListSection(items: [item], header: x.nowOf(i + 1, total), sectionIndexTitle: nil))
+            sections.append(CPListSection(items: [item], header: x.d(x.nowOf(i + 1, total)), sectionIndexTitle: nil))
           }
           let ahead = day.filter { $0.1 == .next || $0.1 == .later }
           if !ahead.isEmpty {
@@ -122,21 +128,21 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
             var prevEnd: Int? = day.first(where: { $0.1 == .now })?.0.endMin
             for (l, state) in ahead {
               if let from = prevEnd, l.startMin - from >= 30 {
-                let gap = CPListItem(text: x.free(l.startMin - from), detailText: x.range(from, l.startMin), image: UIImage(systemName: "clock"), accessoryImage: nil, accessoryType: .none)
+                let gap = CPListItem(text: x.d(x.free(l.startMin - from)), detailText: x.d(x.range(from, l.startMin)), image: UIImage(systemName: "clock"), accessoryImage: nil, accessoryType: .none)
                 items.append(gap)
               }
               let extra = state == .next ? x.startsIn(l.startMin - minute) : (l.lab == true ? (l.kind ?? "") : "")
               items.append(lectureItem(l, detail: [x.range(l.startMin, l.endMin), l.roomText, extra], x: x))
               prevEnd = max(prevEnd ?? 0, l.endMin)
             }
-            sections.append(CPListSection(items: items, header: x.later(ahead.count, lastEnd: ahead.map { $0.0.endMin }.max() ?? 0), sectionIndexTitle: nil))
+            sections.append(CPListSection(items: items, header: x.d(x.later(ahead.count, lastEnd: ahead.map { $0.0.endMin }.max() ?? 0)), sectionIndexTitle: nil))
           }
           key = "today" + day.map { "\($0.0.code)\($0.0.start)\($0.0.roomText)\($0.1)" }.joined() + "\(minute)"
         } else if let next = snap.nextStudyDay(now) {
           let items = snap.lecturesOn(next).map { l in
             lectureItem(l, detail: [x.range(l.startMin, l.endMin), l.roomText, l.lab == true ? (l.kind ?? "") : ""], x: x)
           }
-          sections = [CPListSection(items: items, header: x.dayHeader(next, now: now), sectionIndexTitle: nil)]
+          sections = [CPListSection(items: items, header: x.d(x.dayHeader(next, now: now)), sectionIndexTitle: nil)]
           key = "next" + carDateKey(next) + snap.lecturesOn(next).map { "\($0.code)\($0.start)\($0.roomText)" }.joined()
         } else {
           emptyTitle = x.noneSoon
@@ -151,15 +157,15 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
     key += x.ar ? "ar" : "en"
     if key == shown[0] { return }
     shown[0] = key
-    lectures.emptyViewTitleVariants = emptyTitle.isEmpty ? [] : [emptyTitle]
-    lectures.emptyViewSubtitleVariants = emptySub.isEmpty ? [] : [emptySub]
+    lectures.emptyViewTitleVariants = emptyTitle.isEmpty ? [] : [x.d(emptyTitle)]
+    lectures.emptyViewSubtitleVariants = emptySub.isEmpty ? [] : [x.d(emptySub)]
     lectures.updateSections(capped(sections))
   }
 
   private func lectureItem(_ l: CarLecture, detail: [String], x: CarText) -> CPListItem {
     let item = CPListItem(
-      text: l.title,
-      detailText: detail.filter { !$0.isEmpty }.joined(separator: " · "),
+      text: x.d(l.title),
+      detailText: x.d(detail.filter { !$0.isEmpty }.joined(separator: " · ")),
       image: courseTile(l),
       accessoryImage: nil,
       accessoryType: .disclosureIndicator
@@ -182,24 +188,24 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
     let state = snap?.today(now).first(where: { $0.0.code == l.code && $0.0.start == l.start && $0.0.day == l.day })?.1
     var status = ""
     if state == .now { status = x.endsIn(l.endMin - minute) } else if state == .next { status = x.startsIn(l.startMin - minute) }
-    var items = [CPInformationItem(title: x.time, detail: [x.range(l.startMin, l.endMin), status].filter { !$0.isEmpty }.joined(separator: " · "))]
-    if !l.roomText.isEmpty { items.append(CPInformationItem(title: x.room, detail: l.roomText)) }
-    if let who = l.instructor, !who.isEmpty { items.append(CPInformationItem(title: x.instructor, detail: who)) }
+    var items = [x.info(x.time, [x.range(l.startMin, l.endMin), status].filter { !$0.isEmpty }.joined(separator: " · "))]
+    if !l.roomText.isEmpty { items.append(x.info(x.room, l.roomText)) }
+    if let who = l.instructor, !who.isEmpty { items.append(x.info(x.instructor, who)) }
     let section = [l.section.map { "\(x.sectionWord) \($0)" } ?? "", l.kind ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-    if !section.isEmpty { items.append(CPInformationItem(title: x.sectionTitle, detail: section)) }
+    if !section.isEmpty { items.append(x.info(x.sectionTitle, section)) }
     if let a = snap?.car?.absence?.first(where: { $0.code == l.code }) {
-      items.append(CPInformationItem(title: x.absenceTitle, detail: x.absence(a)))
+      items.append(x.info(x.absenceTitle, x.absence(a)))
     }
     let due = snap.map { $0.openTasks(now).filter { $0.code == l.code } } ?? []
-    items.append(CPInformationItem(title: x.tasksTitle, detail: due.isEmpty ? x.noTasksForCourse : [x.tasksDue(due.count), due[0].title].joined(separator: " · ")))
+    items.append(x.info(x.tasksTitle, due.isEmpty ? x.noTasksForCourse : [x.tasksDue(due.count), due[0].title].joined(separator: " · ")))
 
     var actions: [CPTextButton] = []
     if !l.roomText.isEmpty {
-      actions.append(CPTextButton(title: x.navigate, textStyle: .confirm) { [weak self] _ in
+      actions.append(CPTextButton(title: x.d(x.navigate), textStyle: .confirm) { [weak self] _ in
         Task { @MainActor in self?.navigate(to: l.roomText) }
       })
     }
-    let info = CPInformationTemplate(title: l.title, layout: .twoColumn, items: Array(items.prefix(maxInfoItems)), actions: actions)
+    let info = CPInformationTemplate(title: x.d(l.title), layout: .twoColumn, items: Array(items.prefix(maxInfoItems)), actions: actions)
     controller?.pushTemplate(info, animated: true, completion: nil)
   }
 
@@ -222,20 +228,6 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
     groups = groups.map { rows in
       rows.sorted { a, b in (a.0.date ?? "9999", a.0.time ?? "99:99", a.0.title) < (b.0.date ?? "9999", b.0.time ?? "99:99", b.0.title) }
     }
-    let count = groups.reduce(0) { sum, rows in sum + rows.filter { row in !row.1 }.count }
-
-    let title = x.tasksTab(count)
-    if title != tasksTitle {
-      tasksTitle = title
-      tasks.tabTitle = title
-      if let bar = tabBar {
-        // Apple doesn't say whether updateTemplates keeps the open tab: put it back where it was.
-        var open: CPTemplate?
-        if #available(iOS 17.0, *) { open = bar.selectedTemplate }
-        bar.updateTemplates([lectures, tasks, calendar])
-        if #available(iOS 17.0, *), let open = open { bar.selectTemplate(open) }
-      }
-    }
 
     let key = groups.map { rows in
       rows.map { "\($0.0.id)\($0.0.title)\($0.0.date ?? "")\($0.0.time ?? "")\($0.1)" }.joined()
@@ -247,10 +239,10 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
     var sections: [CPListSection] = []
     for (i, rows) in groups.enumerated() where !rows.isEmpty {
       let items = rows.map { taskItem($0.0, done: $0.1, now: now, x: x) }
-      sections.append(CPListSection(items: items, header: headers[i], sectionIndexTitle: nil))
+      sections.append(CPListSection(items: items, header: x.d(headers[i]), sectionIndexTitle: nil))
     }
-    tasks.emptyViewTitleVariants = sections.isEmpty ? [x.noTasks] : []
-    tasks.emptyViewSubtitleVariants = sections.isEmpty ? [x.laterInApp] : []
+    tasks.emptyViewTitleVariants = sections.isEmpty ? [x.d(x.noTasks)] : []
+    tasks.emptyViewSubtitleVariants = sections.isEmpty ? [x.d(x.laterInApp)] : []
     tasks.updateSections(capped(sections))
   }
 
@@ -268,7 +260,7 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
     var kind: UIImage?
     if !done, t.kind == "quiz" { kind = UIImage(systemName: "timer")?.withTintColor(.systemYellow, renderingMode: .alwaysOriginal) }
     if !done, t.kind == "homework" { kind = UIImage(systemName: "doc.text")?.withTintColor(.systemGray, renderingMode: .alwaysOriginal) }
-    let item = CPListItem(text: t.title, detailText: detail, image: mark, accessoryImage: kind, accessoryType: .none)
+    let item = CPListItem(text: x.d(t.title), detailText: x.d(detail), image: mark, accessoryImage: kind, accessoryType: .none)
     item.handler = { [weak self] _, completion in
       Task { @MainActor in
         self?.toggle(t, x: x)
@@ -304,14 +296,17 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
     let closing = events.filter { $0.isClosing(today) }.sorted { ($0.end ?? "") < ($1.end ?? "") }
     let goingOn = events.filter { $0.isOn(today) && !$0.isClosing(today) }
     let coming = events.filter { $0.start > today }
-    let key = (closing + goingOn + coming).map { $0.title + $0.start }.joined() + today + (x.ar ? "ar" : "en")
+    // No `car` part: the snapshot was written by an app version that doesn't send the car its calendar
+    // (an over-the-air update made before the car screens, for one), not an empty calendar.
+    let noData = snap?.car == nil
+    let key = (closing + goingOn + coming).map { $0.title + $0.start }.joined() + today + (x.ar ? "ar" : "en") + (noData ? "-" : "")
     if key == shown[2] { return }
     shown[2] = key
 
     var sections: [CPListSection] = []
     for (header, list) in [(x.closing, closing), (x.goingOn, goingOn), (x.comingUp, coming)] where !list.isEmpty {
       let items = list.map { e -> CPListItem in
-        let item = CPListItem(text: e.title, detailText: x.eventLine(e, today: today), image: eventTile(e, closing: e.isClosing(today)), accessoryImage: nil, accessoryType: .disclosureIndicator)
+        let item = CPListItem(text: x.d(e.title), detailText: x.d(x.eventLine(e, today: today)), image: eventTile(e, closing: e.isClosing(today)), accessoryImage: nil, accessoryType: .disclosureIndicator)
         item.handler = { [weak self] _, completion in
           Task { @MainActor in
             self?.showEvent(e)
@@ -320,9 +315,9 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
         }
         return item
       }
-      sections.append(CPListSection(items: items, header: header, sectionIndexTitle: nil))
+      sections.append(CPListSection(items: items, header: x.d(header), sectionIndexTitle: nil))
     }
-    calendar.emptyViewTitleVariants = sections.isEmpty ? [x.noEvents] : []
+    calendar.emptyViewTitleVariants = sections.isEmpty ? [x.d(noData ? x.openAppForCalendar : x.noEvents)] : []
     calendar.updateSections(capped(sections))
   }
 
@@ -331,13 +326,13 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
     let snap = CarSnapshot.load()
     let x = CarText(ar: snap?.ar ?? true)
     let today = carDateKey(Date())
-    var items = [CPInformationItem(title: x.when, detail: [x.span(e), x.eventLine(e, today: today)].joined(separator: " · "))]
+    var items = [x.info(x.when, [x.span(e), x.eventLine(e, today: today)].joined(separator: " · "))]
     if e.kind == "exam", let snap = snap {
       for l in snap.courses {
-        items.append(CPInformationItem(title: l.title, detail: l.exam.map { x.examPeriod($0) } ?? x.noExamPeriod))
+        items.append(x.info(l.title, l.exam.map { x.examPeriod($0) } ?? x.noExamPeriod))
       }
     }
-    let info = CPInformationTemplate(title: e.title, layout: .leading, items: Array(items.prefix(maxInfoItems)), actions: [])
+    let info = CPInformationTemplate(title: x.d(e.title), layout: .leading, items: Array(items.prefix(maxInfoItems)), actions: [])
     controller?.pushTemplate(info, animated: true, completion: nil)
   }
 
@@ -694,15 +689,33 @@ private func carDayKey(_ d: Date) -> String {
   ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][carCalendar.component(.weekday, from: d) - 1]
 }
 
+/// Whether CarPlay draws right to left. It follows the iPhone's language (the app itself runs in Arabic
+/// whatever the iPhone's language, so its own layout direction says nothing about CarPlay's).
+private func carRtl() -> Bool {
+  guard let lang = Locale.preferredLanguages.first else { return false }
+  return NSLocale.characterDirection(forLanguage: lang) == .rightToLeft
+}
+
 // MARK: - Text (same wording as the widgets and Android Auto, android/.../car/CarText.kt)
 
 struct CarText {
   let ar: Bool
   private func t(_ a: String, _ e: String) -> String { ar ? a : e }
 
+  /// A line kept in the app's direction (right to left in Arabic) whatever CarPlay's: wrapped in a
+  /// Unicode isolate (RLI or LRI … PDI). CarPlay follows the iPhone's language, so on an English iPhone
+  /// an Arabic line would otherwise be laid out left to right, its parts in the wrong order.
+  func d(_ s: String) -> String { s.isEmpty ? s : (ar ? "\u{2067}" : "\u{2066}") + s + "\u{2069}" }
+
+  /// An information row with both lines kept in the app's direction.
+  func info(_ title: String, _ detail: String) -> CPInformationItem { CPInformationItem(title: d(title), detail: d(detail)) }
+
+  /// CarPlay lays out the other way round from the app (an English iPhone with the app in Arabic, or
+  /// the reverse): the tabs are then listed in reverse so they read in the app's order.
+  var mirrored: Bool { carRtl() != ar }
+
   var lecturesTab: String { t("المحاضرات", "Lectures") }
   var tasksTab: String { t("المهام", "Tasks") }
-  func tasksTab(_ n: Int) -> String { n > 0 ? t("المهام · \(n)", "Tasks · \(n)") : tasksTab }
   var calendarTab: String { t("التقويم", "Calendar") }
 
   var today: String { t("اليوم", "Today") }
@@ -795,6 +808,7 @@ struct CarText {
   var goingOn: String { t("الآن", "Now") }
   var comingUp: String { t("القادم", "Coming up") }
   var noEvents: String { t("لا مواعيد قادمة في التقويم", "Nothing coming up in the calendar") }
+  var openAppForCalendar: String { t("افتح التطبيق مرة ليظهر التقويم هنا", "Open the app once to see the calendar here") }
   var when: String { t("الموعد", "When") }
 
   func span(_ e: CarEvent) -> String {

@@ -24,7 +24,10 @@ internal object CalendarContent {
   fun build(screen: Screen, snap: Snapshot?, now: LocalDateTime, c: CarTxt): Template {
     val cx = screen.carContext
     val today = now.toLocalDate()
-    val events = snap?.car?.events ?: emptyList()
+    // No `car` part: the snapshot was written by an app version that doesn't send the car its calendar
+    // (an over-the-air update made before the car screens, for one), not an empty calendar.
+    val car = snap?.car ?: return messageTemplate(cx, c, c.openAppForCalendar, R.drawable.qw_car_calendar)
+    val events = car.events
     val closing = events.filter { it.isClosing(today) }.sortedBy { it.end }
     val goingOn = events.filter { it.isOn(today) && !it.isClosing(today) }
     val coming = events.filter { it.start.isAfter(today) }
@@ -33,8 +36,8 @@ internal object CalendarContent {
       Section(c.goingOn, goingOn.map { row(screen, it, today, c) }.toMutableList()),
       Section(c.comingUp, coming.map { row(screen, it, today, c) }.toMutableList()),
     )
-    if (sections.all { it.rows.isEmpty() }) return messageTemplate(cx, c.noEvents, R.drawable.qw_car_calendar)
-    return listTemplate(fit(sections, cx.listLimit()))
+    if (sections.all { it.rows.isEmpty() }) return messageTemplate(cx, c, c.noEvents, R.drawable.qw_car_calendar)
+    return listTemplate(fit(sections, cx.listLimit()), c)
   }
 
   private fun row(screen: Screen, e: CarEvent, today: LocalDate, c: CarTxt): Row {
@@ -42,8 +45,8 @@ internal object CalendarContent {
     val closing = e.isClosing(today)
     val (icon, color) = eventLook(e.kind, closing)
     return Row.Builder()
-      .setTitle(e.title)
-      .addText(line(e, today, c))
+      .setTitle(c.d(e.title.ifEmpty { "—" }))
+      .addText(c.d(line(e, today, c)))
       .setImage(CarArt.kindTile(cx, icon, color), Row.IMAGE_TYPE_LARGE)
       .setOnClickListener { screen.screenManager.push(EventDetailsScreen(cx, e)) }
       .build()
@@ -70,22 +73,22 @@ internal class EventDetailsScreen(carContext: CarContext, private val e: CarEven
     val today = LocalDate.now()
     val teal = CarArt.color(TEAL)
     val rows = mutableListOf<Row>()
-    rows += paneRow(c.span(e), CalendarContent.line(e, today, c), CarArt.icon(carContext, R.drawable.qw_car_calendar, teal))
+    rows += paneRow(c, c.span(e), CalendarContent.line(e, today, c), CarArt.icon(carContext, R.drawable.qw_car_calendar, teal))
     if (e.kind == "exam" && snap != null) {
       val courses = snap.lectures.groupBy { it.code }.values
         .map { group -> group.firstOrNull { it.exam != null } ?: group.first() }
         .sortedWith(compareBy({ it.exam?.toIntOrNull() ?: Int.MAX_VALUE }, { it.name }))
       for (l in courses) {
-        rows += paneRow(l.name.ifEmpty { l.code }, l.exam?.let { c.examPeriod(it) } ?: c.noExamPeriod, CarArt.courseTile(l.code, l.bg, l.text))
+        rows += paneRow(c, l.name.ifEmpty { l.code }, l.exam?.let { c.examPeriod(it) } ?: c.noExamPeriod, CarArt.courseTile(l.code, l.bg, l.text))
       }
     }
     val pane = Pane.Builder()
     rows.take(carContext.paneLimit()).forEach { pane.addRow(it) }
     if (carContext.carAppApiLevel >= 4) {
       val (icon, color) = eventLook(e.kind, e.isClosing(today))
-      pane.setImage(CarArt.kindTile(carContext, icon, color, size = 480))
+      pane.setImage(CarArt.kindTile(carContext, icon, color, size = CarArt.PANE_IMAGE))
     }
     @Suppress("DEPRECATION")
-    return PaneTemplate.Builder(pane.build()).setTitle(e.title).setHeaderAction(Action.BACK).build()
+    return PaneTemplate.Builder(pane.build()).setTitle(c.d(e.title.ifEmpty { "—" })).setHeaderAction(Action.BACK).build()
   }
 }

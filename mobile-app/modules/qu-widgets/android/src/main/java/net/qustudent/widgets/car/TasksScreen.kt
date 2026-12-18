@@ -35,9 +35,6 @@ internal object TasksContent {
     )
   }
 
-  /** How many open tasks the tab lists: its title shows the count (idea 8). */
-  fun count(snap: Snapshot?, now: LocalDateTime): Int = if (snap == null) 0 else groups(snap, now).values.sumOf { it.size }
-
   fun build(screen: Screen, snap: Snapshot?, now: LocalDateTime, c: CarTxt, ticks: TaskTicks): Template {
     val cx = screen.carContext
     val open = if (snap == null) emptyMap() else groups(snap, now)
@@ -61,14 +58,14 @@ internal object TasksContent {
         .forEach { (t, done) -> s.rows += taskRow(screen, t, now, c, ticks, done) }
       s
     }
-    if (sections.all { it.rows.isEmpty() }) return messageTemplate(cx, c.noTasks, R.drawable.qw_car_check)
-    return listTemplate(fit(sections, cx.listLimit()))
+    if (sections.all { it.rows.isEmpty() }) return messageTemplate(cx, c, c.noTasks, R.drawable.qw_car_check)
+    return listTemplate(fit(sections, cx.listLimit()), c)
   }
 
   fun taskRow(screen: Screen, t: WTask, now: LocalDateTime, c: CarTxt, ticks: TaskTicks, done: Boolean): Row {
     val cx = screen.carContext
     val overdue = !done && t.isOverdue(now)
-    val r = Row.Builder().setTitle(t.title)
+    val r = Row.Builder().setTitle(c.d(t.title.ifEmpty { "—" }))
     val line: CharSequence = if (done) {
       colored(if (t.repeat != "none") c.doneMoved else c.doneUndo, CarColor.GREEN)
     } else {
@@ -85,7 +82,7 @@ internal object TasksContent {
       "homework" -> CarArt.icon(cx, R.drawable.qw_car_assignment, CarArt.color(0xFFBDC1C6L))
       else -> null
     }
-    if (line.isNotEmpty()) r.addText(withIcon(cx, kind, line))
+    if (line.isNotEmpty()) r.addText(c.d(withIcon(cx, kind, line)))
     val mark = when {
       done -> CarArt.icon(cx, R.drawable.qw_car_check, CarArt.color(TEAL))
       overdue -> CarArt.icon(cx, R.drawable.qw_car_ring, CarArt.color(0xFFFF6B6BL))
@@ -112,12 +109,12 @@ internal object TasksContent {
 internal class TaskNotesScreen(carContext: CarContext, private val t: WTask, private val ticks: TaskTicks) : Screen(carContext) {
   override fun onGetTemplate(): Template {
     val c = CarTxt(WidgetStore.load(carContext)?.ar ?: true)
-    val b = LongMessageTemplate.Builder(t.notes ?: "")
-      .setTitle(t.title)
+    val b = LongMessageTemplate.Builder((t.notes ?: "").split('\n').joinToString("\n") { c.d(it) })
+      .setTitle(c.d(t.title.ifEmpty { "—" }))
       .setHeaderAction(Action.BACK)
     if (!ticks.ticked.containsKey(t.id)) {
       val done = Action.Builder()
-        .setTitle(c.markDone)
+        .setTitle(c.d(c.markDone))
         .setIcon(CarArt.icon(carContext, R.drawable.qw_car_check))
         .setOnClickListener {
           ticks.toggle(t, c)
@@ -143,8 +140,8 @@ internal class CourseTasksScreen(carContext: CarContext, private val code: Strin
     open.forEach { s.rows += TasksContent.taskRow(this, it, now, c, ticks, done = false) }
     ticks.ticked.values.forEach { s.rows += TasksContent.taskRow(this, it, now, c, ticks, done = true) }
     if (s.rows.isEmpty()) {
-      return messageTemplate(carContext, c.noTasksForCourse, R.drawable.qw_car_check, standalone = c.courseTasks, back = true)
+      return messageTemplate(carContext, c, c.noTasksForCourse, R.drawable.qw_car_check, standalone = c.courseTasks, back = true)
     }
-    return listTemplate(fit(listOf(s), carContext.listLimit()), standalone = c.courseTasks, back = true)
+    return listTemplate(fit(listOf(s), carContext.listLimit()), c, standalone = c.courseTasks, back = true)
   }
 }

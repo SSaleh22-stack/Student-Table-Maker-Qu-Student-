@@ -44,7 +44,7 @@ internal object LecturesContent {
     val cx = screen.carContext
     val title = if (standalone) c.title else null
     if (snap == null || !snap.hasTimetable) {
-      return messageTemplate(cx, c.x.addTimetable, R.drawable.qw_car_school, standalone = title)
+      return messageTemplate(cx, c, c.x.addTimetable, R.drawable.qw_car_school, standalone = title)
     }
     val today = now.toLocalDate()
     val limit = cx.listLimit()
@@ -52,7 +52,7 @@ internal object LecturesContent {
 
     // The final exams (idea 13): lectures have stopped; the portal gives each course an exam period.
     car?.events?.firstOrNull { it.kind == "exam" && it.isOn(today) }?.let { exams ->
-      return listTemplate(fit(listOf(examSection(cx, snap, exams, c)), limit), title)
+      return listTemplate(fit(listOf(examSection(cx, snap, exams, c)), limit), c, title)
     }
 
     // A holiday (idea 12): its name and when classes resume.
@@ -66,16 +66,16 @@ internal object LecturesContent {
       if (holiday != null) {
         val back = snap.nextStudyDay(now)?.first
         val text = if (back != null) "${holiday.title}\n${c.backOn(back, ChronoUnit.DAYS.between(today, back))}" else holiday.title
-        return messageTemplate(cx, text, R.drawable.qw_car_sun, 0xFF4ADE80L, standalone = title)
+        return messageTemplate(cx, c, text, R.drawable.qw_car_sun, 0xFF4ADE80L, standalone = title)
       }
     }
 
     val day = snap.today(now)
-    if (day.any { it.state != LState.DONE }) return listTemplate(todaySections(screen, snap, day, now, c, limit), title)
+    if (day.any { it.state != LState.DONE }) return listTemplate(todaySections(screen, snap, day, now, c, limit), c, title)
 
-    val next = snap.nextStudyDay(now)?.first ?: return messageTemplate(cx, c.noneSoon, R.drawable.qw_car_school, standalone = title)
+    val next = snap.nextStudyDay(now)?.first ?: return messageTemplate(cx, c, c.noneSoon, R.drawable.qw_car_school, standalone = title)
     val rows = snap.lecturesOn(next).map { lectureRow(screen, snap, it, c, c.sectionOf(it.kind, it.section), null) }
-    return listTemplate(fit(listOf(Section(c.dayHeader(next, today), rows.toMutableList())), limit), title)
+    return listTemplate(fit(listOf(Section(c.dayHeader(next, today), rows.toMutableList())), limit), c, title)
   }
 
   /** Today: the lecture on now ("الآن · المحاضرة 2 من 4"), then the rest with free time between them. */
@@ -113,19 +113,19 @@ internal object LecturesContent {
 
   private fun gapRow(cx: CarContext, from: Int, to: Int, c: CarTxt): Row =
     Row.Builder()
-      .setTitle(c.free(to - from))
-      .addText(c.x.range(from, to))
+      .setTitle(c.d(c.free(to - from)))
+      .addText(c.d(c.x.range(from, to)))
       .setImage(CarArt.icon(cx, R.drawable.qw_car_clock, CarArt.color(0xFF8A9099L)), Row.IMAGE_TYPE_SMALL)
       .build()
 
   /** A lecture: its tile, the time and room (with a lab or lecture icon), and a second line. */
   fun lectureRow(screen: Screen, snap: Snapshot, l: Lecture, c: CarTxt, line2: String?, line2Color: CarColor?): Row {
     val cx = screen.carContext
-    val r = Row.Builder().setTitle(l.name.ifEmpty { l.code })
+    val r = Row.Builder().setTitle(c.d(l.name.ifEmpty { l.code }))
     val line1 = listOf(c.x.range(l.start, l.end), l.room).filter { it.isNotEmpty() }.joinToString(" · ")
     val kind = CarArt.icon(cx, if (l.lab) R.drawable.qw_car_science else R.drawable.qw_car_book, CarArt.color(0xFFBDC1C6L))
-    r.addText(withIcon(cx, kind, line1))
-    if (!line2.isNullOrEmpty()) r.addText(colored(line2, line2Color))
+    r.addText(c.d(withIcon(cx, kind, line1)))
+    if (!line2.isNullOrEmpty()) r.addText(c.d(colored(line2, line2Color)))
     r.setImage(CarArt.courseTile(l.code, l.bg, l.text), Row.IMAGE_TYPE_LARGE)
     r.setOnClickListener { screen.screenManager.push(LectureDetailsScreen(cx, l)) }
     if (l.room.isNotEmpty() && cx.carAppApiLevel >= 6) {
@@ -146,9 +146,9 @@ internal object LecturesContent {
       .sortedWith(compareBy({ it.exam?.toIntOrNull() ?: Int.MAX_VALUE }, { it.name }))
     val rows = courses.map { l ->
       Row.Builder()
-        .setTitle(l.name.ifEmpty { l.code })
-        .addText(colored(l.exam?.let { c.examPeriod(it) } ?: c.noExamPeriod, if (l.exam != null) CarColor.YELLOW else null))
-        .addText(c.sectionOf(l.kind, l.section))
+        .setTitle(c.d(l.name.ifEmpty { l.code }))
+        .addText(c.d(colored(l.exam?.let { c.examPeriod(it) } ?: c.noExamPeriod, if (l.exam != null) CarColor.YELLOW else null)))
+        .also { r -> c.sectionOf(l.kind, l.section).takeIf { it.isNotEmpty() }?.let { r.addText(c.d(it)) } }
         .setImage(CarArt.courseTile(l.code, l.bg, l.text), Row.IMAGE_TYPE_LARGE)
         .build()
     }
@@ -173,23 +173,23 @@ internal class LectureDetailsScreen(carContext: CarContext, private val l: Lectu
       else -> c.sectionOf(l.kind, l.section)
     }
     val rows = mutableListOf<Row>()
-    rows += paneRow(c.x.range(l.start, l.end), status, CarArt.icon(carContext, R.drawable.qw_car_clock, teal))
-    rows += paneRow(l.room.ifEmpty { "—" }, l.instructor, CarArt.icon(carContext, R.drawable.qw_car_place, teal))
+    rows += paneRow(c, c.x.range(l.start, l.end), status, CarArt.icon(carContext, R.drawable.qw_car_clock, teal))
+    rows += paneRow(c, l.room.ifEmpty { "—" }, l.instructor, CarArt.icon(carContext, R.drawable.qw_car_place, teal))
     snap?.car?.absence?.firstOrNull { it.code == l.code }?.let { a ->
       val color = when (a.level) {
         "exceeded", "danger" -> CarColor.RED
         "warning" -> CarColor.YELLOW
         else -> null
       }
-      rows += paneRow(c.absenceTitle(a), colored(c.absenceLeft(a), color), CarArt.icon(carContext, R.drawable.qw_car_busy, teal))
+      rows += paneRow(c, c.absenceTitle(a), colored(c.absenceLeft(a), color), CarArt.icon(carContext, R.drawable.qw_car_busy, teal))
     }
     val due = snap?.taskList(now)?.all?.filter { it.code == l.code } ?: emptyList()
     val tasksIcon = CarArt.icon(carContext, R.drawable.qw_car_checklist, teal)
     rows += if (due.isEmpty()) {
-      paneRow(c.noTasksForCourse, null, tasksIcon)
+      paneRow(c, c.noTasksForCourse, null, tasksIcon)
     } else {
       val first = due.first()
-      paneRow(c.tasksDue(due.size), listOf(first.title, c.x.taskWhen(first, now)).filter { it.isNotEmpty() }.joinToString(" · "), tasksIcon)
+      paneRow(c, c.tasksDue(due.size), listOf(first.title, c.x.taskWhen(first, now)).filter { it.isNotEmpty() }.joinToString(" · "), tasksIcon)
     }
 
     val pane = Pane.Builder()
@@ -200,7 +200,7 @@ internal class LectureDetailsScreen(carContext: CarContext, private val l: Lectu
     }
     if (l.room.isNotEmpty()) {
       val go = Action.Builder()
-        .setTitle(c.navigate)
+        .setTitle(c.d(c.navigate))
         .setIcon(CarArt.icon(carContext, R.drawable.qw_car_nav))
         .setOnClickListener { navigate(carContext, l.room, c) }
       if (carContext.carAppApiLevel >= 4) go.setFlags(Action.FLAG_PRIMARY).setBackgroundColor(CarArt.color(0xFF0E8FA6L))
@@ -208,19 +208,19 @@ internal class LectureDetailsScreen(carContext: CarContext, private val l: Lectu
     }
     pane.addAction(
       Action.Builder()
-        .setTitle(c.courseTasks)
+        .setTitle(c.d(c.courseTasks))
         .setIcon(CarArt.icon(carContext, R.drawable.qw_car_checklist))
         .setOnClickListener { screenManager.push(CourseTasksScreen(carContext, l.code, l.name.ifEmpty { l.code })) }
         .build(),
     )
     @Suppress("DEPRECATION")
-    return PaneTemplate.Builder(pane.build()).setTitle(l.name.ifEmpty { l.code }).setHeaderAction(Action.BACK).build()
+    return PaneTemplate.Builder(pane.build()).setTitle(c.d(l.name.ifEmpty { l.code })).setHeaderAction(Action.BACK).build()
   }
 }
 
-internal fun paneRow(title: CharSequence, text: CharSequence?, icon: androidx.car.app.model.CarIcon): Row {
-  val r = Row.Builder().setTitle(title).setImage(icon, Row.IMAGE_TYPE_SMALL)
-  if (!text.isNullOrEmpty()) r.addText(text)
+internal fun paneRow(c: CarTxt, title: CharSequence, text: CharSequence?, icon: androidx.car.app.model.CarIcon): Row {
+  val r = Row.Builder().setTitle(c.d(title)).setImage(icon, Row.IMAGE_TYPE_SMALL)
+  if (!text.isNullOrEmpty()) r.addText(c.d(text))
   return r.build()
 }
 
@@ -233,7 +233,9 @@ class LecturesScreen(carContext: CarContext) : Screen(carContext), DefaultLifecy
   private val redraw = Runnable { invalidate() }
 
   // Kept as a field: SharedPreferences only holds its listeners weakly.
-  private val onSnapshot = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> invalidate() }
+  private val onSnapshot = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    if (WidgetStore.isDataKey(key)) invalidate()
+  }
 
   init {
     lifecycle.addObserver(this)
@@ -256,9 +258,12 @@ class LecturesScreen(carContext: CarContext) : Screen(carContext), DefaultLifecy
   }
 }
 
-/** Redraws when a lecture starts or ends, every minute while one is on (the minutes left), or at midnight. */
-internal fun scheduleRedraw(handler: Handler, redraw: Runnable, snap: Snapshot?, now: LocalDateTime) {
+/**
+ * Redraws when a lecture starts or ends, a task falls due, or at midnight; with `minutes`, also every
+ * minute while a lecture is on or ahead today (the lectures' countdowns).
+ */
+internal fun scheduleRedraw(handler: Handler, redraw: Runnable, snap: Snapshot?, now: LocalDateTime, minutes: Boolean = true) {
   handler.removeCallbacks(redraw)
-  val wait = Duration.between(now, nextRefresh(snap, now, minutes = true)).toMillis()
+  val wait = Duration.between(now, nextRefresh(snap, now, minutes)).toMillis()
   handler.postDelayed(redraw, wait.coerceIn(1_000L, 24 * 60 * 60 * 1_000L))
 }

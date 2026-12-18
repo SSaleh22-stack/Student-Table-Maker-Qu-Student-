@@ -1,15 +1,20 @@
 package net.qustudent.widgets.car
 
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.GridItem
 import androidx.car.app.model.GridTemplate
 import androidx.car.app.model.ItemList
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Template
+import androidx.car.app.navigation.model.MapWithContentTemplate
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import net.qustudent.widgets.R
 import net.qustudent.widgets.Snapshot
 import net.qustudent.widgets.WidgetStore
@@ -31,16 +36,18 @@ import java.time.LocalDateTime
 internal object NotebooksContent {
   fun build(screen: Screen, snap: Snapshot?, now: LocalDateTime, c: CarTxt): Template {
     val cx = screen.carContext
-    val list = snap?.car?.notebooks ?: emptyList()
-    if (list.isEmpty()) return messageTemplate(cx, c.noNotebooks, R.drawable.qw_car_book)
+    // No `car` part: written by an app version that doesn't send the car its notebooks (see CalendarContent).
+    val car = snap?.car ?: return messageTemplate(cx, c, c.openAppForNotebooks, R.drawable.qw_car_book)
+    val list = car.notebooks
+    if (list.isEmpty()) return messageTemplate(cx, c, c.noNotebooks, R.drawable.qw_car_book)
     val today = now.toLocalDate()
     val items = ItemList.Builder()
     for (nb in list.take(cx.gridLimit())) {
-      val cover = CarArt.fileImage(coverFile(cx, nb.id), 480) ?: CarArt.icon(cx, R.drawable.qw_car_book, CarArt.color(TEAL))
+      val cover = CarArt.fileImage(coverFile(cx, nb.id), CarArt.GRID_IMAGE) ?: CarArt.icon(cx, R.drawable.qw_car_book, CarArt.color(TEAL))
       items.addItem(
         GridItem.Builder()
-          .setTitle(nb.title.ifEmpty { "—" })
-          .setText(listOf(c.pages(nb.pages), c.whenChanged(nb.updated, today)).filter { it.isNotEmpty() }.joinToString(" · "))
+          .setTitle(c.d(nb.title.ifEmpty { "—" }))
+          .setText(c.d(listOf(c.pages(nb.pages), c.whenChanged(nb.updated, today)).filter { it.isNotEmpty() }.joinToString(" · ")))
           .setImage(cover, GridItem.IMAGE_TYPE_LARGE)
           .setOnClickListener(ParkedOnlyOnClickListener.create { screen.screenManager.push(NotebookPagesScreen(cx, nb)) })
           .build(),
@@ -87,58 +94,109 @@ internal class NotebookPagesScreen(carContext: CarContext, private val nb: CarNo
     val c = CarTxt(WidgetStore.load(carContext)?.ar ?: true)
     val title = "${nb.title} · ${c.pages(nb.pages)}"
     val files = NotebooksContent.pageFiles(carContext, nb.id)
-    if (files.isEmpty()) return messageTemplate(carContext, c.noPageImages, R.drawable.qw_car_book, standalone = title, back = true)
+    if (files.isEmpty()) return messageTemplate(carContext, c, c.noPageImages, R.drawable.qw_car_book, standalone = title, back = true)
     val items = ItemList.Builder()
     files.take(carContext.gridLimit()).forEachIndexed { i, f ->
-      val image = CarArt.fileImage(f, 480) ?: CarArt.icon(carContext, R.drawable.qw_car_notes, CarArt.color(TEAL))
+      val image = CarArt.fileImage(f, CarArt.GRID_IMAGE) ?: CarArt.icon(carContext, R.drawable.qw_car_notes, CarArt.color(TEAL))
       items.addItem(
         GridItem.Builder()
-          .setTitle(c.page(i + 1))
+          .setTitle(c.d(c.page(i + 1)))
           .setImage(image, GridItem.IMAGE_TYPE_LARGE)
           .setOnClickListener(ParkedOnlyOnClickListener.create { screenManager.push(NotebookPageScreen(carContext, nb, i)) })
           .build(),
       )
     }
     @Suppress("DEPRECATION")
-    return GridTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK).setSingleList(items.build()).build()
+    return GridTemplate.Builder().setTitle(c.d(title)).setHeaderAction(Action.BACK).setSingleList(items.build()).build()
   }
 }
 
-/** One page, large, with Previous and Next. Read only. */
+/**
+ * One page with Previous and Next. Read only.
+ *
+ * Cars with API level 7 get the page drawn on the screen itself, filling it at full height beside a
+ * small card with the buttons (PageSurface). Older cars get a pane: the page as its side picture.
+ */
 internal class NotebookPageScreen(carContext: CarContext, private val nb: CarNotebook, private var index: Int) : Screen(carContext) {
+  private val c = CarTxt(WidgetStore.load(carContext)?.ar ?: true)
+  private var surface: PageSurface? = if (PageSurface.supported(carContext)) PageSurface(carContext) { i, n -> c.pageOf(i, n) } else null
+
+  init {
+    lifecycle.addObserver(object : DefaultLifecycleObserver {
+      override fun onCreate(owner: LifecycleOwner) {
+        if (surface?.attach() == false) surface = null
+      }
+
+      override fun onDestroy(owner: LifecycleOwner) {
+        surface?.detach()
+      }
+    })
+  }
+
   override fun onGetTemplate(): Template {
-    val c = CarTxt(WidgetStore.load(carContext)?.ar ?: true)
     val files = NotebooksContent.pageFiles(carContext, nb.id)
-    if (files.isEmpty()) return messageTemplate(carContext, c.noPageImages, R.drawable.qw_car_book, standalone = nb.title, back = true)
+    if (files.isEmpty()) return messageTemplate(carContext, c, c.noPageImages, R.drawable.qw_car_book, standalone = nb.title.ifEmpty { "—" }, back = true)
     index = index.coerceIn(0, files.size - 1)
+    surface?.let { return onSurface(it, files) }
     val teal = CarArt.color(TEAL)
     val pane = Pane.Builder()
-      .addRow(paneRow(c.pageOf(index + 1, files.size), listOfNotNull(nb.code, c.viewOnly).joinToString(" · "), CarArt.icon(carContext, R.drawable.qw_car_book, teal)))
-      .addRow(paneRow(c.lastChanged, c.whenChanged(nb.updated, LocalDate.now()), CarArt.icon(carContext, R.drawable.qw_car_clock, teal)))
+      .addRow(paneRow(c, c.pageOf(index + 1, files.size), listOfNotNull(nb.code, c.viewOnly).joinToString(" · "), CarArt.icon(carContext, R.drawable.qw_car_book, teal)))
+      .addRow(paneRow(c, c.lastChanged, c.whenChanged(nb.updated, LocalDate.now()), CarArt.icon(carContext, R.drawable.qw_car_clock, teal)))
     if (carContext.carAppApiLevel >= 4) {
-      CarArt.fileImage(files[index], 900)?.let { pane.setImage(it) }
+      CarArt.fileImage(files[index], CarArt.PAGE_IMAGE)?.let { pane.setImage(it) }
     }
-    // Arabic pages turn to the left: "Next" points left there, "Previous" right.
+    pageActions(next = index + 1 < files.size, previous = index > 0, { index++; invalidate() }, { index--; invalidate() }).forEach { pane.addAction(it) }
+    @Suppress("DEPRECATION")
+    return PaneTemplate.Builder(pane.build()).setTitle(c.d(nb.title.ifEmpty { "—" })).setHeaderAction(Action.BACK).build()
+  }
+
+  /**
+   * The page on the car's surface, and a card with the notebook, Previous and Next. Both buttons stay
+   * (at the first or last page they only say so), so turning pages never changes the template.
+   */
+  private fun onSurface(s: PageSurface, files: List<File>): Template {
+    s.show(files, index)
+    val turn = { step: Int ->
+      val now = NotebooksContent.pageFiles(carContext, nb.id)
+      val to = index + step
+      if (to in now.indices) {
+        index = to
+        s.show(now, index)
+      } else {
+        CarToast.makeText(carContext, c.d(if (step > 0) c.lastPage else c.firstPage), CarToast.LENGTH_SHORT).show()
+      }
+    }
+    val card = MessageTemplate.Builder(c.d(listOfNotNull(nb.code, c.viewOnly).joinToString(" · ")))
+    if (files.size > 1) pageActions(next = true, previous = true, { turn(1) }, { turn(-1) }).forEach { card.addAction(it) }
+    @Suppress("DEPRECATION")
+    card.setTitle(c.d(nb.title.ifEmpty { "—" })).setHeaderAction(Action.BACK)
+    return MapWithContentTemplate.Builder().setContentTemplate(card.build()).build()
+  }
+
+  /** Previous and Next, opened only while parked, in the order the car lays them out. */
+  private fun pageActions(next: Boolean, previous: Boolean, onNext: () -> Unit, onPrevious: () -> Unit): List<Action> {
+    // Arabic pages turn to the left: "Next" points left there and sits on the left, "Previous" on the
+    // right. The car lays the buttons out in its own direction (the phone's language), first one first.
     val nextIcon = if (c.ar) R.drawable.qw_car_chevron_left else R.drawable.qw_car_chevron_right
     val prevIcon = if (c.ar) R.drawable.qw_car_chevron_right else R.drawable.qw_car_chevron_left
-    if (index + 1 < files.size) {
-      val next = Action.Builder()
-        .setTitle(c.next)
+    val actions = mutableListOf<Action>()
+    if (next) {
+      val b = Action.Builder()
+        .setTitle(c.d(c.next))
         .setIcon(CarArt.icon(carContext, nextIcon))
-        .setOnClickListener(ParkedOnlyOnClickListener.create { index++; invalidate() })
-      if (carContext.carAppApiLevel >= 4) next.setFlags(Action.FLAG_PRIMARY)
-      pane.addAction(next.build())
+        .setOnClickListener(ParkedOnlyOnClickListener.create { onNext() })
+      if (carContext.carAppApiLevel >= 4) b.setFlags(Action.FLAG_PRIMARY)
+      actions += b.build()
     }
-    if (index > 0) {
-      pane.addAction(
-        Action.Builder()
-          .setTitle(c.previous)
-          .setIcon(CarArt.icon(carContext, prevIcon))
-          .setOnClickListener(ParkedOnlyOnClickListener.create { index--; invalidate() })
-          .build(),
-      )
+    if (previous) {
+      actions += Action.Builder()
+        .setTitle(c.d(c.previous))
+        .setIcon(CarArt.icon(carContext, prevIcon))
+        .setOnClickListener(ParkedOnlyOnClickListener.create { onPrevious() })
+        .build()
     }
-    @Suppress("DEPRECATION")
-    return PaneTemplate.Builder(pane.build()).setTitle(nb.title).setHeaderAction(Action.BACK).build()
+    // Next first when the car's first button is on Next's side: the left for Arabic on a left-to-right car.
+    if (c.ar == carRtl()) actions.reverse()
+    return actions
   }
 }

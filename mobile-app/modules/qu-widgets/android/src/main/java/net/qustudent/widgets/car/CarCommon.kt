@@ -63,26 +63,28 @@ internal fun withIcon(c: CarContext, icon: CarIcon?, s: CharSequence): CharSeque
 }
 
 /** Sections as a list; titles and header action only outside a tab. */
-internal fun listTemplate(sections: List<Section>, standalone: String? = null, back: Boolean = false): Template {
+internal fun listTemplate(sections: List<Section>, txt: CarTxt, standalone: String? = null, back: Boolean = false): Template {
   val b = ListTemplate.Builder()
   for (s in sections.filter { it.rows.isNotEmpty() }) {
     val items = ItemList.Builder()
     s.rows.forEach { items.addItem(it) }
-    b.addSectionedList(SectionedItemList.create(items.build(), s.title))
+    b.addSectionedList(SectionedItemList.create(items.build(), txt.d(s.title)))
   }
   if (standalone != null) {
     @Suppress("DEPRECATION") // setTitle/setHeaderAction keep working on car API level 1 hosts
-    b.setTitle(standalone).setHeaderAction(if (back) Action.BACK else Action.APP_ICON)
+    b.setTitle(txt.d(standalone)).setHeaderAction(if (back) Action.BACK else Action.APP_ICON)
   }
   return b.build()
 }
 
 /** A message with an icon; titles and header action only outside a tab. */
-internal fun messageTemplate(c: CarContext, text: String, icon: Int, tint: Long = TEAL, standalone: String? = null, back: Boolean = false): Template {
-  val b = MessageTemplate.Builder(text).setIcon(CarArt.icon(c, icon, CarArt.color(tint)))
+internal fun messageTemplate(c: CarContext, txt: CarTxt, text: String, icon: Int, tint: Long = TEAL, standalone: String? = null, back: Boolean = false): Template {
+  // One isolate per line: a line break ends an isolate's paragraph.
+  val b = MessageTemplate.Builder(text.split('\n').joinToString("\n") { txt.d(it) })
+    .setIcon(CarArt.icon(c, icon, CarArt.color(tint)))
   if (standalone != null) {
     @Suppress("DEPRECATION")
-    b.setTitle(standalone).setHeaderAction(if (back) Action.BACK else Action.APP_ICON)
+    b.setTitle(txt.d(standalone)).setHeaderAction(if (back) Action.BACK else Action.APP_ICON)
   }
   return b.build()
 }
@@ -115,7 +117,7 @@ internal fun navigate(c: CarContext, room: String, txt: CarTxt) {
   try {
     c.startCarApp(Intent(CarContext.ACTION_NAVIGATE, uri))
   } catch (_: Exception) {
-    CarToast.makeText(c, txt.cantNavigate, CarToast.LENGTH_LONG).show()
+    CarToast.makeText(c, txt.d(txt.cantNavigate), CarToast.LENGTH_LONG).show()
   }
 }
 
@@ -151,13 +153,13 @@ internal class TaskTicks(private val c: CarContext, private val redraw: () -> Un
       if (t.repeat != "none") return
       WidgetStore.addPending(c, t.id, false, t.date)
       ticked.remove(t.id)
-      CarToast.makeText(c, txt.reopened, CarToast.LENGTH_SHORT).show()
+      CarToast.makeText(c, txt.d(txt.reopened), CarToast.LENGTH_SHORT).show()
     } else {
       WidgetStore.addPending(c, t.id, true, t.date)
       val repeats = t.repeat != "none" && t.date != null
       cancelReminders(c, if (repeats) listOf("task-${t.id}-snooze") else listOf("task-${t.id}", "task-${t.id}-snooze"))
       ticked[t.id] = t
-      CarToast.makeText(c, txt.doneToast(t.title), CarToast.LENGTH_SHORT).show()
+      CarToast.makeText(c, txt.d(txt.doneToast(t.title)), CarToast.LENGTH_SHORT).show()
     }
     Ticker.refresh(c)
     redraw()

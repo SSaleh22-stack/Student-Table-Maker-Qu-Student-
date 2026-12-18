@@ -21,6 +21,18 @@ import java.io.File
  * qw_car_* vector drawables, tinted.
  */
 internal object CarArt {
+  /**
+   * Picture sizes, in pixels. Google asks for grid images within 128 x 128 dp, and car screens are
+   * about 1x (the test car on 14 December 2026 was 800 x 400 at 160 dpi), so these leave room for
+   * sharper screens. Every picture travels to Android Auto inside the screen it is on: bigger ones
+   * only make each screen heavier.
+   */
+  const val GRID_IMAGE = 256
+  /** The large picture of a details screen (a lecture, an event). */
+  const val PANE_IMAGE = 320
+  /** A notebook page opened on its own. */
+  const val PAGE_IMAGE = 480
+
   private val cache = LruCache<String, Bitmap>(48)
 
   /** A white vector icon, tinted (or left for the host to colour). */
@@ -68,7 +80,7 @@ internal object CarArt {
   }
 
   /** The large picture of the lecture details: the course code big, and a line under it ("شعبة 03"). */
-  fun courseImage(code: String, under: String, bg: Long, ink: Long, size: Int = 480): CarIcon {
+  fun courseImage(code: String, under: String, bg: Long, ink: Long, size: Int = PANE_IMAGE): CarIcon {
     val bmp = cached("image|$code|$under|$bg|$ink|$size") {
       val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
       val cv = Canvas(b)
@@ -116,14 +128,23 @@ internal object CarArt {
   }
 
   /** A notebook cover or page saved by the app, scaled down to `maxSide`; null when the file is missing. */
-  fun fileImage(file: File, maxSide: Int = 720): CarIcon? {
+  fun fileImage(file: File, maxSide: Int = PAGE_IMAGE): CarIcon? {
     if (!file.isFile) return null
     val bmp = cached("file|${file.path}|${file.lastModified()}|$maxSide") {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeFile(file.path, bounds)
       var sample = 1
       while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-      BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+      val decoded = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+      // inSampleSize only halves: scale the rest of the way (a 360 x 510 cover to 181 x 256).
+      val side = if (decoded == null) 0 else maxOf(decoded.width, decoded.height)
+      if (decoded == null || side <= maxSide) {
+        decoded
+      } else {
+        val k = maxSide.toFloat() / side
+        Bitmap.createScaledBitmap(decoded, maxOf(1, (decoded.width * k).toInt()), maxOf(1, (decoded.height * k).toInt()), true)
+          .also { if (it !== decoded) decoded.recycle() }
+      }
     } ?: return null
     return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
   }
