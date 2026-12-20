@@ -16,7 +16,7 @@ const INSETS: Insets = { top: 24, bottom: 20, left: 0, right: 0 };
 const T = barThickness();
 // Room of the back button and the pages / share / more pill (EditorHeader.headerReserve(40)).
 const START = 16 + 40 + 12;
-const END = 16 + 8 + 120 + 4 + 12;
+const END = 16 + 8 + 160 + 6 + 12; // pages, translate, share and more
 
 describe('top toolbar in the header row (tablets)', () => {
   test('portrait iPad: the bar sits between the header buttons, centered on the header band', () => {
@@ -70,7 +70,8 @@ describe('bar layouts', () => {
 
   test('a portrait iPad header row gets the medium bar, landscape the full bar, a phone the compact bar', () => {
     assert.equal(chooseBarLayout(820 - START - END, false), 'medium');
-    assert.equal(chooseBarLayout(744 - START - END, false), 'medium');
+    // iPad mini portrait: the header row is too short for the medium bar since the laser and the translate button.
+    assert.equal(chooseBarLayout(744 - START - END, false), 'compact');
     assert.equal(chooseBarLayout(1180 - START - END, false), 'full');
     assert.equal(chooseBarLayout(2000, true), 'compact');
     assert.equal(chooseBarLayout(barLength('medium', { button: MEDIUM_MIN_BUTTON }) - 1, false), 'compact');

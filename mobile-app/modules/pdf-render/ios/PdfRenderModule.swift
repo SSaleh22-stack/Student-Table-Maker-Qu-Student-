@@ -19,6 +19,16 @@ struct RegionRequest: Record {
   @Field var quality: Double?
 }
 
+/// pageText's argument (NativeTextRequest in PdfRender.types.ts): an area in displayed page points.
+struct TextRequest: Record {
+  @Field var handle: String = ""
+  @Field var page: Int = 0
+  @Field var x: Double = 0
+  @Field var y: Double = 0
+  @Field var w: Double = 0
+  @Field var h: Double = 0
+}
+
 /// renderPage's argument (NativePageRequest in PdfRender.types.ts).
 struct PageRequest: Record {
   @Field var handle: String = ""
@@ -149,6 +159,23 @@ public final class PdfRenderModule: Module {
         // Drawn and thrown away: only whether PDFKit gets through the page matters.
         _ = self.draw(pdfPage, displayed: size, region: CGRect(origin: .zero, size: size), widthPx: width, heightPx: height, format: "jpeg", quality: 0.5)
         return nil
+      }
+    }
+    .runOnQueue(queue)
+
+    // The text of the page inside an area (displayed points, top-left origin, y down), in reading
+    // order, "" when there is none (a scanned page). The area goes to PDF space with the inverse of
+    // the transform PDFPage.draw applies (rotation and crop box origin), after flipping y.
+    AsyncFunction("pageText") { (req: TextRequest, promise: Promise) in
+      self.settle(promise) {
+        guard req.x.isFinite, req.y.isFinite, req.w.isFinite, req.h.isFinite, req.w > 0, req.h > 0 else {
+          throw PdfRenderError.io("Bad area")
+        }
+        let document = try self.store.document(for: req.handle)
+        let (pdfPage, size) = try self.page(document, req.page)
+        let shown = CGRect(x: req.x, y: Double(size.height) - req.y - req.h, width: req.w, height: req.h)
+        let area = shown.applying(pdfPage.transform(for: .cropBox).inverted())
+        return pdfPage.selection(for: area)?.string ?? ""
       }
     }
     .runOnQueue(queue)

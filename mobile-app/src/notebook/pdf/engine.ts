@@ -171,6 +171,15 @@ function createHandle(native: PdfRenderNativeModule, path: string, handle: strin
       await call(() => native.probe(handle, page));
     },
 
+    async text(page, area) {
+      assertOpen();
+      checkPage(page, pageCount);
+      if (typeof native.pageText !== 'function') throw new PdfError('unsupported', 'This build cannot read PDF text');
+      if (![area.x, area.y, area.w, area.h].every(isFiniteNum) || area.w <= 0 || area.h <= 0) throw badRequest('area');
+      const raw = await call(() => native.pageText!({ handle, page, x: area.x, y: area.y, w: area.w, h: area.h }));
+      return typeof raw === 'string' ? raw : '';
+    },
+
     async close() {
       if (closed) return;
       closed = true;

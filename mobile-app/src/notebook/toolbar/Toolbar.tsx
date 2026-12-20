@@ -3,8 +3,9 @@
  *
  * Full bar, in Figma order along the reading direction (right to left in Arabic, top to bottom when
  * vertical): grip, pen, highlighter, eraser, lasso, shapes, ruler (toggle), text, image (an ACTION
- * calling onImage, not a tool), calculator (toggle), separator, 5 pen colors, separator, undo and redo,
- * separator, recordSlot.
+ * calling onImage, not a tool), laser (a tool with no options), calculator (toggle), separator,
+ * 5 pen colors, separator, undo and redo, separator, recordSlot. (Translation is in the editor
+ * header, EditorHeader.tsx, so the full bar still fits a portrait iPad.)
  * - The pen and highlighter buttons carry a small dot in their current color (Figma 06). On dark paper
  *   the pen dot and the black swatch show the light ink the pen draws there (NB-21).
  * - Undo comes before redo in reading order: in Arabic undo is the RIGHT button (its arrow points
@@ -18,7 +19,8 @@
  * Compact bar (compact = phone width, or the full bar does not fit its slot: dock.ts fitsInline):
  * grip, pen, highlighter, eraser, lasso, more, separator, undo, redo, separator, recordSlot. The colors
  * are not on the bar: the pen button shows the current color, and the second tap on the pen opens the
- * pen options with the color row first. The more menu holds shapes, ruler, text, image and calculator.
+ * pen options with the color row first. The more menu holds shapes, ruler, text, image, laser and
+ * calculator.
  *
  * Medium bar (hideColors: every tool fits but the color dots do not, e.g. a top bar in a portrait
  * iPad's header row): the full tools without the five color dots; the pen options show colors first.
@@ -41,6 +43,7 @@ import { getLang, tr } from '@/lib/i18n';
 import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import { TOUR_TARGETS } from '@/notebook/contracts/tours';
+import { laserEnabled } from '@/notebook/flags';
 import type { PaperColor } from '@/notebook/core/model';
 import { PEN_PALETTE, colorName, effectivePenColor, penPalette, sameColor } from '@/notebook/core/toolbar/colors';
 import { BAR, isVertical, TOOLBAR_POSITIONS, type ToolbarPos } from '@/notebook/core/toolbar/dock';
@@ -156,6 +159,9 @@ export function Toolbar({
       case 'text':
         actions.setTool('text');
         return;
+      case 'laser':
+        actions.setTool('laser');
+        return;
       case 'ruler':
         actions.toggleRuler();
         return;
@@ -178,7 +184,7 @@ export function Toolbar({
     const isOptionTool = id === 'pen' || id === 'highlighter' || id === 'eraser' || id === 'lasso' || id === 'shapes';
     const active =
       id === 'more'
-        ? state.tool === 'shapes' || state.tool === 'text'
+        ? state.tool === 'shapes' || state.tool === 'text' || state.tool === 'laser'
         : id === 'ruler'
           ? state.rulerOn
           : id === 'calculator'
@@ -231,7 +237,9 @@ export function Toolbar({
   const sep = (key: string) => <BarSeparator key={key} vertical={vertical} length={Math.round(size * 0.7)} />;
   const tools = compact
     ? (['pen', 'highlighter', 'eraser', 'lasso', 'more'] as const)
-    : (['pen', 'highlighter', 'eraser', 'lasso', 'shapes', 'ruler', 'text', 'image', 'calculator'] as const);
+    : (['pen', 'highlighter', 'eraser', 'lasso', 'shapes', 'ruler', 'text', 'image', 'laser', 'calculator'] as const).filter(
+        (id) => id !== 'laser' || laserEnabled(),
+      );
   const undoMeta = toolMeta('undo');
   const redoMeta = toolMeta('redo');
   const direction = vertical ? 'column' : row;

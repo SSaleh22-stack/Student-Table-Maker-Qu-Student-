@@ -29,11 +29,12 @@
 import { Canvas, Group, Picture, Skia, type SkPicture } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import { useAnimatedReaction, useDerivedValue, useSharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { getLang, tr } from '@/lib/i18n';
+import { isRTL } from '@/lib/rtl';
 import { useOverlay } from '@/notebook/canvas/overlayContext';
 import { getSelection, useSelection } from '@/notebook/canvas/selection';
 import { inflateBounds } from '@/notebook/core/ink/bounds';
@@ -52,6 +53,7 @@ import {
   type PaintContext,
 } from '@/notebook/ink';
 import type { NotebookSession } from '@/notebook/core/session/types';
+import { textOfItems, type AreaRect } from '@/notebook/core/translate/text';
 import {
   handleKind,
   isHighlighterSelection,
@@ -71,11 +73,13 @@ import {
 import { notebookClipboard, useNotebookClipboard, usePage } from '@/notebook/store/hooks';
 import { nbColors } from '@/notebook/theme';
 import { showToast } from '@/notebook/ui';
+import { areaTextStore, clearAreaText, openTranslate, useAreaText } from '@/notebook/translate/translateStore';
+import { translationAvailable } from '@/notebook/translate/translator';
 
 import { requestImageCrop } from '../image/useImageTool';
 import { fitTextBox } from '../text/useTextTool';
 import { ROTATE_DISTANCE, SelectionHandles, frameOf, liveScreenFrame } from './SelectionHandles';
-import { FloatingMenu, PasteMenu, SelectionMenu } from './SelectionMenu';
+import { FloatingMenu, PasteMenu, SelectionMenu, TranslateAreaMenu } from './SelectionMenu';
 
 // ===== module stores written by the lasso tool (useSelectionTool)
 
@@ -242,11 +246,13 @@ export interface SelectionOverlayProps {
 
 export function SelectionOverlay({ session, hand }: SelectionOverlayProps) {
   const sel = useSelection();
-  const { scale, tx, ty, pageOrigin, toScreen, toPage } = useOverlay();
+  const { scale, tx, ty, pageOrigin, toScreen, toPage, insets } = useOverlay();
   const { drag, hidden } = getSelection();
   const clipboard = useNotebookClipboard();
   const lasso = useLassoPath();
   const paste = usePasteMenu();
+  const areaText = useAreaText();
+  const canTranslate = useMemo(() => translationAvailable(), []);
 
   const pageId = sel.pageId && session.notebook.pageIds.includes(sel.pageId) ? sel.pageId : null;
   const page = usePage(session, pageId);
@@ -326,6 +332,23 @@ export function SelectionOverlay({ session, hand }: SelectionOverlayProps) {
     if (!pasteAt) return [];
     const p = toScreen(pasteAt.pageId, pasteAt.x, pasteAt.y);
     return p ? [p.x - 1, p.y - 1, 2, 2] : [];
+  });
+
+  // The lassoed PDF area with nothing selected: its dashed outline and the 'ترجمة' card follow it.
+  const areaAt = areaText;
+  const areaAnchor = useDerivedValue(() => {
+    scale.get();
+    tx.get();
+    ty.get();
+    if (!areaAt) return [];
+    const a = toScreen(areaAt.pageId, areaAt.area.x, areaAt.area.y);
+    const b = toScreen(areaAt.pageId, areaAt.area.x + areaAt.area.w, areaAt.area.y + areaAt.area.h);
+    return a && b ? [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)] : [];
+  });
+  const areaOutline = useAnimatedStyle(() => {
+    const r = areaAnchor.get();
+    if (r.length !== 4) return { opacity: 0, left: -10000, top: 0, width: 0, height: 0 };
+    return { opacity: 1, left: r[0], top: r[1], width: r[2], height: r[3] };
   });
 
   const onLayout = (e: LayoutChangeEvent) => {
@@ -467,6 +490,38 @@ export function SelectionOverlay({ session, hand }: SelectionOverlayProps) {
     getSelection().clear();
   };
 
+  /**
+   * 'ترجمة': the selected text boxes (top to bottom) and the PDF text under the lasso, into the
+   * translation panel, with the area they cover (the translation is added next to it).
+   */
+  const onTranslate = () => {
+    const at = areaTextStore.get();
+    const pid = pageId ?? at?.pageId ?? null;
+    if (!pid) return;
+    const cur = pageId ? selectedNow(pageId) : [];
+    const area = at && at.pageId === pid ? at : null;
+    const parts: string[] = [];
+    const boxes = textOfItems(cur, isRTL);
+    if (boxes) parts.push(boxes);
+    if (area) parts.push(area.text);
+    if (!parts.length) return;
+    const b = selectionBounds(cur.filter((i) => i.kind === 'text'));
+    let rect: AreaRect | null = b ? { x: b[0], y: b[1], w: b[2] - b[0], h: b[3] - b[1] } : null;
+    if (area) {
+      const r = area.area;
+      rect = rect
+        ? (() => {
+            const x0 = Math.min(rect.x, r.x);
+            const y0 = Math.min(rect.y, r.y);
+            return { x: x0, y: y0, w: Math.max(rect.x + rect.w, r.x + r.w) - x0, h: Math.max(rect.y + rect.h, r.y + r.h) - y0 };
+          })()
+        : r;
+    }
+    const firstText = cur.find((i) => i.kind === 'text');
+    openTranslate(parts.join('\n'), rect ? { pageId: pid, area: rect, size: firstText?.kind === 'text' ? firstText.size : undefined } : null);
+    clearAreaText();
+  };
+
   const onCrop = () => {
     const it = items[0];
     if (!pageId || !it || it.kind !== 'image') return;
@@ -514,6 +569,9 @@ export function SelectionOverlay({ session, hand }: SelectionOverlayProps) {
   const showMenu = !!frame && !active && !lasso && menuHiddenFor !== sel.version && size.width > 0;
   const showPaste = !!paste && !frame && !!clipboard && size.width > 0;
   const single = items.length === 1 ? items[0] : null;
+  const translatable =
+    canTranslate && (items.some((i) => i.kind === 'text' && i.text.trim().length > 0) || (!!areaText && areaText.pageId === pageId));
+  const showAreaMenu = canTranslate && !!areaText && !frame && !lasso && !paste && size.width > 0;
 
   return (
     <View ref={rootRef} collapsable={false} pointerEvents="box-none" style={StyleSheet.absoluteFill} onLayout={onLayout}>
@@ -548,7 +606,7 @@ export function SelectionOverlay({ session, hand }: SelectionOverlayProps) {
         />
       ) : null}
       {showMenu ? (
-        <FloatingMenu anchor={selAnchor} screen={size} hand={hand} accessibilityLabel={tr('خيارات التحديد', 'Selection options')}>
+        <FloatingMenu insets={insets} anchor={selAnchor} screen={size} hand={hand} accessibilityLabel={tr('خيارات التحديد', 'Selection options')}>
           <SelectionMenu
             key={sel.version}
             color={selectionColor(items)}
@@ -556,6 +614,7 @@ export function SelectionOverlay({ session, hand }: SelectionOverlayProps) {
             singleImage={single?.kind === 'image'}
             readOnly={session.readOnly}
             busy={busy}
+            onTranslate={translatable ? onTranslate : undefined}
             onCopy={onCopy}
             onCut={onCut}
             onColor={onColor}
@@ -566,10 +625,29 @@ export function SelectionOverlay({ session, hand }: SelectionOverlayProps) {
         </FloatingMenu>
       ) : null}
       {showPaste ? (
-        <FloatingMenu anchor={pasteAnchor} screen={size} hand={hand}>
+        <FloatingMenu insets={insets} anchor={pasteAnchor} screen={size} hand={hand}>
           <PasteMenu onPaste={onPaste} busy={busy} />
         </FloatingMenu>
+      ) : null}
+      {showAreaMenu ? (
+        <>
+          <Animated.View pointerEvents="none" style={[styles.areaOutline, areaOutline]} />
+          <FloatingMenu insets={insets} anchor={areaAnchor} screen={size} hand={hand} accessibilityLabel={tr('ترجمة النص المحدد', 'Translate the selected text')}>
+            <TranslateAreaMenu onTranslate={onTranslate} />
+          </FloatingMenu>
+        </>
       ) : null}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  areaOutline: {
+    position: 'absolute',
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: nbColors.accent,
+    backgroundColor: 'rgba(14, 116, 144, 0.06)',
+    borderRadius: 4,
+  },
+});

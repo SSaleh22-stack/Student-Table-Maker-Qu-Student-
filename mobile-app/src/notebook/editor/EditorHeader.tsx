@@ -4,7 +4,8 @@
  *
  * - Back: a white 40 pt circle with a small shadow at the reading-start top corner (top right in
  *   Arabic). The editor flushes the notebook, then goes back (or opens the library).
- * - The pill at the other corner: pages, share and more in reading order, in one white pill
+ * - The pill at the other corner: pages, translate (opens or closes the translation panel, accent
+ *   while open), share and more in reading order, in one white pill
  *   (padding 4, gap 2, small shadow). The whole pill is the 'ed.actions' tour target (Figma 35
  *   spotlights it as one pill), attached exactly once, here.
  * - Compact windows: 36 pt buttons. The top follows the safe area (`top` is computed by the editor
@@ -41,10 +42,11 @@ const PILL_GAP = 2;
  * Room the back button (start, reading side) and the actions pill (end) take along the header row,
  * edge gap and the gap to a toolbar in the same row included.
  */
-export function headerReserve(size: number): { start: number; end: number } {
+export function headerReserve(size: number, translate: boolean = true): { start: number; end: number } {
+  const buttons = translate ? 4 : 3;
   return {
     start: HEADER_SIDE + size + HEADER_BAR_GAP,
-    end: HEADER_SIDE + 2 * PILL_PAD + 3 * size + 2 * PILL_GAP + HEADER_BAR_GAP,
+    end: HEADER_SIDE + 2 * PILL_PAD + buttons * size + (buttons - 1) * PILL_GAP + HEADER_BAR_GAP,
   };
 }
 
@@ -57,13 +59,17 @@ export interface EditorHeaderProps {
   onBack: () => void;
   onPages: () => void;
   onShare: () => void;
+  /** The translation panel is open (the translate button shows it). */
+  translateOpen: boolean;
+  /** Opens or closes the translation panel; no translate button without it (translation unavailable). */
+  onTranslate?: () => void;
   /** Called with the more button's window rect (the menu is anchored to it). */
   onMore: (anchor: AnchorRect | null) => void;
   /** Buttons that cannot be used yet (for example while the notebook is still opening). */
   disabled?: { pages?: boolean; share?: boolean };
 }
 
-export function EditorHeader({ top, left, right, onBack, onPages, onShare, onMore, disabled }: EditorHeaderProps) {
+export function EditorHeader({ top, left, right, onBack, onPages, onShare, translateOpen, onTranslate, onMore, disabled }: EditorHeaderProps) {
   const compact = useIsCompact();
   const size = compact ? 36 : 40;
   const actionsTarget = useTourTarget('ed.actions');
@@ -101,6 +107,16 @@ export function EditorHeader({ top, left, right, onBack, onPages, onShare, onMor
             disabled={disabled?.pages}
             onPress={onPages}
           />
+          {onTranslate ? (
+            <CircleButton
+              icon="translate"
+              label={tr('ترجمة', 'Translate')}
+              hint={tr('يفتح الترجمة بين العربية والإنجليزية أو يغلقها', 'Opens or closes translation between Arabic and English')}
+              tone={translateOpen ? 'accent' : 'clear'}
+              size={size}
+              onPress={onTranslate}
+            />
+          ) : null}
           <CircleButton
             icon="share"
             label={tr('مشاركة وتصدير', 'Share and export')}

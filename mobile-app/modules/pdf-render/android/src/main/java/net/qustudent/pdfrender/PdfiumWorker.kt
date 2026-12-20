@@ -3,6 +3,7 @@ package net.qustudent.pdfrender
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
@@ -60,6 +61,7 @@ internal class PdfiumWorker(private val context: Context) {
     PdfProtocol.OP_RENDER_REGION -> renderRegion(data)
     PdfProtocol.OP_RENDER_PAGE -> renderPage(data)
     PdfProtocol.OP_PROBE -> probe(data)
+    PdfProtocol.OP_PAGE_TEXT -> pageText(data)
     PdfProtocol.OP_SAVE_DECRYPTED -> saveDecrypted(data)
     PdfProtocol.OP_CLOSE -> {
       data.getString(PdfProtocol.K_HANDLE)?.let { h -> docs.remove(h)?.let { closeDoc(it.doc) } }
@@ -220,6 +222,56 @@ internal class PdfiumWorker(private val context: Context) {
       }
     }
     return Bundle()
+  }
+
+  /**
+   * The text inside an area of the page (displayed points, top-left origin, y down, as renderRegion), ""
+   * when there is none (a scanned page). The area's corners go to PDF page space with FPDF_DeviceToPage on
+   * a "device" the size of the displayed page (TEXT_DEVICE_SCALE px per point, for precision): that undoes
+   * /Rotate and the crop box origin exactly as rendering applies them. A turn by a multiple of 90 degrees
+   * keeps the area a rectangle, so the two corners give it. FPDFText_GetBoundedText then reads the
+   * characters inside it (its top is the larger y).
+   */
+  private fun pageText(data: Bundle): Bundle {
+    val od = docFor(data)
+    val pageIndex = data.getInt(PdfProtocol.K_PAGE, -1)
+    val x = data.getDouble(PdfProtocol.K_X, 0.0)
+    val y = data.getDouble(PdfProtocol.K_Y, 0.0)
+    val w = data.getDouble(PdfProtocol.K_W, 0.0)
+    val h = data.getDouble(PdfProtocol.K_H, 0.0)
+    if (!(x.isFinite() && y.isFinite() && w.isFinite() && h.isFinite()) || w <= 0.0 || h <= 0.0) {
+      throw PdfWorkerError(PdfProtocol.ERR_IO, "Invalid area $x,$y ${w}x$h")
+    }
+    val text = withPage(od, pageIndex) { page ->
+      val (pw, ph) = pagePoints(page)
+      val k = TEXT_DEVICE_SCALE
+      val dw = max(1, (pw * k).roundToInt())
+      val dh = max(1, (ph * k).roundToInt())
+      val a = page.mapDeviceCoordsToPage(0, 0, dw, dh, 0, (x * k).roundToInt(), (y * k).roundToInt())
+      val b = page.mapDeviceCoordsToPage(0, 0, dw, dh, 0, ((x + w) * k).roundToInt(), ((y + h) * k).roundToInt())
+      val area = RectF(min(a.x, b.x), max(a.y, b.y), max(a.x, b.x), min(a.y, b.y))
+      val textPage = page.openTextPage()
+      try {
+        val count = textPage.textPageCountChars()
+        if (count <= 0) {
+          ""
+        } else {
+          try {
+            textPage.textPageGetBoundedText(area, count + 1) ?: ""
+          } catch (e: NegativeArraySizeException) {
+            // Nothing inside the area (the library sizes its buffer from PDFium's count).
+            ""
+          }
+        }
+      } finally {
+        try {
+          textPage.close()
+        } catch (e: Exception) {
+          // Closing a text page never fails the read.
+        }
+      }
+    }
+    return Bundle().apply { putString(PdfProtocol.R_TEXT, text) }
   }
 
   private fun saveDecrypted(data: Bundle): Bundle {
@@ -614,6 +666,8 @@ internal class PdfiumWorker(private val context: Context) {
     const val WRITE_BUFFER = 256 * 1024
     const val LETTER_W = 612.0
     const val LETTER_H = 792.0
+    /** Device pixels per point for pageText's coordinate mapping. */
+    const val TEXT_DEVICE_SCALE = 8.0
   }
 }
 

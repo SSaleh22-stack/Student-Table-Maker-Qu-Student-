@@ -129,6 +129,10 @@ const ICONS = {
     { d: 'M14.5 12.5l2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2' },
   ],
   type: [{ d: 'M4 7V4h16v3M9 20h6M12 4v16' }],
+  // the notebook's laser pointer: a pointer with a glowing dot and rays at its tip
+  laser: [{ d: 'M3 21l8-8' }, { cx: 15, cy: 9, r: 2.5 }, { d: 'M15 2.5v1.5M21.5 9H20M19.6 4.4l-1.1 1.1M19.6 13.6l-1.1-1.1M10.4 4.4l1.1 1.1' }],
+  // translation (lucide 'languages')
+  translate: [{ d: 'M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6' }],
   mic: [{ x: 9, y: 2, w: 6, h: 12, rx: 3 }, { d: 'M19 10v2a7 7 0 0 1-14 0v-2M12 19v3' }],
   pause: [{ x: 6, y: 4, w: 4, h: 16, rx: 1 }, { x: 14, y: 4, w: 4, h: 16, rx: 1 }],
   stop: [{ x: 5, y: 5, w: 14, h: 14, rx: 2 }],

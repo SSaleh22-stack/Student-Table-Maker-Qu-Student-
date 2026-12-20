@@ -40,9 +40,10 @@ describe('bar metrics', () => {
 
   test('the full bar fits an iPad width but not beside a docked calculator', () => {
     const full = barLength('full');
-    assert.equal(full, 2 * 10 + 20 + 11 * 40 + 5 * 30 + 3 + 44 + 20 * 3);
+    assert.equal(full, 2 * 10 + 20 + 12 * 40 + 5 * 30 + 3 + 44 + 21 * 3);
     assert.ok(fitsInline(SCREEN.width));
-    assert.ok(fitsInline(744)); // iPad mini portrait
+    assert.ok(fitsInline(820)); // iPad Air portrait, and landscape beside a docked calculator (1180 - 360)
+    assert.equal(fitsInline(744), false); // iPad mini portrait: the medium bar (no color dots)
     assert.equal(fitsInline(SCREEN.width - DOCK_W), false);
     assert.equal(fitsInline(full), true);
     assert.equal(fitsInline(full - 1), false);

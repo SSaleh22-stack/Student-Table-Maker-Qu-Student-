@@ -25,6 +25,16 @@ internal class RegionRequest : Record {
   @Field var quality: Double = 0.9
 }
 
+/** NativeTextRequest of PdfRender.types.ts. */
+internal class TextRequest : Record {
+  @Field var handle: String = ""
+  @Field var page: Int = 0
+  @Field var x: Double = 0.0
+  @Field var y: Double = 0.0
+  @Field var w: Double = 0.0
+  @Field var h: Double = 0.0
+}
+
 /** NativePageRequest of PdfRender.types.ts. */
 internal class PageRequest : Record {
   @Field var handle: String = ""
@@ -97,6 +107,12 @@ class PdfRenderModule : Module() {
       guard("renderPage") {
         val r = client.renderPage(req.handle, req.page, pixels(req.widthPx), req.outPath, req.format, req.quality)
         mapOf("uri" to r.uri, "width" to r.width, "height" to r.height)
+      }
+    }
+
+    AsyncFunction("pageText") Coroutine { req: TextRequest ->
+      guard("pageText") {
+        client.pageText(req.handle, req.page, req.x, req.y, req.w, req.h)
       }
     }
 

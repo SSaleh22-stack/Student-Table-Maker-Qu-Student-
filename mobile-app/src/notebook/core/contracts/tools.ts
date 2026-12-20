@@ -5,10 +5,14 @@
  */
 import type { Hex, Id, LassoMode, ShapeItem, ShapeKind } from '../model/index.ts';
 
-/** 'image' is NOT a tool: it is an action (Toolbar.onImage -> useImageTool().openSource()). */
-export type ToolId = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'shapes' | 'text' | 'play';
+/**
+ * 'image' is NOT a tool: it is an action (Toolbar.onImage -> useImageTool().openSource()).
+ * 'laser' draws a red pointer line on the canvas only (canvas/laser.tsx): nothing is saved, and the
+ * lines fade together about a second after the student stops drawing.
+ */
+export type ToolId = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'shapes' | 'text' | 'play' | 'laser';
 
-export const TOOL_IDS: readonly ToolId[] = ['pen', 'highlighter', 'eraser', 'lasso', 'shapes', 'text', 'play'];
+export const TOOL_IDS: readonly ToolId[] = ['pen', 'highlighter', 'eraser', 'lasso', 'shapes', 'text', 'play', 'laser'];
 
 export function isToolId(v: unknown): v is ToolId {
   return typeof v === 'string' && (TOOL_IDS as readonly string[]).includes(v);
