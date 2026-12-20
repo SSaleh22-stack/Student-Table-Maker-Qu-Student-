@@ -30,6 +30,7 @@ internal object PdfProtocol {
   const val OP_SAVE_DECRYPTED = 7
   const val OP_CLOSE = 8
   const val OP_CLOSE_ALL = 9
+  const val OP_PAGE_TEXT = 10
 
   const val REPLY_OK = 100
   const val REPLY_ERROR = 101
@@ -64,6 +65,7 @@ internal object PdfProtocol {
   const val R_URI = "uri"
   const val R_WIDTH = "width"
   const val R_HEIGHT = "height"
+  const val R_TEXT = "text"
 
   // Error codes (same strings as PDF_NATIVE_ERROR_CODES in modules/pdf-render/src/PdfRender.types.ts)
   const val ERR_PASSWORD = "ERR_PDF_PASSWORD"
@@ -86,6 +88,7 @@ internal object PdfProtocol {
     OP_SAVE_DECRYPTED -> "saveDecrypted"
     OP_CLOSE -> "close"
     OP_CLOSE_ALL -> "closeAll"
+    OP_PAGE_TEXT -> "pageText"
     else -> "op$op"
   }
 }

@@ -1,0 +1,22 @@
+// QuTranslate (Android): on-device translation with Google ML Kit. The language models (about 30 MB
+// each, Arabic and English) are downloaded by ML Kit the first time a pair is used, then work offline.
+
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'net.qustudent.translate'
+version = '1.0.0'
+
+android {
+  namespace "net.qustudent.translate"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  implementation 'com.google.mlkit:translate:17.0.3'
+}

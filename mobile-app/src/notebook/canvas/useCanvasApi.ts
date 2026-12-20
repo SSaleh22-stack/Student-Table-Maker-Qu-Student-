@@ -217,7 +217,7 @@ export function useOverlayValue(c: CanvasCore): OverlayContextValue {
     const scrollBy = (dy: number, extraBottom: number): void => {
       scheduleOnUI(scrollByWorklet, c, dy, extraBottom);
     };
-    return { scale: c.scale, tx: c.tx, ty: c.ty, pageOrigin, toScreen, toPage, overlayBusy, claimOverlay, releaseOverlay, scrollBy };
+    return { scale: c.scale, tx: c.tx, ty: c.ty, pageOrigin, toScreen, toPage, overlayBusy, claimOverlay, releaseOverlay, scrollBy, insets: c.insets };
   }, [c]);
 }
 

@@ -101,6 +101,11 @@ export interface OverlayContextValue {
   toPage(sx: number, sy: number): PagePoint | null;
   /** Number of overlay gestures in progress; canvas gestures fail while it is > 0. */
   overlayBusy: SharedValue<number>;
+  /**
+   * The canvas content insets [top, bottom, left, right] in px: the header, the toolbar and docked
+   * panels cover the canvas there, so floating cards should open inside them.
+   */
+  insets?: SharedValue<number[]>;
   /** Worklet: overlayBusy + 1. Call in the overlay gesture's onBegin. */
   claimOverlay(): void;
   /** Worklet: overlayBusy - 1 (never below 0). Call in onFinalize, so a cancelled gesture releases too. */

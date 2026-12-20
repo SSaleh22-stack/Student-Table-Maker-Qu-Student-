@@ -128,6 +128,11 @@ export interface PdfHandle {
   renderPage(page: number, widthPx: number): Promise<PdfRenderResult>;
   /** Parses and renders the page at a tiny size; rejects (often 'renderer-crashed') if it is broken. */
   probe(page: number): Promise<void>;
+  /**
+   * The page's text inside an area (displayed page points, top-left origin), '' when it has none.
+   * Rejects 'unsupported' in a build whose native renderer cannot read text yet.
+   */
+  text(page: number, area: { x: number; y: number; w: number; h: number }): Promise<string>;
   close(): Promise<void>;
 }
 

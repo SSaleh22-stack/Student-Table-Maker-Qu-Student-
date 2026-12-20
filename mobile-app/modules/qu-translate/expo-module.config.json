@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["QuTranslateModule"]
+  },
+  "android": {
+    "modules": ["net.qustudent.translate.QuTranslateModule"]
+  }
+}

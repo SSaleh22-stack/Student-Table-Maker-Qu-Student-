@@ -14,7 +14,8 @@
  *     (PRD9-open-time). It redraws on scroll, zoom, a committed change and the pixel eraser.
  *   - the INK canvas above it (transparent, pointerEvents none): the wet ink (wetInk.ts, built on the
  *     UI runtime from every pointer sample: PRD9-ink-latency), the ghost, the dashed snap preview, the
- *     shape preview and the hold ring (screen space at the pen tip). A pen event redraws only this
+ *     shape preview, the laser pointer's lines (laser.tsx, never saved) and the hold ring (screen
+ *     space at the pen tip). A pen event redraws only this
  *     small scene, never the page's committed strokes, PDF tiles or images. On Android it is a
  *     translucent SurfaceView too, placed above the page's (patches/@shopify+react-native-skia).
  * - The `overlays` prop renders in OverlayHost as SIBLING views above the canvas (pointerEvents
@@ -83,6 +84,7 @@ import { usePencilActions, usePencilOnlyPreference } from './pencil';
 import { usePlaybackDim } from './playback';
 import type { SettledView } from './tiles';
 import { applyLayout, insetsOf, useCanvasCore, useCanvasHandle, useOverlayValue, viewOf, viewportOf, type CanvasCore } from './useCanvasApi';
+import { LaserLayer, useLaserInk } from './laser';
 import { clearEraserPath, clearShapePreview, clearWet, useWetInk, type WetInk } from './wetInk';
 
 /** If a page picture never reports (page unmounted, write ignored), the wet ink still goes after this. */
@@ -458,6 +460,7 @@ function PageCanvasImpl(props: PageCanvasProps & { ref?: Ref<PageCanvasHandle> }
 
   const core = useCanvasCore();
   const wet = useWetInk();
+  const laser = useLaserInk();
   const mirrors = useMirrorStore();
   const cfg = useSharedValue<GestureConfig>(DEFAULT_GESTURE_CONFIG);
   const dark = useSharedValue<number[]>([]);
@@ -538,7 +541,7 @@ function PageCanvasImpl(props: PageCanvasProps & { ref?: Ref<PageCanvasHandle> }
   ]);
 
   // "Play from here" only reads the page, so it also works in a read-only notebook.
-  const { gesture, ringOn } = useCanvasGestures(core, wet, mirrors, cfg, dark, bridge.api, tools.tool === 'play');
+  const { gesture, ringOn } = useCanvasGestures(core, wet, laser, mirrors, cfg, dark, bridge.api, tools.tool === 'play');
 
   // ---- layout (JS): every page in one column; unknown sizes borrow the nearest known size
   const [infoStore] = useState(createInfoStore);
@@ -719,6 +722,7 @@ function PageCanvasImpl(props: PageCanvasProps & { ref?: Ref<PageCanvasHandle> }
             {hasPages ? (
               <Group transform={viewTransform}>
                 <WetLayer core={core} wet={wet} />
+                <LaserLayer laser={laser} zoom={core.scale} />
               </Group>
             ) : null}
             <HoldRing ringOn={ringOn} />

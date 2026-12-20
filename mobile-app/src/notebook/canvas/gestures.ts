@@ -4,7 +4,8 @@
  *
  *   draw    useManualGesture with NO maxPointers. It locks to ONE pointer (the first that may draw,
  *           palm.ts shouldDraw) and ignores every other touch, so a palm landing mid-stroke never
- *           cancels the stroke. Pen, highlighter, eraser, and the forwarded lasso / shapes / text.
+ *           cancels the stroke. Pen, highlighter, eraser, the laser (laser.tsx: drawn on the UI
+ *           runtime, never committed), and the forwarded lasso / shapes / text.
  *           Ink takes EVERY hardware sample of the locked touch (coalescedTouches: Apple Pencil's
  *           240 Hz samples, Android's batched history; patches/react-native-gesture-handler) in one
  *           wet-ink step per event, and draws the predicted samples (iOS predictedTouches) as a
@@ -63,7 +64,7 @@ import { isOverlayBusy } from '@/notebook/canvas/overlayContext';
 import type { MirrorRecord } from '@/notebook/canvas/pageMirror';
 import { getRuler, RULER_LENGTH, RULER_WIDTH } from '@/notebook/canvas/ruler';
 import { getSelection } from '@/notebook/canvas/selection';
-import { clampViewport, minZoomFor, screenToPage, screenToPageOf, translateBounds, zoomAbout } from '@/notebook/core/canvas/viewport';
+import { clampViewport, minZoomFor, screenToContent, screenToPage, screenToPageOf, translateBounds, zoomAbout } from '@/notebook/core/canvas/viewport';
 import { layoutContentH, layoutContentW, layoutScale } from '@/notebook/core/canvas/layout';
 import { mirrorHits } from '@/notebook/core/canvas/eraseMirror';
 import { ignoreTouch, palmZone, pointerName, shouldDraw, yieldsToNav, type PointerName } from '@/notebook/core/canvas/palm';
@@ -77,6 +78,7 @@ import { recognizeShape, type ShapeCandidate } from '@/notebook/core/shapes/reco
 import { insetsOf, setViewport, stopMotion, viewOf, viewportOf, type CanvasCore } from './useCanvasApi';
 import { shapeFromDrag, type ShapeDragKind } from '@/notebook/core/shapes/drag';
 
+import { LASER_MIN_STEP_PX, laserAdd, laserBegin, laserDiscard, laserEnd, type LaserInk } from './laser';
 import { clearEraserPath, clearShapePreview, setEraserPath, setPreview, setShapePreview, wetAddSamples, wetBegin, wetDiscard, wetEnd, wetReplace, type WetInk, type WetStyle } from './wetInk';
 
 // ===== tuning
@@ -204,7 +206,7 @@ export const DEFAULT_GESTURE_CONFIG: GestureConfig = {
 
 // ===== UI-runtime draw state
 
-type DrawMode = 'none' | 'ink' | 'erase' | 'forward' | 'fired';
+type DrawMode = 'none' | 'ink' | 'erase' | 'forward' | 'fired' | 'laser';
 type HoldKind = '' | 'snap' | 'straight';
 
 /**
@@ -365,6 +367,7 @@ const rulerHitTest = rulerApi.hitTest;
 interface Ctx {
   core: CanvasCore;
   wet: WetInk;
+  laser: LaserInk;
   ds: SharedValue<DrawState>;
   cfg: SharedValue<GestureConfig>;
   mirrors: SharedValue<MirrorRecord>;
@@ -795,6 +798,27 @@ function endForward(x: Ctx, s: DrawState, js: Js, now: number, cancelled: boolea
   stopTicking(s, js);
 }
 
+// ===== the laser (laser.tsx): content coordinates, nothing goes to JS
+
+function beginLaser(x: Ctx, s: DrawState, sx: number, sy: number): void {
+  'worklet';
+  const c = screenToContent(viewportOf(x.core), sx, sy);
+  laserBegin(x.laser, c[0], c[1]);
+  s.mode = 'laser';
+}
+
+/** Adds the screen samples scr (flat x, y, force) to the laser line. */
+function moveLaser(x: Ctx, scr: number[]): void {
+  'worklet';
+  const vp = viewportOf(x.core);
+  const out: number[] = [];
+  for (let i = 0; i + 2 < scr.length; i += 3) {
+    const c = screenToContent(vp, scr[i], scr[i + 1]);
+    out.push(c[0], c[1]);
+  }
+  laserAdd(x.laser, out, LASER_MIN_STEP_PX / (vp.scale > 0 ? vp.scale : 1));
+}
+
 /** Ends the live stroke: commit (ink, eraser, forwarded drag) or, with discard, drop it. */
 function finishStroke(x: Ctx, s: DrawState, js: Js, now: number, discard: boolean): void {
   'worklet';
@@ -816,6 +840,10 @@ function finishStroke(x: Ctx, s: DrawState, js: Js, now: number, discard: boolea
     case 'forward':
       endForward(x, s, js, now, discard);
       break;
+    case 'laser':
+      if (discard) laserDiscard(x.laser);
+      else laserEnd(x.laser);
+      break;
     default:
       break;
   }
@@ -826,21 +854,24 @@ function finishStroke(x: Ctx, s: DrawState, js: Js, now: number, discard: boolea
 function beginStroke(x: Ctx, s: DrawState, js: Js, handlerTag: number, t: { id: number; x: number; y: number }, ptr: PointerName, now: number): boolean {
   'worklet';
   const c = x.cfg.get();
-  if (c.readOnly || c.tool === 'play') return false;
+  const laser = c.tool === 'laser';
+  // The laser changes nothing, so it also points in a read-only notebook.
+  if ((c.readOnly && !laser) || c.tool === 'play') return false;
   if (!shouldDraw(ptr, c.input, c.fingerDraws, s.stylusSeen || c.pencilOnly)) return false;
   if (ptr === 'touch' && palmBlocked(s, t.x, t.y, now)) return false;
   const layout = x.core.layout.get();
   const vp = viewportOf(x.core);
   const hit = screenToPage(layout, vp, t.x, t.y, PAGE_SLOP);
-  if (!hit) return false;
-  const pageId = x.core.pageIds.get()[hit.index];
+  // The laser may start anywhere on the canvas (between pages too); every other tool needs a page.
+  if (!hit && !laser) return false;
+  const pageId = hit ? x.core.pageIds.get()[hit.index] : '';
   if (pageId === undefined) return false;
   // The pen must not write on a page that is still sliding.
   stopMotion(x.core);
   s.lockId = t.id;
   s.lockPtr = ptr;
   s.tool = c.tool;
-  s.page = hit.index;
+  s.page = hit ? hit.index : -1;
   s.pageId = pageId;
   s.z = layoutScale(layout) * vp.scale;
   s.downT = now;
@@ -853,6 +884,7 @@ function beginStroke(x: Ctx, s: DrawState, js: Js, handlerTag: number, t: { id: 
   s.liftHand = c.hand;
   GestureStateManager.activate(handlerTag);
   if (c.tool === 'pen' || c.tool === 'highlighter') beginInk(x, s, js, c, t.x, t.y, now);
+  else if (laser) beginLaser(x, s, t.x, t.y);
   else if (c.tool === 'eraser') beginErase(x, s, js, c, t.x, t.y, now);
   else beginForward(x, s, js, t.x, t.y, now);
   return true;
@@ -896,6 +928,7 @@ export interface CanvasGestures {
 export function useCanvasGestures(
   core: CanvasCore,
   wet: WetInk,
+  laser: LaserInk,
   mirrors: SharedValue<MirrorRecord>,
   cfg: SharedValue<GestureConfig>,
   dark: SharedValue<number[]>,
@@ -916,7 +949,7 @@ export function useCanvasGestures(
     'worklet';
     const s = draw(ds);
     const now = nowMs();
-    const x: Ctx = { core, wet, ds, cfg, mirrors, dark, ringOn };
+    const x: Ctx = { core, wet, laser, ds, cfg, mirrors, dark, ringOn };
     const js: Js = { commitStroke, commitErase, eraseOnJs, forward, setTicking };
     if (s.mode === 'ink' && s.holdKind !== '') handleHold(x, s, js, tickHold(s.hold, now, holdTolerance(s.z)));
     else if (s.mode === 'forward' && tickPress(s.press, now) === 'long-press') {
@@ -939,7 +972,7 @@ export function useCanvasGestures(
       'worklet';
       const s = draw(ds);
       const now = nowMs();
-      const x: Ctx = { core, wet, ds, cfg, mirrors, dark, ringOn };
+      const x: Ctx = { core, wet, laser, ds, cfg, mirrors, dark, ringOn };
       const js: Js = { commitStroke, commitErase, eraseOnJs, forward, setTicking };
       const ptr = pointerName(e.pointerType);
       const fresh = e.numberOfTouches <= e.changedTouches.length;
@@ -988,7 +1021,7 @@ export function useCanvasGestures(
       }
       if (!t) return;
       const now = nowMs();
-      const x: Ctx = { core, wet, ds, cfg, mirrors, dark, ringOn };
+      const x: Ctx = { core, wet, laser, ds, cfg, mirrors, dark, ringOn };
       const js: Js = { commitStroke, commitErase, eraseOnJs, forward, setTicking };
       // An overlay (e.g. the ruler's two-finger gesture) took over a finger stroke: drop it.
       if (s.lockPtr === 'touch' && isOverlayBusy()) {
@@ -999,7 +1032,7 @@ export function useCanvasGestures(
       const dy = t.y - s.downSy;
       const d = Math.sqrt(dx * dx + dy * dy);
       if (d > s.moved) s.moved = d;
-      if (s.mode === 'ink') {
+      if (s.mode === 'ink' || s.mode === 'laser') {
         // Every sample of the locked touch. A list without it: the pen did not move in this event
         // (another touch did). No list at all (a build without the gesture-handler patch): the
         // touch's current position.
@@ -1014,7 +1047,8 @@ export function useCanvasGestures(
         }
         s.lastSx = t.x;
         s.lastSy = t.y;
-        moveInk(x, s, js, scr, touchSamples(e.predictedTouches, s.lockId), now);
+        if (s.mode === 'laser') moveLaser(x, scr);
+        else moveInk(x, s, js, scr, touchSamples(e.predictedTouches, s.lockId), now);
         return;
       }
       if (t.x === s.lastSx && t.y === s.lastSy) return;
@@ -1033,12 +1067,15 @@ export function useCanvasGestures(
         let mine = false;
         for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].id === s.lockId) mine = true;
         if (mine) {
-          const x: Ctx = { core, wet, ds, cfg, mirrors, dark, ringOn };
+          const x: Ctx = { core, wet, laser, ds, cfg, mirrors, dark, ringOn };
           const js: Js = { commitStroke, commitErase, eraseOnJs, forward, setTicking };
           // the lift can carry samples that never got their own move event
           if (s.mode === 'ink') {
             const up = touchSamples(e.coalescedTouches, s.lockId);
             if (up.length > 0) moveInk(x, s, js, up, [], nowMs());
+          } else if (s.mode === 'laser') {
+            const up = touchSamples(e.coalescedTouches, s.lockId);
+            if (up.length > 0) moveLaser(x, up);
           }
           finishStroke(x, s, js, nowMs(), false);
         }
@@ -1052,7 +1089,7 @@ export function useCanvasGestures(
       let mine = false;
       for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].id === s.lockId) mine = true;
       if (!mine) return;
-      const x: Ctx = { core, wet, ds, cfg, mirrors, dark, ringOn };
+      const x: Ctx = { core, wet, laser, ds, cfg, mirrors, dark, ringOn };
       const js: Js = { commitStroke, commitErase, eraseOnJs, forward, setTicking };
       // The system took the touch: keep what was drawn (ink, eraser); a forwarded drag is cancelled.
       if (s.mode === 'forward') {
@@ -1064,7 +1101,7 @@ export function useCanvasGestures(
       'worklet';
       const s = draw(ds);
       if (s.lockId < 0) return;
-      const x: Ctx = { core, wet, ds, cfg, mirrors, dark, ringOn };
+      const x: Ctx = { core, wet, laser, ds, cfg, mirrors, dark, ringOn };
       const js: Js = { commitStroke, commitErase, eraseOnJs, forward, setTicking };
       if (s.mode === 'forward') {
         endForward(x, s, js, nowMs(), true);
@@ -1133,7 +1170,7 @@ export function useCanvasGestures(
       // this pan, and PDF tiles must not blink off under it).
       if (!s.panOn) {
         s.panOn = true;
-        navBegin({ core, wet, ds, cfg, mirrors, dark, ringOn }, s);
+        navBegin({ core, wet, laser, ds, cfg, mirrors, dark, ringOn }, s);
       } else if (!core.moving.get()) {
         // A stroke that started meanwhile ran stopMotion, which clears `moving`: the view moves again.
         core.moving.set(true);
@@ -1169,7 +1206,7 @@ export function useCanvasGestures(
       // navEnd balances the navBegin of the first applied update.
       if (!s.panOn) return;
       s.panOn = false;
-      navEnd({ core, wet, ds, cfg, mirrors, dark, ringOn }, s);
+      navEnd({ core, wet, laser, ds, cfg, mirrors, dark, ringOn }, s);
     },
   });
 
@@ -1189,7 +1226,7 @@ export function useCanvasGestures(
       if (!Number.isFinite(e.scaleChange) || e.scaleChange <= 0) return;
       if (!s.pinchOn) {
         s.pinchOn = true;
-        navBegin({ core, wet, ds, cfg, mirrors, dark, ringOn }, s);
+        navBegin({ core, wet, laser, ds, cfg, mirrors, dark, ringOn }, s);
       } else if (!core.moving.get()) {
         core.moving.set(true);
       }
@@ -1205,7 +1242,7 @@ export function useCanvasGestures(
       const s = draw(ds);
       if (!s.pinchOn) return;
       s.pinchOn = false;
-      navEnd({ core, wet, ds, cfg, mirrors, dark, ringOn }, s);
+      navEnd({ core, wet, laser, ds, cfg, mirrors, dark, ringOn }, s);
     },
   });
 

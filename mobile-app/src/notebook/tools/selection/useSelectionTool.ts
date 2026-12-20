@@ -12,6 +12,9 @@
  *     selection store selects them. The kind is read when the drag begins.
  *   - onTap on an item selects it; on empty space it clears the selection, or (nothing selected and the
  *     clipboard filled) shows the 'لصق' menu at that point. onLongPress on empty space shows 'لصق'.
+ *   - On a PDF page, when translation is available, the PDF text under the rectangle or loop (its
+ *     bounds) is read once the lasso ends (translate/pdfText.ts) into areaTextStore: the selection
+ *     menu then offers «ترجمة», and with nothing selected a one-button card does (SelectionOverlay).
  * - overlay: <SelectionOverlay/> (lasso path, dashed frame with 8 handles, rotate handle, size chip and
  *   the selection menu). It shows for ANY selection, whatever the current tool, so the editor must
  *   render this overlay all the time, not only while the lasso is the tool.
@@ -37,6 +40,9 @@ import type { NotebookSession } from '@/notebook/core/session/types';
 import { itemAt } from '@/notebook/core/tools/selection';
 import { notebookClipboard } from '@/notebook/store/hooks';
 import { getToolState, subscribeToolState } from '@/notebook/toolbar/toolState';
+import { isPdfPage, readPdfText } from '@/notebook/translate/pdfText';
+import { clearAreaText, setAreaTextFrom } from '@/notebook/translate/translateStore';
+import { translationAvailable } from '@/notebook/translate/translator';
 
 import { SelectionOverlay, closePasteMenu, lassoStore, pasteMenuStore } from './SelectionOverlay';
 
@@ -57,6 +63,23 @@ export const TAP_RADIUS = 8;
 
 // ===== handler
 
+/** Bounds of flat x, y points as an area (null for fewer than two points or no size). */
+function boundsOf(pts: readonly number[]): { x: number; y: number; w: number; h: number } | null {
+  if (pts.length < 4) return null;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i + 1 < pts.length; i += 2) {
+    x0 = Math.min(x0, pts[i]);
+    y0 = Math.min(y0, pts[i + 1]);
+    x1 = Math.max(x1, pts[i]);
+    y1 = Math.max(y1, pts[i + 1]);
+  }
+  if (!(x1 - x0 > 1 && y1 - y0 > 1)) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 function pageOf(session: NotebookSession, pageId: Id) {
   return session.notebook.pageIds.includes(pageId) ? session.getPage(pageId) : undefined;
 }
@@ -72,6 +95,7 @@ function makeHandler(session: NotebookSession) {
   return {
     onBegin(p: PagePoint) {
       closePasteMenu();
+      clearAreaText();
       getSelection().clear();
       if (getToolState().state.lassoMode === 'box') {
         boxStart = { x: p.x, y: p.y };
@@ -104,19 +128,30 @@ function makeHandler(session: NotebookSession) {
       if (!page) return;
       const samePage = p.pageId === cur.pageId;
       let ids: Id[];
+      let area: ReturnType<typeof boundsOf>;
       if (start) {
         // The release point is the far corner; off the page, the last rectangle drawn (top-left, bottom-right).
         ids = samePage
           ? selectByBox(page.items, start.x, start.y, p.x, p.y)
           : selectByBox(page.items, cur.pts[0], cur.pts[1], cur.pts[4], cur.pts[5]);
+        area = samePage ? boundsOf([start.x, start.y, p.x, p.y]) : boundsOf(cur.pts);
       } else {
-        ids = selectByLasso(page.items, samePage ? [...cur.pts, p.x, p.y] : cur.pts);
+        const loop = samePage ? [...cur.pts, p.x, p.y] : cur.pts;
+        ids = selectByLasso(page.items, loop);
+        area = boundsOf(loop);
       }
       if (ids.length) getSelection().select(cur.pageId, ids);
       else getSelection().clear();
+      // The slide's own text under the lasso, for «ترجمة».
+      const pageId = cur.pageId;
+      if (area && translationAvailable() && isPdfPage(session, pageId)) {
+        const a = area;
+        setAreaTextFrom(pageId, a, () => readPdfText(session, pageId, a));
+      }
     },
     onTap(p: PagePoint) {
       closePasteMenu();
+      clearAreaText();
       const page = pageOf(session, p.pageId);
       const hit = page ? itemAt(page.items, p.x, p.y, TAP_RADIUS) : null;
       if (hit) {
@@ -129,6 +164,7 @@ function makeHandler(session: NotebookSession) {
     },
     onLongPress(p: PagePoint) {
       closePasteMenu();
+      clearAreaText();
       const page = pageOf(session, p.pageId);
       const hit = page ? itemAt(page.items, p.x, p.y, TAP_RADIUS) : null;
       if (hit) {
@@ -149,6 +185,7 @@ export function resetSelectionUi(): void {
   sel.hidden.set([]);
   lassoStore.set(null);
   closePasteMenu();
+  clearAreaText();
 }
 
 export const useSelectionTool: UseSelectionTool = (ctx: ToolContext): ToolPlugin => {
@@ -169,6 +206,7 @@ export const useSelectionTool: UseSelectionTool = (ctx: ToolContext): ToolPlugin
       tool = next;
       lassoStore.set(null);
       closePasteMenu();
+      clearAreaText();
       if (next !== 'lasso') getSelection().clear();
     });
   }, []);
@@ -256,6 +294,7 @@ export const useSelectionTool: UseSelectionTool = (ctx: ToolContext): ToolPlugin
       onDeactivate() {
         lassoStore.set(null);
         closePasteMenu();
+        clearAreaText();
       },
     };
   }, [session, hand]);

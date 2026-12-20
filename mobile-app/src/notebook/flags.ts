@@ -20,3 +20,26 @@ export const notebookSupported: boolean = Platform.OS !== 'web';
 export function showNotebookOnHome(): boolean {
   return notebookSupported && (NOTEBOOK_HOME_FLAG || __DEV__);
 }
+
+/**
+ * The laser pointer («ليزر») in the editor toolbar (canvas/laser.tsx). Off: no laser button in store
+ * builds and over-the-air updates; development builds always show it. JavaScript only, so an update can
+ * ship it to older builds too.
+ */
+export const NOTEBOOK_LASER_FLAG = false;
+
+export function laserEnabled(): boolean {
+  return NOTEBOOK_LASER_FLAG || __DEV__;
+}
+
+/**
+ * Translation («ترجمة»): the header button and its panel, and «ترجمة» on selected text boxes and PDF
+ * text (src/notebook/translate). Off: hidden in store builds and updates; development builds show it.
+ * It also needs the QuTranslate native module (a store build from December 2026 on): without it the
+ * button stays hidden whatever this flag says (translate/translator.ts translationAvailable).
+ */
+export const NOTEBOOK_TRANSLATE_FLAG = false;
+
+export function translateFlagOn(): boolean {
+  return NOTEBOOK_TRANSLATE_FLAG || __DEV__;
+}

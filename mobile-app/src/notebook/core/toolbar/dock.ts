@@ -153,8 +153,8 @@ export function barThickness(button: number = BAR.button): number {
 
 /**
  * Main-axis length of the bar.
- * - full: grip, 9 tools (pen … calculator), separator, 5 colors, separator, undo, redo, separator, record
- * - medium: grip, 9 tools, separator, undo, redo, separator, record
+ * - full: grip, 10 tools (pen … laser, calculator), separator, 5 colors, separator, undo, redo, separator, record
+ * - medium: grip, 10 tools, separator, undo, redo, separator, record
  * - compact: grip, pen, highlighter, eraser, lasso, more, separator, undo, redo, separator, record
  * Without undo (o.undo false), undo, redo and one separator are left out.
  */
@@ -162,7 +162,7 @@ export function barLength(layout: BarLayout, o: BarLengthOptions = {}): number {
   const button = o.button ?? (layout === 'compact' ? BAR.compactButton : BAR.button);
   const record = o.recordSlot ?? BAR.record;
   const undo = o.undo !== false;
-  const buttons = (layout === 'compact' ? 7 : 11) - (undo ? 0 : 2);
+  const buttons = (layout === 'compact' ? 7 : 12) - (undo ? 0 : 2);
   const swatches = layout === 'full' ? 5 : 0;
   const separators = (layout === 'full' ? 3 : 2) - (undo ? 0 : 1);
   const items = 1 + buttons + swatches + separators + 1;

@@ -111,6 +111,16 @@ export interface NativeRenderCrash {
   page: number;
 }
 
+/** pageText's argument: an area of a page in displayed page points (top-left origin, y down). */
+export interface NativeTextRequest {
+  handle: string;
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface PdfRenderNativeModule {
   /** Page count and encryption without a password. Rejects ERR_PDF_DAMAGED for a non-PDF. */
   inspect(path: string): Promise<NativePdfInspect>;
@@ -122,6 +132,12 @@ export interface PdfRenderNativeModule {
   renderPage(req: NativePageRequest): Promise<NativeRenderResult>;
   /** Parses and renders the page at a tiny size; rejects if it is broken. */
   probe(handle: string, page: number): Promise<void>;
+  /**
+   * The text inside an area of a page, in reading order ('' for none, e.g. a scanned page). iOS: PDFKit
+   * PDFPage.selection(for:). Android: PDFium FPDFText_GetBoundedText in the ':pdf' process. Missing in
+   * builds made before translation was added (Dec 2026): check that it is a function first.
+   */
+  pageText?(req: NativeTextRequest): Promise<string>;
   /**
    * Writes an unprotected copy of src to dest (unlock with the password, save without security, re-open
    * dest and verify it is not encrypted). Rejects ERR_PDF_WRONG_PASSWORD, or ERR_PDF_UNSUPPORTED when

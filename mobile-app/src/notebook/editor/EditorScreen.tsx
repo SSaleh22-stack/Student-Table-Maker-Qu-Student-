@@ -19,8 +19,9 @@
  *   computed for the area above it and the canvas keeps its height clear too.
  * - The docked panel runs the full height of the editor (top safe area inside it); the header buttons
  *   on its side move to its inner edge.
- * - EditorHeader: back at the reading-start top corner, the 'ed.actions' pill (pages, share, more) at
- *   the other one. On regular windows a TOP toolbar sits in that same row, between them
+ * - EditorHeader: back at the reading-start top corner, the 'ed.actions' pill (pages, translate,
+ *   share, more) at the other one. Translate opens TranslatePanel (src/notebook/translate), only when
+ *   translation is available in this build (translationAvailable). On regular windows a TOP toolbar sits in that same row, between them
  *   (editorFrames headerReserve); on phones it keeps its own row under the header. PageCounter and ZoomPill sit in the footer band at the bottom corners (Figma 06;
  *   a bottom toolbar sits above that band, Figma 20).
  *
@@ -79,6 +80,9 @@ import { useIsCompact } from '@/notebook/ui/layout';
 import { physicalBox, physicalLeft, physicalPadding, physicalRight, physicalSides } from '@/notebook/ui/physical';
 import type { AnchorRect } from '@/notebook/ui/Popover';
 import { useTourTarget } from '@/notebook/ui/tourTargets';
+import { TranslatePanel } from '@/notebook/translate/TranslatePanel';
+import { resetTranslate, toggleTranslate, useTranslateUi } from '@/notebook/translate/translateStore';
+import { translationAvailable } from '@/notebook/translate/translator';
 
 import { CalculatorDock } from './CalculatorDock';
 import { EditorError } from './EditorError';
@@ -165,6 +169,11 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
   const win = useWindowDimensions();
   const readOnly = session.readOnly;
   const notebook = snap?.notebook ?? session.notebook;
+  // Translation (header button, panel, «ترجمة» on selections): this build and system can translate.
+  const canTranslate = useMemo(() => translationAvailable(), []);
+  const translateUi = useTranslateUi();
+  // The panel and the PDF text under the lasso belong to this notebook visit.
+  useEffect(() => () => resetTranslate(), [session]);
 
   // ----- the editor box (the canvas fills it; every frame is in its coordinates)
   const [box, setBox] = useState<{ width: number; height: number } | null>(null);
@@ -198,9 +207,9 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
   // Tablets: a top toolbar goes into the header row, between the back button and the actions pill.
   const headerRoom = useMemo(() => {
     if (compact || readOnly) return null;
-    const r = headerReserve(40);
+    const r = headerReserve(40, canTranslate);
     return isRTL ? { left: r.end, right: r.start } : { left: r.start, right: r.end };
-  }, [compact, readOnly]);
+  }, [compact, readOnly, canTranslate]);
   const frameInsets: Insets = useMemo(() => {
     const i = phoneDock ? { ...insets, bottom: 0 } : insets;
     // The strip covers the right safe inset itself.
@@ -529,6 +538,8 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
 
       {panelsReady && calcOpen && !calcDocked ? <CalculatorDock frame={null} /> : null}
 
+      {panelsReady && canTranslate && translateUi.open ? <TranslatePanel session={session} getCanvas={getCanvas} /> : null}
+
       <EditorHeader
         top={insets.top + (FRAME.header - (compact ? 36 : 40)) / 2}
         left={sideLeft}
@@ -536,6 +547,8 @@ function EditorBody({ session, canvasRef, getCanvas, life }: EditorBodyProps) {
         onBack={onBack}
         onPages={onPages}
         onShare={() => setExportOpen(true)}
+        translateOpen={translateUi.open}
+        onTranslate={canTranslate ? toggleTranslate : undefined}
         onMore={onMore}
       />
 

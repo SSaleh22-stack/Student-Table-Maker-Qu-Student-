@@ -226,6 +226,19 @@ class PdfServiceClient private constructor(private val context: Context) {
     call(PdfProtocol.OP_PROBE, data, info.path, page, TIMEOUT_RENDER_MS)
   }
 
+  /** The text of a page inside an area (displayed points), "" when there is none. */
+  suspend fun pageText(handle: String, page: Int, x: Double, y: Double, w: Double, h: Double): String {
+    val (info, data) = docRequest(handle)
+    data.putInt(PdfProtocol.K_PAGE, page)
+    data.putDouble(PdfProtocol.K_X, x)
+    data.putDouble(PdfProtocol.K_Y, y)
+    data.putDouble(PdfProtocol.K_W, w)
+    data.putDouble(PdfProtocol.K_H, h)
+    // page -1: a failed text read is not a render crash, so it never marks the page damaged.
+    val r = call(PdfProtocol.OP_PAGE_TEXT, data, info.path, -1, TIMEOUT_RENDER_MS)
+    return r.getString(PdfProtocol.R_TEXT) ?: ""
+  }
+
   suspend fun saveDecrypted(src: String, password: String, dest: String) {
     val data = Bundle().apply {
       putString(PdfProtocol.K_PATH, src)

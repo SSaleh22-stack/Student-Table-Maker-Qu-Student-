@@ -1,7 +1,7 @@
 /**
  * The 'أدوات أخرى' menu of the compact (phone) bar (P13, NB-51: phones get the full toolbar, the
- * less-used tools go into a "more" menu): shapes (with the 5 shape kinds inline), ruler, text, image
- * and calculator. Every tool of the tablet bar stays reachable. Placed away from the writing hand.
+ * less-used tools go into a "more" menu): shapes (with the 5 shape kinds inline), ruler, text, image,
+ * laser and calculator. Every tool of the tablet bar stays reachable. Placed away from the writing hand.
  *
  * Picking the image action closes the menu first and calls onImage only after the menu is gone
  * (OptionsPopover.onDismiss), so the image source sheet can open on iOS.
@@ -13,6 +13,7 @@ import { AppText } from '@/components/AppText';
 import { Icon } from '@/components/Icon';
 import { row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
+import { laserEnabled } from '@/notebook/flags';
 import type { ToolbarPos } from '@/notebook/core/toolbar/dock';
 import type { Hand } from '@/notebook/core/toolbar/hand';
 import { nbRadius } from '@/notebook/theme';
@@ -168,6 +169,16 @@ function MenuBody({
         }}
       />
       <MenuRow id="image" onPress={onImage} />
+      {laserEnabled() ? (
+        <MenuRow
+          id="laser"
+          active={state.tool === 'laser'}
+          onPress={() => {
+            actions.setTool('laser');
+            onClose();
+          }}
+        />
+      ) : null}
       <MenuRow id="calculator" toggle={calcOpen} onPress={onToggleCalc} />
     </View>
   );

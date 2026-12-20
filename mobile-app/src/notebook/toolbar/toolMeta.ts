@@ -2,7 +2,7 @@
  * Labels, hints and icons of every toolbar button (P13). The toolbar, the more menu and the option
  * popovers read their screen-reader names from here (PRD 9 accessibility: every toolbar button has a
  * label and a hint). Labels match the Figma TOOLS table (قلم، تظليل، ممحاة، تحديد، أشكال، مسطرة، نص،
- * صورة، آلة حاسبة).
+ * صورة، آلة حاسبة), plus ليزر (the laser pointer).
  *
  * Call the functions at render time (tr() follows the current language).
  */
@@ -12,7 +12,20 @@ import type { LassoMode, ShapeKind } from '@/notebook/core/model';
 
 /** Every button the toolbar can show, in the full (tablet) order. */
 export type ToolbarItemId =
-  'grip' | 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'shapes' | 'ruler' | 'text' | 'image' | 'calculator' | 'undo' | 'redo' | 'more';
+  | 'grip'
+  | 'pen'
+  | 'highlighter'
+  | 'eraser'
+  | 'lasso'
+  | 'shapes'
+  | 'ruler'
+  | 'text'
+  | 'image'
+  | 'laser'
+  | 'calculator'
+  | 'undo'
+  | 'redo'
+  | 'more';
 
 export interface ToolMeta {
   icon: IconName;
@@ -30,6 +43,7 @@ export const FULL_TOOL_ORDER: readonly ToolbarItemId[] = [
   'ruler',
   'text',
   'image',
+  'laser',
   'calculator',
 ];
 
@@ -37,7 +51,7 @@ export const FULL_TOOL_ORDER: readonly ToolbarItemId[] = [
 export const COMPACT_TOOL_ORDER: readonly ToolbarItemId[] = ['pen', 'highlighter', 'eraser', 'lasso'];
 
 /** Tools that live in the more menu on the compact bar, in menu order. */
-export const MORE_MENU_ORDER: readonly ToolbarItemId[] = ['shapes', 'ruler', 'text', 'image', 'calculator'];
+export const MORE_MENU_ORDER: readonly ToolbarItemId[] = ['shapes', 'ruler', 'text', 'image', 'laser', 'calculator'];
 
 export function toolMeta(id: ToolbarItemId): ToolMeta {
   switch (id) {
@@ -87,6 +101,12 @@ export function toolMeta(id: ToolbarItemId): ToolMeta {
         label: tr('صورة', 'Image'),
         hint: tr('أضف صورة من الصور أو الكاميرا', 'Add a picture from Photos or the camera'),
       };
+    case 'laser':
+      return {
+        icon: 'laser',
+        label: tr('ليزر', 'Laser'),
+        hint: tr('أشر على الصفحة بخط أحمر يختفي بعد لحظة، ولا يُحفظ', 'Point at the page with a red line that fades after a moment and is not saved'),
+      };
     case 'calculator':
       return {
         icon: 'calculator',
@@ -101,7 +121,7 @@ export function toolMeta(id: ToolbarItemId): ToolMeta {
       return {
         icon: 'more',
         label: tr('أدوات أخرى', 'More tools'),
-        hint: tr('الأشكال والمسطرة والنص والصورة والآلة الحاسبة', 'Shapes, ruler, text, image and calculator'),
+        hint: tr('الأشكال والمسطرة والنص والصورة والليزر والآلة الحاسبة', 'Shapes, ruler, text, image, laser and calculator'),
       };
   }
 }
