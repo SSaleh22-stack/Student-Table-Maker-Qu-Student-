@@ -7,6 +7,8 @@ A student taps the bell on a course (or on one closed section) and picks what to
 - **Terms are never mixed.** Section numbers repeat from one term to the next with another open / closed state. A read is only compared with the last read of the same page and term, so a new term (the latest moved on, or the student picked another major) only starts the comparison (`src/check.js`).
 - **What a Watcher keeps:** the watches (course or section, and the changes chosen), the page, the last read of the watched courses' sections (status, times, instructor), the push token and the language. Phones are known only by a hash of a random id the app makes. A phone the app hasn't talked to for 14 days is forgotten.
 - **Every phone is served.** Pushes go through Expo's push service (free). A tap opens the timetable, as the app's own notifications do.
+- **No change is lost.** A message is kept until Expo takes it, and sent again with the next check (for a day) when a send fails. Fifteen minutes later the Watcher asks Expo whether Firebase or Apple delivered it (the receipt) and logs any error.
+- **Each change is told once.** The app reads the page too while it is open. Both sides name a change the same way (`changeKey` in `mobile-app/src/lib/sectionWatch.ts`): `/v1/watch` and `/v1/status` give the app what the server pushed lately (`sent`), and the app sends `/v1/told` for what it told the student itself, which the server then doesn't push. A change the server missed (its push was refused, or it started watching after the change) is told by the app.
 
 The change check is the app's own (`mobile-app/src/lib/sectionWatch.ts`).
 
@@ -57,7 +59,7 @@ The secrets of the earlier watch, which read the signed-in page (`SESSION_KEY`, 
 ## Test it
 
 - Unit tests: `npm test`.
-- Live log: `npx wrangler tail`.
+- Live log: `npx wrangler tail`. The Worker's own lines (`Check`, `Push`, `Receipts`: counts and outcomes, nothing about a student) are also kept for a few days in the dashboard's Workers Logs; the requests themselves are not (`[observability]` in `wrangler.toml`).
 - Local run: `npx wrangler dev`, then `POST /v1/watch` with `Authorization: Bearer <64 hex>` and a body like the app's (`src/index.js`).
 
 ## Limits

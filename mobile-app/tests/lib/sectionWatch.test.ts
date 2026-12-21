@@ -2,15 +2,20 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+  addTold,
+  changeKey,
   changeNote,
   changeTitle,
   cleanSource,
+  cleanTold,
   cleanWatches,
   findChanges,
   keepWatches,
   MAX_WATCHED,
   sourceKey,
   splitShown,
+  TOLD_FOR_MS,
+  toldSince,
   watchKey,
   withStatuses,
   type Watch,
@@ -247,5 +252,53 @@ describe('watches made on the watch page', () => {
     ]);
     assert.equal(a.name, 'تراكيب البيانات');
     assert.equal(b.name, undefined);
+  });
+});
+
+describe('a change told once, by the phone or the server', () => {
+  const watches: Watch[] = [{ code: 'IT362', section: 'IT 362|13098|نظري', events: ['opened', 'changed'] }];
+
+  test('the key names the section, what happened and how it is now', () => {
+    const [c] = findChanges([sec('IT362', '13098', 'open', { instructor: 'أ' })], [sec('IT362', '13098', 'open', { instructor: 'ب' })], watches);
+    assert.equal(changeKey(c), 'IT 362|13098|نظري|changed|Sun 08:00-09:00|ب');
+    // The same change found from another read (other ids and fields) has the same key.
+    const [again] = findChanges([sec('IT362', '13098', 'open', { instructor: 'أ', location: 'R1' })], [sec('IT362', '13098', 'open', { instructor: 'ب', hours: '3' })], watches);
+    assert.equal(changeKey(again), changeKey(c));
+    // Opening is another change of the same section.
+    const [opened] = findChanges([sec('IT362', '13098', 'closed')], [sec('IT362', '13098', 'open')], watches);
+    assert.notEqual(changeKey(opened), changeKey(c));
+  });
+
+  test('told since a read: only what was told at or after it', () => {
+    const told = [{ key: 'k', at: 1000 }];
+    assert.equal(toldSince(told, 'k', 1000), true);
+    assert.equal(toldSince(told, 'k', 1001), false);
+    assert.equal(toldSince(told, 'other', 0), false);
+  });
+
+  test('the told list keeps the latest of each key, drops the old and the broken', () => {
+    const now = 10 * TOLD_FOR_MS;
+    const list = addTold([{ key: 'a', at: now - 1 }, { key: 'old', at: now - TOLD_FOR_MS - 1 }, { key: 7, at: now }, 'x'], ['a', 'b'], now);
+    assert.deepEqual(list, [{ key: 'a', at: now }, { key: 'b', at: now }]);
+    assert.deepEqual(cleanTold(null, now), []);
+    assert.equal(addTold([], Array.from({ length: 80 }, (_, i) => `k${i}`), now).length, 60);
+  });
+});
+
+describe('a course compared with the import (only the student\'s own sections)', () => {
+  const watches: Watch[] = [{ code: 'CS214', events: ['opened', 'added', 'changed', 'removed'] }];
+
+  test("the page's other sections are not new; the student's own section's changes are told", () => {
+    const before = [sec('CS214', '01', 'closed', { instructor: 'لم يحدد من الكلية' })];
+    const now = [sec('CS214', '01', 'closed', { instructor: 'صالح' }), sec('CS214', '02', 'open'), sec('CS214', '03', 'closed')];
+    // Without saying so, 02 and 03 look new (as when the import was compared like a full read).
+    assert.deepEqual(findChanges(before, now, watches).map((c) => `${c.event} ${c.section.section}`), ['changed 01', 'added 02', 'added 03']);
+    assert.deepEqual(findChanges(before, now, watches, ['CS 214']).map((c) => `${c.event} ${c.section.section}`), ['changed 01']);
+  });
+
+  test("the student's own section gone from the page is still removed", () => {
+    const before = [sec('CS214', '01', 'open')];
+    const now = [sec('CS214', '02', 'open')];
+    assert.deepEqual(findChanges(before, now, watches, ['CS 214']).map((c) => `${c.event} ${c.section.section}`), ['removed 01']);
   });
 });

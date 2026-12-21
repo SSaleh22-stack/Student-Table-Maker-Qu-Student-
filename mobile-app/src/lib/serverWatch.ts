@@ -7,6 +7,10 @@
  * the push token, the language, and a random id the app makes for the phone (kept in the secure
  * store). Every phone is served. Needs remote notifications (a store build); elsewhere (web, Expo Go)
  * only the in-app watch runs.
+ *
+ * The app reads the page too while it is open (components/SectionWatcher.tsx). Each change is told
+ * once: the server's replies list what it pushed lately (serverSent), and the app tells the server
+ * what it told the student itself (tellServer), by the change's key (lib/sectionWatch.ts changeKey).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
@@ -18,7 +22,7 @@ import { Platform } from 'react-native';
 
 import { getLang } from '@/lib/i18n';
 import { prepareSectionAlerts } from '@/lib/sectionAlerts';
-import type { Watch, WatchSource } from '@/lib/sectionWatch';
+import { cleanTold, type Told, type Watch, type WatchSource } from '@/lib/sectionWatch';
 
 /** EXPO_PUBLIC_SECTION_WATCH_URL points a development build at a local `wrangler dev` instead. */
 export const SECTION_WATCH_URL = process.env.EXPO_PUBLIC_SECTION_WATCH_URL || 'https://qu-student-section-watch.qasd-trips.workers.dev';
@@ -67,8 +71,9 @@ export const useServerStatus = (): ServerStatus =>
     getServerStatus,
   );
 
-/** The server is watching, so the in-app watch leaves the notifications to it. */
-export const serverIsWatching = (): boolean => status.state === 'ok';
+/** What the server pushed lately (from its last reply), so the in-app watch doesn't tell it again. */
+let sent: Told[] = [];
+export const serverSent = (): readonly Told[] => sent;
 
 /* ── Device id and push token ── */
 
@@ -104,7 +109,7 @@ export const getPushToken = async (): Promise<string | null> => {
 
 /* ── Talking to the server ── */
 
-type Reply = { ok: true; state?: ServerState; lastRead?: number | null } | { ok: false; error: string };
+type Reply = { ok: true; state?: ServerState; lastRead?: number | null; sent?: unknown } | { ok: false; error: string };
 
 async function call(path: string, body: object): Promise<Reply> {
   try {
@@ -129,6 +134,7 @@ const apply = (r: Reply) => {
   if (r.ok) {
     const state = r.state && SERVER_STATES.has(r.state) ? r.state : 'idle';
     setStatus({ state, lastRead: r.lastRead ?? undefined });
+    if ('sent' in r) sent = cleanTold(r.sent, Date.now());
     return;
   }
   setStatus({ state: 'unreachable', lastRead: status.lastRead });
@@ -153,6 +159,7 @@ export function syncServerWatch(watches: readonly Watch[], source: WatchSource |
       if (await AsyncStorage.getItem(REGISTERED_KEY).catch(() => null)) {
         if ((await call('/v1/stop', {})).ok) await AsyncStorage.removeItem(REGISTERED_KEY).catch(() => {});
       }
+      sent = [];
       setStatus({ state: 'off' });
       return;
     }
@@ -171,7 +178,23 @@ export function syncServerWatch(watches: readonly Watch[], source: WatchSource |
   return syncing;
 }
 
-/** Reads the server's state (when the app comes back). */
+/** At most this many changes per /v1/told. */
+const MAX_TOLD_KEYS = 20;
+
+/**
+ * Tells the server the changes the app told the student itself (it read the page while open), so it
+ * doesn't push them too. Only when the server holds something for this phone. Never throws.
+ */
+export function tellServer(keys: readonly string[]): Promise<void> {
+  const run = async () => {
+    if (Platform.OS === 'web' || keys.length === 0 || !(await AsyncStorage.getItem(REGISTERED_KEY).catch(() => null))) return;
+    await call('/v1/told', { keys: keys.slice(0, MAX_TOLD_KEYS) });
+  };
+  syncing = syncing.then(run, run).catch(() => {});
+  return syncing;
+}
+
+/** Reads the server's state and what it pushed lately (when the app comes back, and before the in-app watch tells a change). */
 export function refreshServerStatus(): Promise<void> {
   const run = async () => {
     if (Platform.OS === 'web' || !(await AsyncStorage.getItem(REGISTERED_KEY).catch(() => null))) return;

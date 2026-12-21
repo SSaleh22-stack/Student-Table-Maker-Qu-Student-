@@ -14,9 +14,11 @@
  * Every request: POST, JSON, header  Authorization: Bearer <device id: 64 hex, random, made by the app>
  *   /v1/watch   { watches: { code, section?, events }[], source: { campus, degree, collegeId, major,
  *               term, …labels }, pushToken, lang: 'ar'|'en' }  (mobile-app/src/lib/sectionWatch.ts)
- *               → { ok: true, state, lastRead }   (a new page or watch is read right away)
- *   /v1/status  → { ok: true, state, lastRead, codes }
+ *               → { ok: true, state, lastRead, sent }   (a new page or watch is read right away)
+ *   /v1/status  → { ok: true, state, lastRead, codes, sent }
+ *   /v1/told    { keys: string[] } → { ok: true }  (changes the app told the student itself: not pushed)
  *   /v1/stop    → { ok: true }                    (deletes everything kept for the phone)
+ *   sent: { key, at }[]: the changes pushed lately (changeKey), so the app doesn't tell them again.
  *   /v1/swaps/… → «تبديل الشعب», section swap requests per campus (./swaps.js)
  * Errors: { ok: false, error: 'bad-request' | 'busy' }
  * Public GET routes, also readable from the website (qustudent.net, CORS: ./web.js):
@@ -29,11 +31,11 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import { displayCode } from '../../mobile-app/src/lib/courseCode.ts';
-import { cleanSource, cleanWatches, sourceKey, watchedCodes } from '../../mobile-app/src/lib/sectionWatch.ts';
+import { addTold, cleanSource, cleanTold, cleanWatches, sourceKey, watchedCodes } from '../../mobile-app/src/lib/sectionWatch.ts';
 import { backupRoute } from './backup.js';
-import { applyRead, samePage, SLOW_AFTER } from './check.js';
+import { afterSend, applyRead, applyReceipts, dueTickets, samePage, SLOW_AFTER, toSend } from './check.js';
 import { offeredRoute } from './offered.js';
-import { isPushToken, sendPush } from './push.js';
+import { getReceipts, isPushToken, sendPush } from './push.js';
 import { sha256Hex } from './secret.js';
 import { swapRoute } from './swaps.js';
 import { preflight, withCors } from './web.js';
@@ -46,6 +48,8 @@ const FORGET_MS = 14 * 24 * 3600_000;
 /** A read asked for by the app runs at most this often. */
 const MANUAL_GAP_MS = 60_000;
 const MAX_BODY = 20_000;
+/** At most this many changes in one POST /v1/told. */
+const MAX_TOLD_KEYS = 20;
 /** Records saved before the watch read the public page: what they kept is dropped. */
 const VERSION = 3;
 
@@ -54,6 +58,9 @@ const json = (data, status = 200) =>
 
 /** The watches a record holds: older records kept course codes ("tell me when a section opens"). */
 const watchesOf = (w) => (w.watches ? w.watches : cleanWatches(w.codes ?? []));
+
+/** The changes pushed lately, for the app (it doesn't tell them again). */
+const sentOf = (w) => cleanTold(w?.sent, Date.now());
 
 export class Watcher extends DurableObject {
   async #load() {
@@ -86,22 +93,41 @@ export class Watcher extends DurableObject {
       await this.ctx.storage.deleteAlarm();
       return w;
     }
+    // What became of the last pushes: Firebase or Apple may have refused one after Expo took it.
+    const due = dueTickets(w, Date.now());
+    if (due.length) {
+      const receipts = await getReceipts(due.map((t) => t.id), this.env.EXPO_ACCESS_TOKEN);
+      if (receipts) {
+        const { errors, gone } = applyReceipts(w, receipts, Date.now());
+        if (errors.length) console.log('Receipts', errors.join(','));
+        // The app was removed from the phone: nobody to tell any more.
+        if (gone) {
+          await this.#wipe();
+          return null;
+        }
+      }
+    }
     const read = await this.env.PAGES.get(this.env.PAGES.idFromName(sourceKey(w.source))).read(w.source);
     const now = Date.now();
-    const messages = applyRead(w, read, now);
+    const found = applyRead(w, read, now);
+    // Kept in the record before sending, so a failed send (or a check cut short) is sent again later.
+    const messages = toSend(w, found, now);
     await this.#save(w);
     await this.ctx.storage.setAlarm(now + ((w.failures ?? 0) > SLOW_AFTER ? SLOW_INTERVAL_MS : INTERVAL_MS));
 
     // What happened, without anything about the student: the outcome, sections seen, alerts to send.
-    console.log('Check', w.state, w.state === 'failed' ? w.reason : '', `sections=${w.sections?.length ?? 0}`, `alerts=${messages.length}`);
+    const again = messages.length - found.length;
+    console.log('Check', w.state, w.state === 'failed' ? w.reason : '', `sections=${w.sections?.length ?? 0}`, `alerts=${found.length}`, again ? `again=${again}` : '');
     if (messages.length && w.push) {
-      const sent = await sendPush(w.push, messages, this.env.EXPO_ACCESS_TOKEN);
-      console.log('Push', sent);
+      const push = await sendPush(w.push, messages, this.env.EXPO_ACCESS_TOKEN);
+      console.log('Push', push.result, push.error ?? '', push.tickets.filter((t) => t.error).map((t) => t.error).join(','));
       // The app was removed from the phone: nobody to tell any more.
-      if (sent === 'gone') {
+      if (push.result === 'gone') {
         await this.#wipe();
         return null;
       }
+      afterSend(w, messages, push, Date.now());
+      await this.#save(w);
     }
     return w;
   }
@@ -135,19 +161,27 @@ export class Watcher extends DurableObject {
     if (source && (!w.lastManual || now - w.lastManual >= MANUAL_GAP_MS)) {
       w.lastManual = now;
       const done = await this.#check(w);
-      return done ? { state: done.state, lastRead: done.lastRead ?? null } : { state: 'idle' };
+      return done ? { state: done.state, lastRead: done.lastRead ?? null, sent: sentOf(done) } : { state: 'idle' };
     }
     await this.#save(w);
     if (source && !(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(now + INTERVAL_MS);
-    return { state: w.state, lastRead: w.lastRead ?? null };
+    return { state: w.state, lastRead: w.lastRead ?? null, sent: sentOf(w) };
   }
 
   async status() {
     const w = await this.#load();
-    if (!w) return { state: 'idle', lastRead: null, codes: [] };
+    if (!w) return { state: 'idle', lastRead: null, codes: [], sent: [] };
     w.touched = Date.now();
     await this.#save(w);
-    return { state: w.state, lastRead: w.lastRead ?? null, codes: watchedCodes(watchesOf(w)) };
+    return { state: w.state, lastRead: w.lastRead ?? null, codes: watchedCodes(watchesOf(w)), sent: sentOf(w) };
+  }
+
+  /** The app told the student about these changes itself (it read the page while open): not pushed. */
+  async told(keys) {
+    const w = await this.#load();
+    if (!w) return;
+    w.told = addTold(w.told, keys, Date.now());
+    await this.#save(w);
   }
 
   async stop() {
@@ -199,7 +233,7 @@ export default {
       return withCors((await offeredRoute(url, env)) ?? json({ ok: false, error: 'not-found' }, 404), origin);
     }
     const swap = /^\/v1\/swaps\/([a-z]+)$/.exec(url.pathname);
-    if (request.method !== 'POST' || (!swap && !['/v1/watch', '/v1/status', '/v1/stop'].includes(url.pathname))) {
+    if (request.method !== 'POST' || (!swap && !['/v1/watch', '/v1/status', '/v1/told', '/v1/stop'].includes(url.pathname))) {
       return json({ ok: false, error: 'not-found' }, 404);
     }
 
@@ -231,6 +265,14 @@ export default {
       return json({ ok: true });
     }
     if (url.pathname === '/v1/status') return json({ ok: true, ...(await stub.status()) });
+    if (url.pathname === '/v1/told') {
+      const keys = Array.isArray(body.keys) ? body.keys : null;
+      if (!keys || keys.length > MAX_TOLD_KEYS || !keys.every((k) => typeof k === 'string' && k && k.length <= 400)) {
+        return json({ ok: false, error: 'bad-request' }, 400);
+      }
+      await stub.told(keys);
+      return json({ ok: true });
+    }
 
     // Older apps sent `codes`: course codes, each meaning "tell me when a section opens".
     const raw = Array.isArray(body.watches) ? body.watches : Array.isArray(body.codes) ? body.codes : null;

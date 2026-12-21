@@ -11,6 +11,12 @@
  * with it (section numbers repeat from one term to the next with another state): a course watched
  * since, or a new major or term, is compared with the imported sections instead.
  *
+ * The server reads the page too, also while the app is closed (lib/serverWatch.ts), and pushes what
+ * it finds. A change found here is told unless the server already pushed it since the read it was
+ * found against; the server is then told, so it doesn't push it too. A change the server missed (its
+ * push failed, or it started watching after the change, which this read compares from the import)
+ * is told here, never dropped.
+ *
  * Mounted once in the root layout; renders nothing.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -29,8 +35,19 @@ import {
   setWatchRead,
   setWatchStatus,
 } from '@/lib/sectionAlerts';
-import { CHECK_TIMEOUT_MS, findChanges, sourceKey, WATCH_INTERVAL_MS, watchedCodes, type Watch, type WatchSource } from '@/lib/sectionWatch';
-import { refreshServerStatus, serverIsWatching, syncServerWatch } from '@/lib/serverWatch';
+import {
+  changeKey,
+  CHECK_TIMEOUT_MS,
+  findChanges,
+  sourceKey,
+  toldSince,
+  WATCH_INTERVAL_MS,
+  watchedCodes,
+  type Change,
+  type Watch,
+  type WatchSource,
+} from '@/lib/sectionWatch';
+import { refreshServerStatus, serverSent, syncServerWatch, tellServer } from '@/lib/serverWatch';
 import type { Course } from '@/lib/types';
 import { loadWatchSource, useWatchSource } from '@/lib/watchSource';
 import { useAppData } from '@/store/AppData';
@@ -59,16 +76,38 @@ const readBase = async (): Promise<Base | null> => {
 /**
  * What a new read is compared with: the last read of the same page and term, for the courses it had;
  * the imported sections for a course watched since (so a section that opened since the import is
- * still news), and for every course when the last read was of another page or term.
+ * still news), and for every course when the last read was of another page or term. `imported`: the
+ * courses compared with the import, which holds only the student's own sections of them.
  */
-function previousRead(base: Base | null, key: string, saved: readonly Course[], watches: readonly Watch[]): Course[] {
+function previousRead(
+  base: Base | null,
+  key: string,
+  saved: readonly Course[],
+  watches: readonly Watch[],
+): { courses: Course[]; imported: Set<string> } {
   const codes = new Set(watchedCodes(watches).map(displayCode));
   const last = base?.key === key ? base.courses : [];
   const inBase = new Set(last.map((c) => displayCode(c.code)));
-  return [
-    ...last.filter((c) => codes.has(displayCode(c.code))),
-    ...saved.filter((c) => codes.has(displayCode(c.code)) && !inBase.has(displayCode(c.code))),
-  ];
+  const fromImport = saved.filter((c) => codes.has(displayCode(c.code)) && !inBase.has(displayCode(c.code)));
+  return {
+    courses: [...last.filter((c) => codes.has(displayCode(c.code))), ...fromImport],
+    imported: new Set(fromImport.map((c) => displayCode(c.code))),
+  };
+}
+
+/**
+ * Tells the student the changes the server hasn't pushed since the read each was found against
+ * (`since`: that read's time; 0 for the imported sections, whose time is unknown). What the server
+ * pushed is asked for again first, as it reads the page on its own clock; what is told here, the
+ * server is told, so it doesn't push it too.
+ */
+async function tellNews(changes: readonly Change[], since: (c: Change) => number): Promise<void> {
+  await refreshServerStatus();
+  const pushed = serverSent();
+  const news = changes.filter((c) => !toldSince(pushed, changeKey(c), since(c)));
+  if (news.length === 0) return;
+  await notifySectionChanges(news);
+  void tellServer(news.map(changeKey));
 }
 
 /** The page's sections for the source, or null when it couldn't be read (or showed none). */
@@ -166,10 +205,15 @@ function Watching() {
       }
       const { courses: saved, watches: w } = latest.current;
       const key = sourceKey({ ...s, term: read.term });
-      const changes = findChanges(previousRead(await readBase(), key, saved, w), read.courses, w);
-      // The server watch sends the same news as a push: one notification is enough.
-      if (changes.length && !serverIsWatching()) void notifySectionChanges(changes);
-      if (changes.length) noteLastChange(changes[0]);
+      const last = await readBase();
+      const prev = previousRead(last, key, saved, w);
+      const changes = findChanges(prev.courses, read.courses, w, prev.imported);
+      if (changes.length) {
+        // A course compared with the import: the server can't have pushed it since (0: any time).
+        const since = (c: Change) => (prev.imported.has(displayCode(c.section.code)) ? 0 : (last?.at ?? 0));
+        void tellNews(changes, since);
+        noteLastChange(changes[0]);
+      }
       const codes = new Set(watchedCodes(w).map(displayCode));
       const base: Base = { key, courses: read.courses.filter((c) => codes.has(displayCode(c.code))), at: Date.now() };
       setWatchRead({ sections: base.courses, at: base.at! });
