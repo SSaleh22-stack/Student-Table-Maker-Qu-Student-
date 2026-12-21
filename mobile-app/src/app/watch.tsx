@@ -444,6 +444,16 @@ function WatchCard({ watch, onPress, tourRef }: { watch: Watch; onPress: () => v
           </>
         ) : null}
       </View>
+      {watch.section && one && !missing ? (
+        // Who teaches the section, as the last read of the page shows it (the student's question
+        // behind «تغيّر المدرّس»).
+        <View style={{ flexDirection: row, alignItems: 'center', gap: 6 }}>
+          <Icon name="user" size={13} color={colors.muted} />
+          <AppText size={12} color={one.instructor ? colors.text : colors.muted} numberOfLines={1} style={{ flexShrink: 1 }}>
+            {one.instructor || tr('المدرّس غير محدد', 'No instructor yet')}
+          </AppText>
+        </View>
+      ) : null}
       <View style={{ flexDirection: row }}>
         <Tag label={eventsWords(watch.events)} tone="accent" />
       </View>

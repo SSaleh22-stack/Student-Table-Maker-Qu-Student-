@@ -21,11 +21,14 @@ export class Pages extends DurableObject {
   /** The read in progress, shared by everyone who asks meanwhile */
   #running = null;
 
+  /** The page as read, with `at`: when it was read (a shared read can be up to SHARE_MS old). */
   async read(source) {
     if (this.#last && Date.now() - this.#last.at < SHARE_MS) return this.#last.result;
     this.#running ??= readPage(source, workerFetch)
-      .then((result) => {
-        this.#last = { at: Date.now(), result };
+      .then((read) => {
+        const at = Date.now();
+        const result = { ...read, at };
+        this.#last = { at, result };
         return result;
       })
       .finally(() => {

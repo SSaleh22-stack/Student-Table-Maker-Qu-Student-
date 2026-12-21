@@ -53,6 +53,15 @@ class_name = "Offered"
 tag = "v5"
 new_sqlite_classes = ["Offered"]
 
+# Keeps the Worker's own log lines (Check, Push, Receipts: counts and outcomes, nothing about a student)
+# for a few days, so a notification that never arrived can be traced afterwards. Not the requests
+# themselves (no IP addresses).
+[observability]
+enabled = true
+
+[observability.logs]
+invocation_logs = false
+
 # Keeps the backup's cycle going (it also starts on the first request after a deploy).
 [triggers]
 crons = ["0 */6 * * *"]

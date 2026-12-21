@@ -139,8 +139,15 @@ function happened(prev: Course | undefined, now: Course, courseKnown: boolean): 
  * happened that the student chose). A section counts for its course's bell and for its own.
  * A section is "removed" only while its course is still on the page, so a page that came back
  * short, or a course the portal dropped, doesn't announce every section gone.
+ * `partial`: courses (displayCode) whose `before` holds only some of their sections (the student's
+ * own, from the import), so a section missing from it is not new: only those sections are compared.
  */
-export function findChanges(before: readonly Course[], now: readonly Course[], watches: readonly Watch[]): Change[] {
+export function findChanges(
+  before: readonly Course[],
+  now: readonly Course[],
+  watches: readonly Watch[],
+  partial: Iterable<string> = [],
+): Change[] {
   const courseEvents = new Map<string, Set<WatchEvent>>();
   const sectionEvents = new Map<string, Set<WatchEvent>>();
   for (const w of watches) {
@@ -160,11 +167,12 @@ export function findChanges(before: readonly Course[], now: readonly Course[], w
 
   const old = new Map<string, Course>();
   const knownCourses = new Set<string>();
+  const someOnly = new Set(partial);
   for (const c of before) {
     const code = displayCode(c.code);
     if (!codes.has(code)) continue;
     if (!old.has(watchKey(c))) old.set(watchKey(c), c);
-    knownCourses.add(code);
+    if (!someOnly.has(code)) knownCourses.add(code);
   }
 
   const changes: Change[] = [];
@@ -189,6 +197,49 @@ export function findChanges(before: readonly Course[], now: readonly Course[], w
   }
   return changes;
 }
+
+/**
+ * A change's identity, the same on the phone and on the server: the section, what happened, and its
+ * meetings and instructor after it (as it was, for a removed one). Each side leaves out what the other
+ * already told the student (toldSince).
+ */
+export const changeKey = (c: Change): string => `${watchKey(c.section)}|${c.event}|${signature(c.section)}`;
+
+/** A change one side (the phone or the server) told the student about, and when. */
+export interface Told {
+  key: string;
+  at: number;
+}
+
+/** How long a told change is remembered, and at most how many. */
+export const TOLD_FOR_MS = 14 * 24 * 3600 * 1000;
+export const MAX_TOLD = 60;
+
+/** A told list as saved or sent, checked: the forgotten ones (too old, too many) dropped. */
+export function cleanTold(raw: unknown, now: number): Told[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Told[] = [];
+  for (const t of raw) {
+    if (!t || typeof t !== 'object') continue;
+    const { key, at } = t as { key?: unknown; at?: unknown };
+    if (typeof key !== 'string' || !key || key.length > 400 || typeof at !== 'number' || !Number.isFinite(at)) continue;
+    if (now - at > TOLD_FOR_MS) continue;
+    out.push({ key, at });
+  }
+  return out.slice(-MAX_TOLD);
+}
+
+/** The list with these keys told at `at` (newest last). */
+export const addTold = (list: unknown, keys: readonly string[], at: number): Told[] =>
+  cleanTold([...cleanTold(list, at).filter((t) => !keys.includes(t.key)), ...keys.map((key) => ({ key, at }))], at);
+
+/**
+ * Whether the other side told this change since `since`: the time of the read this side compares
+ * with. A change found between two reads happened after the first, so what was told before it was
+ * an earlier, separate time the same thing happened.
+ */
+export const toldSince = (told: readonly Told[], key: string, since: number): boolean =>
+  told.some((t) => t.key === key && t.at >= since);
 
 /** What changed in a "changed" section: its time, its instructor, or both. */
 export const changedParts = (before: Course | undefined, now: Course): { time: boolean; instructor: boolean } => {
