@@ -9,6 +9,7 @@
 import { hour12 } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
 import { ltr } from '@/lib/rtl';
+import { remainingUntil } from '@/lib/taskRemaining';
 
 /**
  * 'morning' = 8:00 on the task's day (date without time); '1d' with no time = 8:00 the day before;
@@ -369,6 +370,28 @@ export const isOverdue = (task: Task, now: Date = new Date()): boolean => {
   if (task.done) return false;
   const due = dueAt(task);
   return due !== null && due.getTime() < now.getTime();
+};
+
+/** `soon`: under 24 hours away, or due today with no time. */
+export type RemainingTone = 'later' | 'soon' | 'late';
+
+/**
+ * 'يومين' / '3 ساعات' / 'اليوم' / 'متأخرة يومين' ('2 days' / '3 hours' / 'Today' / '2 days late'):
+ * the pill on a task's row (lib/taskRemaining.ts has the counting rule). Null for a finished task
+ * and for one without a date.
+ */
+export const remainingLabel = (task: Task, now: Date = new Date()): { text: string; tone: RemainingTone } | null => {
+  const due = task.done ? null : dueAt(task);
+  if (!due) return null;
+  const left = remainingUntil(due, !!task.time, now);
+  if (left.kind === 'today') return { text: tr('اليوم', 'Today'), tone: 'soon' };
+  if (left.kind === 'late') {
+    if (left.minutes === 0) return { text: tr('متأخرة', 'Overdue'), tone: 'late' };
+    const words = durationWords(left.minutes, true);
+    return { text: tr(`متأخرة ${words}`, `${words} late`), tone: 'late' };
+  }
+  if (left.minutes === 0) return { text: tr('الآن', 'Now'), tone: 'soon' };
+  return { text: durationWords(left.minutes, true), tone: left.minutes >= UNIT_MINUTES.d ? 'later' : 'soon' };
 };
 
 /**

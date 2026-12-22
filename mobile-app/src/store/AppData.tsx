@@ -67,6 +67,8 @@ export interface AppSettings {
    * car too (Android Auto, CarPlay). Off unless the user turns it on (lib/lectureAlerts.ts).
    */
   lectureAlert: boolean;
+  /** Tasks tab: how long is left (or how late it is) at the end of every task's row. On unless turned off. */
+  taskRemaining: boolean;
 }
 
 interface Persisted {
@@ -97,7 +99,7 @@ const initialState: Persisted = {
   chosenIds: [],
   gpa: { scale: 5, prevGpa: '', prevHours: '', grades: {}, manual: [] },
   absence: { studyWeeks: 15, maxPercent: 25, absent: {}, weeklyOverride: {}, manual: [] },
-  settings: { showTodayCard: false, lectureFollowUp: false, lectureAlert: false },
+  settings: { showTodayCard: false, lectureFollowUp: false, lectureAlert: false, taskRemaining: true },
   watches: [],
 };
 

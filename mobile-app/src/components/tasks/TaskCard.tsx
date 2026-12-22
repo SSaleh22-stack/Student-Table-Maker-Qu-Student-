@@ -1,6 +1,8 @@
 /**
  * One row in the tasks list: a round checkbox, the title, and a meta line (time or date, course,
- * repeat). The reminder (or "done") pill sits at the end of the row.
+ * repeat). At the end of the row sits the time left ("2 days", "3 hours", or how late it is), with the
+ * reminder in the meta line. With the time left turned off (More › Settings), or on a task that has
+ * none, the end of the row has the reminder (or "done") pill.
  *
  * A long press starts selecting (the list's multi-select). While selecting, a tap selects or
  * unselects the task, the round "done" checkbox gives way to a square selection box, and the pill
@@ -16,14 +18,23 @@ import { CodeBadge, Tag } from '@/components/ui';
 import { getCourseTheme } from '@/lib/courses';
 import { tr } from '@/lib/i18n';
 import { row } from '@/lib/rtl';
-import { formatTaskDate, formatTime, isOverdue, reminderLabel, repeatLabel, type Task } from '@/lib/tasks';
+import { formatTaskDate, formatTime, isOverdue, reminderLabel, remainingLabel, repeatLabel, type RemainingTone, type Task } from '@/lib/tasks';
 import { colors } from '@/lib/theme';
 import { displayCode } from '@/lib/courseCode';
+
+/** Calm while days are left, amber on the last day, red once late. */
+const REMAINING_COLORS: Record<RemainingTone, { bg: string; fg: string }> = {
+  later: { bg: colors.accentSoft, fg: colors.accentDark },
+  soon: { bg: colors.warningSoft, fg: colors.warning },
+  late: { bg: colors.dangerSoft, fg: colors.danger },
+};
 
 interface TaskCardProps {
   task: Task;
   /** Show the task's date in the meta line (off when the section is already that date) */
   showDate: boolean;
+  /** Show how long is left until the task is due (the setting on the More tab) */
+  showRemaining: boolean;
   now: Date;
   tablet?: boolean;
   onToggle: () => void;
@@ -35,10 +46,24 @@ interface TaskCardProps {
   selected?: boolean;
 }
 
-export function TaskCard({ task, showDate, now, tablet, onToggle, onPress, onLongPress, selecting, selected }: TaskCardProps) {
+export function TaskCard({
+  task,
+  showDate,
+  showRemaining,
+  now,
+  tablet,
+  onToggle,
+  onPress,
+  onLongPress,
+  selecting,
+  selected,
+}: TaskCardProps) {
   const t = (phone: number, tab: number) => (tablet ? tab : phone);
   const overdue = isOverdue(task, now);
   const metaColor = overdue ? colors.danger : colors.faint;
+  const remaining = showRemaining ? remainingLabel(task, now) : null;
+  const reminder =
+    !task.done && task.reminder ? reminderLabel(task.reminder, !!task.time, task.reminderCustom) : null;
 
   // Meta line: "3:00 م" (with the date in front when the section doesn't say it), or the date
   // alone, or "طوال اليوم" for a date with no time.
@@ -64,10 +89,9 @@ export function TaskCard({ task, showDate, now, tablet, onToggle, onPress, onLon
     whenText,
     task.courseCode,
     repeating ? repeatLabel(task.repeat) : '',
-    !task.done && task.reminder
-      ? `${tr('تذكير', 'Reminder')} ${reminderLabel(task.reminder, !!task.time, task.reminderCustom)}`
-      : '',
-    overdue ? tr('متأخرة', 'Overdue') : '',
+    remaining && !overdue ? tr(`المتبقي: ${remaining.text}`, `Time left: ${remaining.text}`) : '',
+    reminder ? `${tr('تذكير', 'Reminder')} ${reminder}` : '',
+    overdue ? (remaining?.text ?? tr('متأخرة', 'Overdue')) : '',
     fromBlackboard ? tr('من Blackboard', 'From Blackboard') : '',
     task.done ? tr('منجزة', 'Done') : '',
   ]
@@ -146,14 +170,26 @@ export function TaskCard({ task, showDate, now, tablet, onToggle, onPress, onLon
       <Checkbox done={task.done} size={t(24, 28)} onPress={onToggle} title={task.title} />
 
       <View style={styles.body}>
-        <AppText
-          size={t(15, 17)}
-          weight="semibold"
-          color={task.done ? colors.faint : colors.text}
-          numberOfLines={2}
-          style={task.done ? styles.strike : undefined}>
-          {task.title}
-        </AppText>
+        {/* The time left shares the title's line only, so the meta line below keeps the full width. */}
+        <View style={[styles.titleRow, { flexDirection: row }]}>
+          <AppText
+            size={t(15, 17)}
+            weight="semibold"
+            color={task.done ? colors.faint : colors.text}
+            numberOfLines={2}
+            style={[styles.title, task.done ? styles.strike : undefined]}>
+            {task.title}
+          </AppText>
+          {remaining ? (
+            <Pill
+              icon="hourglass"
+              label={remaining.text}
+              bg={REMAINING_COLORS[remaining.tone].bg}
+              fg={REMAINING_COLORS[remaining.tone].fg}
+              tablet={tablet}
+            />
+          ) : null}
+        </View>
         {hasMeta ? (
           <View style={[styles.meta, { flexDirection: row }]}>
             {whenIcon ? (
@@ -175,7 +211,15 @@ export function TaskCard({ task, showDate, now, tablet, onToggle, onPress, onLon
                 </AppText>
               </View>
             ) : null}
-            {overdue ? <Tag label={tr('متأخرة', 'Overdue')} tone="danger" /> : null}
+            {remaining && reminder ? (
+              <View style={[styles.metaItem, { flexDirection: row }]}>
+                <Icon name="bell" size={t(13, 15)} color={colors.faint} strokeWidth={2.2} />
+                <AppText size={t(12, 13.5)} color={colors.faint}>
+                  {reminder}
+                </AppText>
+              </View>
+            ) : null}
+            {overdue && !remaining ? <Tag label={tr('متأخرة', 'Overdue')} tone="danger" /> : null}
             {fromBlackboard ? <Tag label="Blackboard" tone="muted" /> : null}
           </View>
         ) : null}
@@ -183,14 +227,8 @@ export function TaskCard({ task, showDate, now, tablet, onToggle, onPress, onLon
 
       {task.done ? (
         <Pill icon="check" label={tr('منجزة', 'Done')} bg={colors.successSoft} fg={colors.success} tablet={tablet} />
-      ) : task.reminder ? (
-        <Pill
-          icon="bell"
-          label={reminderLabel(task.reminder, !!task.time, task.reminderCustom)}
-          bg={colors.accentSoft}
-          fg={colors.accentDark}
-          tablet={tablet}
-        />
+      ) : reminder && !remaining ? (
+        <Pill icon="bell" label={reminder} bg={colors.accentSoft} fg={colors.accentDark} tablet={tablet} />
       ) : null}
     </Pressable>
   );
@@ -273,6 +311,8 @@ const styles = StyleSheet.create({
   cardTablet: { gap: 14, minHeight: 66, paddingHorizontal: 18, paddingVertical: 15, borderRadius: 20 },
   cardSelected: { backgroundColor: colors.accentSoft },
   body: { flex: 1, gap: 4 },
+  titleRow: { alignItems: 'flex-start', gap: 12 },
+  title: { flex: 1 },
   strike: { textDecorationLine: 'line-through' },
   meta: { alignItems: 'center', flexWrap: 'wrap', columnGap: 10, rowGap: 4 },
   metaItem: { alignItems: 'center', gap: 4 },
