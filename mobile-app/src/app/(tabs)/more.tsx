@@ -240,43 +240,48 @@ export default function MoreScreen() {
 
         {/* The next class card is only on the phone home screen (the iPad one has none), and the
             after-lecture notification needs the phone apps (no notifications on web). */}
-        {tablet && Platform.OS === 'web' ? null : (
-          <Group title={tr('الإعدادات', 'Settings')} tourRef={settingsRef}>
-            {tablet ? null : (
-              <ToggleItem
-                icon="sun"
-                title={tr('بطاقة المحاضرة القادمة', 'Next class card')}
-                subtitle={tr('تظهر في أعلى الصفحة الرئيسية', 'Shows at the top of the home screen')}
-                value={settings.showTodayCard}
-                onChange={(on) => setSettings({ showTodayCard: on })}
-              />
-            )}
-            {Platform.OS === 'web' ? null : (
-              <ToggleItem
-                icon="bell"
-                title={tr('اسألني بعد كل محاضرة', 'Ask me after every lecture')}
-                subtitle={tr(
-                  'إشعار عند نهاية المحاضرة: هل هناك ما تضيفه إلى مهامك؟ لا يصل في الإجازات.',
-                  'A notification when a lecture ends: anything to add to your tasks? Not on holidays.',
-                )}
-                value={settings.lectureFollowUp}
-                onChange={(on) => void setLectureNotification('lectureFollowUp', on)}
-              />
-            )}
-            {!lectureAlertEnabled() ? null : (
-              <ToggleItem
-                icon="clock"
-                title={tr('نبّهني قبل كل محاضرة', 'Alert me before every lecture')}
-                subtitle={tr(
-                  'قبلها بـ15 دقيقة، مع القاعة وزر الملاحة. يظهر في السيارة أيضاً. لا يصل في الإجازات.',
-                  '15 minutes before, with the room and a Navigate button. Shows in the car too. Not on holidays.',
-                )}
-                value={settings.lectureAlert}
-                onChange={(on) => void setLectureNotification('lectureAlert', on)}
-              />
-            )}
-          </Group>
-        )}
+        <Group title={tr('الإعدادات', 'Settings')} tourRef={settingsRef}>
+          {tablet ? null : (
+            <ToggleItem
+              icon="sun"
+              title={tr('بطاقة المحاضرة القادمة', 'Next class card')}
+              subtitle={tr('تظهر في أعلى الصفحة الرئيسية', 'Shows at the top of the home screen')}
+              value={settings.showTodayCard}
+              onChange={(on) => setSettings({ showTodayCard: on })}
+            />
+          )}
+          <ToggleItem
+            icon="hourglass"
+            title={tr('الوقت المتبقي للمهام', 'Time left on tasks')}
+            subtitle={tr('يظهر بجانب كل مهمة: يومين، 3 ساعات', 'Shows next to every task: 2 days, 3 hours')}
+            value={settings.taskRemaining}
+            onChange={(on) => setSettings({ taskRemaining: on })}
+          />
+          {Platform.OS === 'web' ? null : (
+            <ToggleItem
+              icon="bell"
+              title={tr('اسألني بعد كل محاضرة', 'Ask me after every lecture')}
+              subtitle={tr(
+                'إشعار عند نهاية المحاضرة: هل هناك ما تضيفه إلى مهامك؟ لا يصل في الإجازات.',
+                'A notification when a lecture ends: anything to add to your tasks? Not on holidays.',
+              )}
+              value={settings.lectureFollowUp}
+              onChange={(on) => void setLectureNotification('lectureFollowUp', on)}
+            />
+          )}
+          {!lectureAlertEnabled() ? null : (
+            <ToggleItem
+              icon="clock"
+              title={tr('نبّهني قبل كل محاضرة', 'Alert me before every lecture')}
+              subtitle={tr(
+                'قبلها بـ15 دقيقة، مع القاعة وزر الملاحة. يظهر في السيارة أيضاً. لا يصل في الإجازات.',
+                '15 minutes before, with the room and a Navigate button. Shows in the car too. Not on holidays.',
+              )}
+              value={settings.lectureAlert}
+              onChange={(on) => void setLectureNotification('lectureAlert', on)}
+            />
+          )}
+        </Group>
 
         <Group title={tr('المساعدة', 'Help')}>
           <Item

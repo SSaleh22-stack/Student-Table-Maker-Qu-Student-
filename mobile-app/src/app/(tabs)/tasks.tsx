@@ -32,6 +32,7 @@ import {
 import { colors, shadow } from '@/lib/theme';
 import { TOUR_TARGETS } from '@/notebook/contracts/tours';
 import { useTourTarget } from '@/notebook/ui/tourTargets';
+import { useAppData } from '@/store/AppData';
 import { useTasks } from '@/store/Tasks';
 
 const TOAST_MS = 5000;
@@ -85,6 +86,7 @@ function confirmDeleteMany(count: number, run: () => void) {
 
 export default function TasksScreen() {
   const { tasks, loaded, toggleDone, deleteTasks, restoreTasks } = useTasks();
+  const { settings } = useAppData();
   const tablet = useIsTablet();
   // Notifications off: the summary says so instead of a next reminder that won't ring.
   const remindersAllowed = useRemindersAllowed();
@@ -317,6 +319,7 @@ export default function TasksScreen() {
                         task={task}
                         now={now}
                         showDate={sectionShowsDate(section, task, now)}
+                        showRemaining={settings.taskRemaining}
                         tablet={tablet}
                         onToggle={() => toggle(task)}
                         onPress={() => (selecting ? togglePick(task) : openTask(task.id))}

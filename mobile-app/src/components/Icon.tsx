@@ -34,6 +34,11 @@ const ICONS = {
   /** Points left: "forward / open" in a right-to-left app. */
   forward: [{ d: 'M15 18l-6-6 6-6' }],
   clock: [{ cx: 12, cy: 12, r: 10 }, { d: 'M12 6v6l4 2' }],
+  hourglass: [
+    { d: 'M5 22h14M5 2h14' },
+    { d: 'M17 22v-4.2a2 2 0 0 0-.6-1.4L12 12l-4.4 4.4a2 2 0 0 0-.6 1.4V22' },
+    { d: 'M7 2v4.2a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2' },
+  ],
   mapPin: [{ d: 'M12 22s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z' }, { cx: 12, cy: 10, r: 2.5 }],
   user: [{ cx: 12, cy: 8, r: 4 }, { d: 'M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1' }],
   fileText: [{ d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }, { d: 'M14 2v6h6M8 13h8M8 17h5' }],
