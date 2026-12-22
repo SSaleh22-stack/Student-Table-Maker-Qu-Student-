@@ -24,9 +24,9 @@ export function showNotebookOnHome(): boolean {
 /**
  * The laser pointer («ليزر») in the editor toolbar (canvas/laser.tsx). Off: no laser button in store
  * builds and over-the-air updates; development builds always show it. JavaScript only, so an update can
- * ship it to older builds too.
+ * ship it to older builds too. Released with the update of 22 December 2026.
  */
-export const NOTEBOOK_LASER_FLAG = false;
+export const NOTEBOOK_LASER_FLAG = true;
 
 export function laserEnabled(): boolean {
   return NOTEBOOK_LASER_FLAG || __DEV__;

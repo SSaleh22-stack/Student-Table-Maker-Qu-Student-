@@ -16,6 +16,51 @@
       "port": 8081
     },
     {
+      "name": "expo-web-videos",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mobile-app",
+        "run",
+        "web",
+        "--",
+        "--port",
+        "8085"
+      ],
+      "port": 8085
+    },
+    {
+      "name": "expo-go-videos",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mobile-app",
+        "run",
+        "start",
+        "--",
+        "--go",
+        "--port",
+        "8086"
+      ],
+      "port": 8086
+    },
+    {
+      "name": "expo-go-videos-lan",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mobile-app",
+        "run",
+        "start",
+        "--",
+        "--go",
+        "--lan",
+        "--port",
+        "8087"
+      ],
+      "port": 8087
+    },
+    {
       "name": "expo-go-ipad",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
@@ -63,6 +108,14 @@
       "port": 7100
     },
     {
+      "name": "phone-view",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/week8/AppData/Local/Temp/claude/s/340838384455/scratchpad/phone-mirror/server.js"
+      ],
+      "port": 7200
+    },
+    {
       "name": "website",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
@@ -107,6 +160,37 @@
         "EXPO_PUBLIC_SECTION_WATCH_URL": "http://127.0.0.1:8799"
       },
       "port": 8083
+    },
+    {
+      "name": "section-watch-worker",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "section-watch-worker",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "8799",
+        "--ip",
+        "127.0.0.1"
+      ],
+      "port": 8799
+    },
+    {
+      "name": "website-build",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "web-app",
+        "run",
+        "preview",
+        "--",
+        "--port",
+        "4181",
+        "--strictPort"
+      ],
+      "port": 4181
     }
   ]
 }
