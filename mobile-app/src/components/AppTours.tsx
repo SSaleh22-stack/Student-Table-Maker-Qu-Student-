@@ -507,9 +507,9 @@ const STUDY_PLAN_STEPS: readonly TourStepDef[] = [
   ),
   step(T.planSearch, ['ابحث في الخطة', 'Search the plan'], ['ابحث باسم المقرر أو رمزه في كل المستويات.', 'Search every level by course name or code.'], { radius: 14 }),
   step(
-    T.planVersion,
-    ['أكثر من خطة', 'More than one plan'],
-    ['لتخصصك أكثر من خطة منشورة. اضغط هنا لاختيار ما يطابق خطتك.', 'Your major has more than one published plan. Tap here to choose the one that matches yours.'],
+    T.planTrack,
+    ['مسارك', 'Your track'],
+    ['لتخصصك أكثر من مسار. اضغط هنا لعرض خطة مسار آخر.', 'Your major has more than one track. Tap here to see another track’s plan.'],
     { radius: 16 },
   ),
 ];

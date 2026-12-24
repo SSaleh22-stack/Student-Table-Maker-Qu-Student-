@@ -1,13 +1,14 @@
 /**
- * A major's study plan for the «الخطة الدراسية» page (app/study-plan.tsx): every version of it the
- * university publishes, with all that is said about each course.
+ * A major's study plan for the «الخطة الدراسية» page (app/study-plan.tsx), with all that the
+ * university says about each course.
  *
  * QU has two sources (./plans.ts), and they can hold different versions of the same plan:
  * - the college website: one version per track, with theory and lab hours and the prerequisites;
  * - stu-gate: the version of each college the major is listed under, with its first term and total
  *   hours, but no prerequisites.
  * A version found in both is shown once, with the website's courses and stu-gate's first term.
- * Two versions of a major are often the same courses over 8 levels or over 12.
+ * Two versions of a major are often the same courses over 8 levels or over 12. The page shows one
+ * plan and no version number (the user's choice, December 2026): see `plansToShow`.
  *
  * stu-gate doesn't say which courses are electives: it lists them all in one of the levels (27
  * courses in History's first). The website does say, so its electives are taken out of stu-gate's
@@ -46,9 +47,9 @@ export interface PlanVersion {
 }
 
 export interface PlanRead {
-  /** The first is the one to show until the student chooses another */
+  /** The major's plan, or one per track for the student to choose from; empty when none is published */
   versions: PlanVersion[];
-  /** False when a source couldn't be read, so a version may be missing */
+  /** False when a source couldn't be read, so the plan may be another version's */
   complete: boolean;
 }
 
@@ -135,11 +136,23 @@ export function mergeQuVersions(tracks: WebsiteTrack[], editions: StuGateEdition
   return [...portal.filter((p) => p.own), ...website.map((v) => ({ v })), ...portal.filter((p) => !p.own)].map((p) => p.v);
 }
 
+/**
+ * What the page keeps of a major's versions: the first, or one per track when the major has several.
+ * stu-gate's version of a major with tracks is often only the part before them (104 of Electrical
+ * Engineering's 160 hours): then the tracks are the plans.
+ */
+export function plansToShow(versions: PlanVersion[]): PlanVersion[] {
+  const tracks = versions.filter((v) => v.track);
+  if (tracks.length < 2) return versions.slice(0, 1);
+  const whole = !versions[0].track && (versions[0].total ?? 0) >= Math.min(...tracks.map((v) => v.total ?? 0));
+  return whole ? versions.slice(0, 1) : tracks;
+}
+
 /** What a failed read means to the student: no answer, or an answer we can't read. */
 const failureOf = (e: unknown): GuestError => (e instanceof GuestError ? e : new GuestError(e instanceof Error && /^http-/.test(e.message) ? 'portal' : 'network'));
 
 /**
- * Every version of a major's plan; an empty list when the university publishes none. Throws a
+ * A major's plan (one per track); an empty list when the university publishes none. Throws a
  * GuestError when nothing was found and a source couldn't be read.
  */
 export async function loadPlanVersions(
@@ -161,7 +174,7 @@ export async function loadPlanVersions(
         courses: e.courses,
       }),
     );
-    return { versions, complete: true };
+    return { versions: plansToShow(versions), complete: true };
   }
   const [website, portal] = await Promise.allSettled([
     programPage(pick.major, degreeLabel, fetchImpl).then((html) => (html === null ? [] : readWebsiteTracks(html))),
@@ -170,5 +183,5 @@ export async function loadPlanVersions(
   const versions = mergeQuVersions(website.status === 'fulfilled' ? website.value : [], portal.status === 'fulfilled' ? portal.value : [], pick);
   const failed = website.status === 'rejected' ? website : portal.status === 'rejected' ? portal : null;
   if (failed && !versions.length) throw failureOf(failed.reason);
-  return { versions, complete: !failed };
+  return { versions: plansToShow(versions), complete: !failed };
 }

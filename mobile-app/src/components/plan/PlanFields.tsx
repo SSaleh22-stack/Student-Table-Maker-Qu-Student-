@@ -1,7 +1,8 @@
 /**
- * The study plan's fields (app/study-plan.tsx, after the university): campus, degree and major, from
- * the no-sign-in import's lists. All start empty and the student picks each. Picking the major already
- * reads its plan, so «عرض الخطة» usually answers at once.
+ * The study plan's fields (app/study-plan.tsx, after the university): degree and major, from the
+ * no-sign-in import's lists. Both start empty and the student picks each. The campus isn't asked for:
+ * a major's plan is the same at all of them (lib/portal/planMajors.ts). Picking the major already reads
+ * its plan, so «عرض الخطة» usually answers at once.
  */
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -12,23 +13,24 @@ import { SafeAreaView } from '@/components/SafeAreaView';
 import { ChosenUniversity } from '@/components/UniversityPicker';
 import { Button, IconButton } from '@/components/ui';
 import { tr } from '@/lib/i18n';
-import { GuestError, type GuestCollege, type GuestFailure, type GuestLists, type GuestMajor, type GuestOption } from '@/lib/portal/guest';
+import { GuestError, type GuestFailure, type GuestLists } from '@/lib/portal/guest';
 import { loadLists, loadMajors } from '@/lib/portal/offered';
+import { readCampuses, type PlanMajors } from '@/lib/portal/planMajors';
 import { loadPlanVersions, type PlanRead } from '@/lib/portal/planVersions';
-import { quLists, quMajors } from '@/lib/portal/quFast';
+import { quPlanDegrees, quPlanMajors } from '@/lib/portal/quFast';
 import { QU_ID, type University } from '@/lib/portal/universities';
 import { row } from '@/lib/rtl';
 import type { StudyPlan } from '@/lib/studyPlan';
 import { colors } from '@/lib/theme';
 
-type Majors = { colleges: GuestCollege[]; majors: GuestMajor[] };
+const COLUMN = 720;
+
 type Load<T> = { kind: 'loading' } | { kind: 'ready'; value: T } | { kind: 'error'; failure: GuestFailure };
 /** An answer, for the pick it was read for (after a newer pick it counts as still loading) */
 type Read<T> = { key: string; load: Load<T> } | null;
 
 const LOADING = { kind: 'loading' } as const;
 const failureOf = (e: unknown): GuestFailure => (e instanceof GuestError ? e.kind : 'portal');
-const labelOf = (list: GuestOption[] | undefined, value: string) => list?.find((o) => o.value === value)?.label ?? '';
 
 /** Runs a read and hands over its answer, unless the screen moved on. */
 function useRead<T>(key: string | null, attempt: number, read: () => Promise<T>): Load<T> | null {
@@ -63,28 +65,31 @@ export function PlanFields({
 }) {
   const isQu = university.id === QU_ID;
   const { width } = useWindowDimensions();
-  // The same column as the plan it leads to (PlanView)
-  const wide = width >= 700 ? styles.wide : null;
-  const [campus, setCampus] = useState('');
+  // One column in the middle on iPad. By padding: a ScrollView's content doesn't center itself in RTL.
+  const column = { paddingHorizontal: Math.max(width >= 700 ? 32 : 16, (width - COLUMN) / 2) };
   const [degree, setDegree] = useState('');
   const [pick, setPick] = useState({ collegeId: '', major: '' });
-  const [sheet, setSheet] = useState<'campus' | 'degree' | 'major' | null>(null);
+  const [sheet, setSheet] = useState<'degree' | 'major' | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   // QU's lists come from the QU Student server's copy first (fast); the others from their portals.
-  const lists = useRead<GuestLists>(university.id, attempt, () => (isQu ? quLists() : loadLists(university)))!;
-  const majorsKey = campus && degree ? `${university.id}|${campus}|${degree}` : null;
-  const majors = useRead<Majors>(majorsKey, attempt, () => (isQu ? quMajors(campus, degree) : loadMajors(university, campus, degree)));
+  const lists = useRead<GuestLists>(university.id, attempt, async () => (isQu ? { campuses: [], degrees: await quPlanDegrees() } : loadLists(university)))!;
+  const majorsKey = degree ? `${university.id}|${degree}` : null;
 
   const ready = lists.kind === 'ready' ? lists.value : null;
+  const majors = useRead<PlanMajors>(majorsKey, attempt, () =>
+    isQu ? quPlanMajors(degree) : readCampuses((ready?.campuses ?? []).map((c) => c.value), (campus) => loadMajors(university, campus, degree)),
+  );
   const majorsHere = majors?.kind === 'ready' ? majors.value : null;
-  const campusLabel = labelOf(ready?.campuses, campus);
-  const degreeLabel = labelOf(ready?.degrees, degree);
+  const degreeLabel = ready?.degrees.find((d) => d.value === degree)?.label ?? '';
   const picked = majorsHere?.majors.find((m) => m.collegeId === pick.collegeId && m.name === pick.major);
   const collegeName = majorsHere?.colleges.find((c) => c.id === pick.collegeId)?.name ?? '';
 
-  const plan = useRead<PlanRead>(picked ? `${majorsKey}|${pick.collegeId}|${pick.major}` : null, attempt, () =>
-    loadPlanVersions(university, { campus, degree, collegeId: pick.collegeId, major: pick.major }, { degreeLabel, collegeName }),
+  // Where the portal lists the major. Null until one is picked, and not read with `!`: the React Compiler
+  // looks at what a callback uses while drawing, before there is a major.
+  const place = picked ? { campus: picked.campus, degree, collegeId: picked.portalCollegeId, major: picked.name } : null;
+  const plan = useRead<PlanRead>(place ? `${majorsKey}|${pick.collegeId}|${pick.major}` : null, attempt, () =>
+    place ? loadPlanVersions(university, place, { degreeLabel, collegeName }) : Promise.reject(new GuestError('portal')),
   );
   const versions = plan?.kind === 'ready' ? plan.value.versions : null;
 
@@ -92,40 +97,38 @@ export function PlanFields({
   const loadingWord = tr('جارٍ التحميل…', 'Loading…');
 
   const show = () => {
-    if (!picked || !versions?.length) return;
+    if (!picked || !place || plan?.kind !== 'ready' || !versions?.length) return;
     onShow({
       uni: university.id,
-      campus,
-      degree,
-      collegeId: pick.collegeId,
-      major: pick.major,
-      campusLabel,
+      ...place,
       degreeLabel,
       collegeName,
       majorLabel: picked.label ?? picked.name,
       versions,
       versionId: null,
-      savedAt: Date.now(),
+      savedAt: plan.value.complete ? Date.now() : 0,
     });
   };
 
   const majorHint = () => {
-    if (!majorsKey) return tr('اختر المقر والدرجة أولًا', 'Choose the campus and degree first');
+    if (!majorsKey) return tr('اختر الدرجة العلمية أولًا', 'Choose the degree first');
     if (!majorsHere) return majors?.kind === 'error' ? tr('اختر التخصص', 'Choose the major') : loadingWord;
-    return majorsHere.majors.length ? tr('اختر التخصص', 'Choose the major') : tr('لا توجد تخصصات لهذا المقر والدرجة', 'No majors for this campus and degree');
+    return majorsHere.majors.length ? tr('اختر التخصص', 'Choose the major') : tr('لا توجد تخصصات لهذه الدرجة', 'No majors for this degree');
   };
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <View style={[styles.top, { flexDirection: row }]}>
-        <IconButton icon="back" label={tr('رجوع', 'Back')} tone="muted" onPress={onBack} />
-        <AppText weight="bold" size={15} align="center" style={{ flex: 1 }} accessibilityRole="header">
-          {tr('الخطة الدراسية', 'Study plan')}
-        </AppText>
-        <View style={{ width: 40 }} />
-      </View>
+    <View style={styles.screen}>
+      <SafeAreaView style={styles.top} edges={['top', 'left', 'right']}>
+        <View style={[styles.topRow, { flexDirection: row }]}>
+          <IconButton icon="back" label={tr('رجوع', 'Back')} tone="muted" onPress={onBack} />
+          <AppText weight="bold" size={15} align="center" style={{ flex: 1 }} accessibilityRole="header">
+            {tr('الخطة الدراسية', 'Study plan')}
+          </AppText>
+          <View style={{ width: 40 }} />
+        </View>
+      </SafeAreaView>
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.body, wide]} keyboardShouldPersistTaps="handled">
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.body, column]} keyboardShouldPersistTaps="handled">
         <AppText size={13.5} color={colors.muted} style={styles.side}>
           {tr('اختر تخصصك لترى خطته الدراسية، بدون تسجيل الدخول.', 'Choose your major to see its study plan, without signing in.')}
         </AppText>
@@ -133,15 +136,6 @@ export function PlanFields({
         <ChosenUniversity university={university} onChange={onChangeUniversity} />
 
         <View style={styles.group}>
-          <Field
-            icon="mapPin"
-            label={tr('المقر', 'Campus')}
-            value={campusLabel || (lists.kind === 'loading' ? loadingWord : tr('اختر المقر', 'Choose the campus'))}
-            placeholder={!campusLabel}
-            disabled={!ready}
-            onPress={() => setSheet('campus')}
-          />
-          <View style={styles.divider} />
           <Field
             icon="layers"
             label={tr('الدرجة العلمية', 'Degree')}
@@ -176,24 +170,13 @@ export function PlanFields({
         )}
       </ScrollView>
 
-      <View style={styles.bottom}>
-        <View style={[styles.actions, wide]}>
+      <SafeAreaView style={styles.bottom} edges={['bottom', 'left', 'right']}>
+        <View style={[styles.actions, column]}>
           {failure ? <Button label={tr('إعادة المحاولة', 'Try again')} icon="refresh" variant="outline" onPress={() => setAttempt((n) => n + 1)} /> : null}
           <Button label={tr('عرض الخطة', 'Show the plan')} icon="book" loading={plan?.kind === 'loading'} disabled={!versions?.length} onPress={show} />
         </View>
-      </View>
+      </SafeAreaView>
 
-      <OptionSheet
-        visible={sheet === 'campus'}
-        title={tr('المقر', 'Campus')}
-        options={ready?.campuses ?? []}
-        value={campus}
-        onPick={(v) => {
-          setCampus(v);
-          setPick({ collegeId: '', major: '' });
-        }}
-        onClose={() => setSheet(null)}
-      />
       <OptionSheet
         visible={sheet === 'degree'}
         title={tr('الدرجة العلمية', 'Degree')}
@@ -214,26 +197,18 @@ export function PlanFields({
         onPick={(m) => setPick({ collegeId: m.collegeId, major: m.name })}
         onClose={() => setSheet(null)}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  top: {
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  body: { padding: 16, gap: 14 },
+  top: { backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
+  topRow: { alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  body: { paddingVertical: 16, gap: 14 },
   side: { paddingHorizontal: 6 },
   group: { borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
   divider: { height: 1, backgroundColor: colors.border },
-  wide: { width: '100%', maxWidth: 860, alignSelf: 'center', paddingHorizontal: 32 },
-  actions: { gap: 8, paddingHorizontal: 16 },
-  bottom: { paddingTop: 12, paddingBottom: 12, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+  actions: { gap: 8, paddingVertical: 12 },
+  bottom: { backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
 });

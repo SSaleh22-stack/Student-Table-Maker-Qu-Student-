@@ -16,7 +16,7 @@ import { tr } from '@/lib/i18n';
 import { PICKER_UNIVERSITIES, universityById, type University } from '@/lib/portal/universities';
 import { pickerOrder, searchUniversities } from '@/lib/portal/universitySearch';
 import { UNIVERSITY_LOGOS } from '@/lib/portal/universityLogos';
-import { row, textStart } from '@/lib/rtl';
+import { inputDir, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 
 /** The university picked last time (its id) */
@@ -110,7 +110,7 @@ export function UniversityPicker({
           onChangeText={setQ}
           placeholder={tr('ابحث باسم الجامعة أو الكلية', 'Search by university or college name')}
           placeholderTextColor={colors.placeholder}
-          style={[styles.searchInput, { textAlign: textStart }]}
+          style={[styles.searchInput, inputDir()]}
           accessibilityLabel={tr('بحث', 'Search')}
           returnKeyType="search"
         />

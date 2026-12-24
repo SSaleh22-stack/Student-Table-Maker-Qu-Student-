@@ -1,7 +1,7 @@
 /**
  * «الخطة الدراسية»: the study plan of the student's major, by level, from the university's public
  * pages (lib/portal/planVersions.ts), with no sign-in. The first visit asks for the university, then
- * the campus, degree and major; the plan is then kept (lib/studyPlanStore.ts) and opens at once until
+ * the degree and major; the plan is then kept (lib/studyPlanStore.ts) and opens at once until
  * «تغيير». To look at only: nothing here is ticked or tracked.
  *
  * A plan kept for more than a week is read again quietly when the page opens; pulling the page down

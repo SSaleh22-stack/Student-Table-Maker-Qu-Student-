@@ -13,6 +13,7 @@ import type { Course } from '../types';
 import { loadBackupCourses, loadBackupDirectory, type BackupDirectory } from './backup.ts';
 import { loadGuestCourses, type GuestCollege, type GuestLists, type GuestMajor, type GuestOption, type GuestPick } from './guest.ts';
 import { loadLists, loadMajors } from './offered.ts';
+import { copyMajors, readCampuses, taughtDegrees, type PlanMajors } from './planMajors.ts';
 import { QU_ID, universityById } from './universities.ts';
 
 const QU = universityById(QU_ID)!;
@@ -71,6 +72,21 @@ export function quMajors(campus: string, degree: string): Promise<QuMajors> {
     majorsCache.set(key, p);
   }
   return p;
+}
+
+/** For the study plan, which doesn't ask for the campus: the degrees that have majors. */
+export async function quPlanDegrees(): Promise<GuestOption[]> {
+  const copy = await loadDirectory();
+  return copy ? taughtDegrees(copy) : (await quLists()).degrees;
+}
+
+/** For the study plan: a degree's majors at every campus. */
+export async function quPlanMajors(degree: string): Promise<PlanMajors> {
+  const copy = await loadDirectory();
+  const kept = copy && copyMajors(copy, degree);
+  if (kept) return kept;
+  const { campuses } = await quLists();
+  return readCampuses(campuses.map((c) => c.value), (campus) => quMajors(campus, degree));
 }
 
 const pickKey = (p: GuestPick) => `${p.campus}|${p.degree}|${p.collegeId}|${p.major}`;

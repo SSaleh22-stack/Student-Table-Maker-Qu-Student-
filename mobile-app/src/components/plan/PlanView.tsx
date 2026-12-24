@@ -1,8 +1,8 @@
 /**
  * The student's study plan by level (app/study-plan.tsx). Each level opens and closes; a tap on a
- * course shows its hours, what it needs first and what it opens. When the university publishes more
- * than one version, the student switches between them from the header; when the versions are tracks,
- * the page asks for the track first.
+ * course shows its hours, what it needs first and what it opens. For a major with tracks the page asks
+ * for the track first, and the header switches between them. On an iPad held sideways the levels are
+ * in two columns, the first half on the reading side.
  */
 import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
@@ -20,8 +20,9 @@ import { isEnglish, tr } from '@/lib/i18n';
 import { ELECTIVES, levelOrder, type PlanDetail } from '@/lib/portal/plans';
 import type { PlanVersion } from '@/lib/portal/planVersions';
 import { QU_ID, universityById } from '@/lib/portal/universities';
-import { ltr, row, textStart } from '@/lib/rtl';
-import { levelCount, needsChoice, opensAfter, planLevels, searchLevels, shownVersion, type StudyPlan } from '@/lib/studyPlan';
+import { useScreenInsets } from '@/lib/insets';
+import { inputDir, ltr, row } from '@/lib/rtl';
+import { opensAfter, planLevels, searchLevels, shownVersion, type PlanLevel, type StudyPlan } from '@/lib/studyPlan';
 import { colors } from '@/lib/theme';
 import { TOUR_TARGETS } from '@/notebook/contracts/tours';
 import { useTourTarget } from '@/notebook/ui/tourTargets';
@@ -34,16 +35,6 @@ const levelTitle = (level: string): string => {
 };
 
 const courseHours = (c: PlanDetail): string | null => (Number(c.hours) > 0 ? hoursLabel(Number(c.hours)) : null);
-
-const versionTitle = (v: PlanVersion): string =>
-  v.number ? tr(`الإصدار ${v.number}`, `Version ${v.number}`) : (v.from ?? tr('الخطة الدراسية', 'Study plan'));
-
-/** "8 مستويات", "12 مستوى" */
-const levelsLabel = (n: number): string => {
-  if (n === 1) return tr('مستوى واحد', '1 level');
-  if (n === 2) return tr('مستويان', '2 levels');
-  return n <= 10 ? tr(`${n} مستويات`, `${n} levels`) : tr(`${n} مستوى`, `${n} levels`);
-};
 
 /** "128 ساعة: 110 إجباري، 18 اختياري" */
 const totalWords = (v: PlanVersion): string => {
@@ -68,7 +59,10 @@ export function PlanView({
   onBack: () => void;
 }) {
   const { width } = useWindowDimensions();
+  const insets = useScreenInsets();
   const wide = width >= 700;
+  const t = (phone: number, tablet: number) => (wide ? tablet : phone);
+  const side = { paddingHorizontal: t(16, 32) };
   const version = shownVersion(plan);
   const levels = useMemo(() => (version ? planLevels(version) : []), [version]);
   const [q, setQ] = useState('');
@@ -77,13 +71,14 @@ export function PlanView({
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [course, setCourse] = useState<PlanDetail | null>(null);
   const [choosing, setChoosing] = useState(false);
-  const versionRef = useTourTarget(TOUR_TARGETS.planVersion);
+  const trackRef = useTourTarget(TOUR_TARGETS.planTrack);
   const searchRef = useTourTarget(TOUR_TARGETS.planSearch);
   const levelRef = useTourTarget(TOUR_TARGETS.planLevel);
 
   const university = universityById(plan.uni)!;
-  const several = plan.versions.length > 1;
-  const tracks = needsChoice(plan.versions);
+  // Two columns once each is as wide as a phone held sideways; one course found stays full width.
+  const half = width >= 1000 && shown.length > 1 ? Math.ceil(shown.length / 2) : shown.length;
+  const columns = [shown.slice(0, half), shown.slice(half)].filter((c) => c.length > 0);
   const toggle = (level: string) =>
     setOpen((s) => {
       const next = new Set(s);
@@ -101,153 +96,148 @@ export function PlanView({
     version?.source === 'stu-gate' && version.prerequisites
       ? tr(`المصدر: بوابة ${university.name} وموقعها`, `Source: ${university.nameEn} portal and website`)
       : version?.source === 'website'
-      ? tr(`المصدر: موقع ${university.name}`, `Source: ${university.nameEn} website`)
-      : tr(`المصدر: بوابة ${university.name}`, `Source: ${university.nameEn} portal`);
-  // The other universities' portals name a plan by its first term. QU's gives a term too, but it
-  // often contradicts the version's number, so it isn't shown.
-  const since = version?.source === 'portal' && version.from ? tr(`خطة ${version.from}`, `Plan of ${version.from}`) : null;
+        ? tr(`المصدر: موقع ${university.name}`, `Source: ${university.nameEn} website`)
+        : tr(`المصدر: بوابة ${university.name}`, `Source: ${university.nameEn} portal`);
+
+  const levelCard = (l: PlanLevel) => {
+    const expanded = searching || open.has(l.level);
+    return (
+      <View key={l.level} ref={l === shown[0] ? levelRef : undefined} collapsable={false} style={styles.level}>
+        <Pressable
+          onPress={() => toggle(l.level)}
+          disabled={searching}
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          style={({ pressed }) => [styles.levelHead, { flexDirection: row, minHeight: t(52, 58) }, expanded && styles.levelHeadOpen, pressed && { opacity: 0.7 }]}>
+          <AppText size={t(14.5, 16)} weight="bold" style={{ flex: 1 }}>
+            {levelTitle(l.level)}
+          </AppText>
+          <AppText size={t(12, 13)} color={colors.muted}>
+            {[coursesLabel(l.courses.length), l.hours && !searching ? hoursLabel(l.hours) : null].filter(Boolean).join(' · ')}
+          </AppText>
+          {searching ? null : <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={18} color={colors.faint} />}
+        </Pressable>
+        {expanded ? l.courses.map((c) => <CourseRow key={c.code} course={c} wide={wide} onPress={() => setCourse(c)} />) : null}
+      </View>
+    );
+  };
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <View style={styles.header}>
-        <View style={{ flexDirection: row, alignItems: 'center', gap: 10 }}>
+    <View style={styles.screen}>
+      <SafeAreaView style={styles.header} edges={['top', 'left', 'right']}>
+        <View style={[styles.headerRow, side, { flexDirection: row }]}>
           <IconButton icon="back" label={tr('رجوع', 'Back')} tone="muted" onPress={onBack} />
           <View style={{ flex: 1 }}>
-            <AppText weight="bold" size={17} numberOfLines={2} accessibilityRole="header">
+            <AppText weight="bold" size={t(17, 20)} numberOfLines={2} accessibilityRole="header">
               {plan.majorLabel}
             </AppText>
-            <AppText size={12} color={colors.muted} numberOfLines={1}>
+            <AppText size={t(12, 13.5)} color={colors.muted} numberOfLines={1}>
               {[tr(university.name, university.nameEn), plan.degreeLabel].filter(Boolean).join(' · ')}
             </AppText>
+            {version ? (
+              <AppText size={t(12, 13.5)} color={colors.muted}>
+                {totalWords(version)}
+              </AppText>
+            ) : null}
           </View>
-          <Pressable onPress={onChange} accessibilityRole="button" accessibilityLabel={tr('تغيير التخصص', 'Change the major')} hitSlop={10}>
-            <AppText size={13} weight="semibold" color={colors.accent}>
+          <Pressable onPress={onChange} accessibilityRole="button" accessibilityLabel={tr('تغيير التخصص', 'Change the major')} hitSlop={12}>
+            <AppText size={t(13, 14.5)} weight="semibold" color={colors.accent}>
               {tr('تغيير', 'Change')}
             </AppText>
           </Pressable>
         </View>
-        {version ? (
-          <View style={[styles.facts, { flexDirection: row }]}>
-            {several ? (
-              <View ref={versionRef} collapsable={false} style={{ flexShrink: 1 }}>
-                <Pressable
-                  onPress={() => setChoosing(true)}
-                  accessibilityRole="button"
-                  accessibilityHint={tr('لاختيار إصدار آخر', 'Choose another version')}
-                  hitSlop={6}
-                  style={({ pressed }) => [styles.version, { flexDirection: row }, pressed && { opacity: 0.7 }]}>
-                  <AppText size={12.5} weight="semibold" color={colors.accentDark} style={{ flexShrink: 1 }}>
-                    {version.track ? `${version.track} · ${versionTitle(version)}` : versionTitle(version)}
-                  </AppText>
-                  <Icon name="chevronDown" size={15} color={colors.accentDark} />
-                </Pressable>
-              </View>
-            ) : version.number ? (
-              <View style={styles.version}>
-                <AppText size={12.5} weight="semibold" color={colors.accentDark}>
-                  {versionTitle(version)}
+        {version?.track ? (
+          <View style={[styles.trackRow, side, { flexDirection: row }]}>
+            <View ref={trackRef} collapsable={false} style={{ flexShrink: 1 }}>
+              <Pressable
+                onPress={() => setChoosing(true)}
+                accessibilityRole="button"
+                accessibilityHint={tr('لاختيار مسار آخر', 'Choose another track')}
+                hitSlop={6}
+                style={({ pressed }) => [styles.track, { flexDirection: row }, pressed && { opacity: 0.7 }]}>
+                <AppText size={t(12.5, 13.5)} weight="semibold" color={colors.accentDark} style={{ flexShrink: 1 }}>
+                  {version.track}
                 </AppText>
-              </View>
-            ) : null}
-            <AppText size={12} color={colors.muted}>
-              {totalWords(version)}
-            </AppText>
+                <Icon name="chevronDown" size={15} color={colors.accentDark} />
+              </Pressable>
+            </View>
           </View>
         ) : null}
-      </View>
+      </SafeAreaView>
 
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={[styles.body, wide && styles.bodyWide]}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}>
-        {!version ? (
-          <>
-            <AppText size={14} weight="semibold" style={{ paddingHorizontal: 6 }}>
-              {tr('لهذا التخصص أكثر من خطة. اختر خطتك:', 'This major has more than one plan. Choose yours:')}
-            </AppText>
-            <VersionList versions={plan.versions} value={null} onPick={choose} />
-          </>
-        ) : (
-          <>
-            <View ref={searchRef} collapsable={false} style={[styles.search, { flexDirection: row }]}>
-              <Icon name="search" size={18} color={colors.faint} />
-              <TextInput
-                value={q}
-                onChangeText={setQ}
-                placeholder={tr('ابحث باسم المقرر أو رمزه', 'Search by course name or code')}
-                placeholderTextColor={colors.placeholder}
-                style={[styles.searchInput, { textAlign: textStart }]}
-                accessibilityLabel={tr('بحث', 'Search')}
-                returnKeyType="search"
-              />
-              {q ? <IconButton icon="x" label={tr('مسح البحث', 'Clear the search')} tone="muted" onPress={() => setQ('')} /> : null}
-            </View>
-            {version.mixedElectives ? (
+      <SafeAreaView style={{ flex: 1 }} edges={['left', 'right']}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={[styles.body, side, { paddingBottom: 32 + insets.bottom }]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}>
+          {!version ? (
+            <>
+              <AppText size={14} weight="semibold" style={{ paddingHorizontal: 6 }}>
+                {tr('لهذا التخصص أكثر من مسار. اختر مسارك:', 'This major has more than one track. Choose yours:')}
+              </AppText>
+              <TrackList tracks={plan.versions} value={null} onPick={choose} />
+            </>
+          ) : (
+            <>
+              <View ref={searchRef} collapsable={false} style={[styles.search, { flexDirection: row }]}>
+                <Icon name="search" size={18} color={colors.faint} />
+                <TextInput
+                  value={q}
+                  onChangeText={setQ}
+                  placeholder={tr('ابحث باسم المقرر أو رمزه', 'Search by course name or code')}
+                  placeholderTextColor={colors.placeholder}
+                  style={[styles.searchInput, { fontSize: t(14, 15) }, inputDir()]}
+                  accessibilityLabel={tr('بحث', 'Search')}
+                  returnKeyType="search"
+                />
+                {q ? <IconButton icon="x" label={tr('مسح البحث', 'Clear the search')} tone="muted" onPress={() => setQ('')} /> : null}
+              </View>
+              {version.mixedElectives ? (
+                <View style={[styles.note, styles.noteBox, { flexDirection: row }]}>
+                  <Icon name="info" size={16} color={colors.muted} />
+                  <AppText size={12.5} color={colors.muted} style={{ flex: 1 }}>
+                    {tr(
+                      'تدرج البوابة المقررات الاختيارية ضمن المستويات بلا تمييز، فقد ترى في بعضها مقررات أكثر مما ستدرسه.',
+                      'The portal lists electives inside the levels without marking them, so some levels show more courses than you will take.',
+                    )}
+                  </AppText>
+                </View>
+              ) : null}
+              {shown.length === 0 ? (
+                <AppText size={13} color={colors.muted} align="center" style={{ paddingVertical: 24 }}>
+                  {tr('لا يوجد مقرر بهذا الاسم أو الرمز', 'No course by that name or code')}
+                </AppText>
+              ) : null}
+              <View style={{ flexDirection: row, alignItems: 'flex-start', gap: 16 }}>
+                {columns.map((list, i) => (
+                  <View key={i} style={styles.column}>
+                    {list.map(levelCard)}
+                  </View>
+                ))}
+              </View>
               <View style={[styles.note, { flexDirection: row }]}>
                 <Icon name="info" size={16} color={colors.muted} />
-                <AppText size={12.5} color={colors.muted} style={{ flex: 1 }}>
-                  {tr(
-                    'تدرج البوابة المقررات الاختيارية ضمن المستويات بلا تمييز، فقد ترى في بعضها مقررات أكثر مما ستدرسه.',
-                    'The portal lists electives inside the levels without marking them, so some levels show more courses than you will take.',
-                  )}
-                </AppText>
-              </View>
-            ) : null}
-            {shown.length === 0 ? (
-              <AppText size={13} color={colors.muted} align="center" style={{ paddingVertical: 24 }}>
-                {tr('لا يوجد مقرر بهذا الاسم أو الرمز', 'No course by that name or code')}
-              </AppText>
-            ) : null}
-            {shown.map((l, i) => {
-              const expanded = searching || open.has(l.level);
-              return (
-                <View key={l.level} ref={i === 0 ? levelRef : undefined} collapsable={false} style={styles.level}>
-                  <Pressable
-                    onPress={() => toggle(l.level)}
-                    disabled={searching}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded }}
-                    style={({ pressed }) => [styles.levelHead, { flexDirection: row }, pressed && { opacity: 0.7 }]}>
-                    <AppText size={14} weight="bold" style={{ flex: 1 }}>
-                      {levelTitle(l.level)}
-                    </AppText>
-                    <AppText size={12} color={colors.muted}>
-                      {[coursesLabel(l.courses.length), l.hours && !searching ? hoursLabel(l.hours) : null].filter(Boolean).join(' · ')}
-                    </AppText>
-                    {searching ? null : <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={18} color={colors.faint} />}
-                  </Pressable>
-                  {expanded ? l.courses.map((c) => <CourseRow key={c.code} course={c} onPress={() => setCourse(c)} />) : null}
+                <View style={{ flex: 1, gap: 2 }}>
+                  <AppText size={12.5} color={colors.muted}>
+                    {tr(`قد تختلف خطتك عن هذه إن التحقت في سنة أخرى. قارنها بخطتك في ${portal}.`, `Your own plan can differ if you joined in another year. Compare it with your plan in ${portal}.`)}
+                  </AppText>
+                  <AppText size={12} color={colors.faint}>
+                    {[sourceWords, plan.savedAt ? tr(`آخر تحديث ${arabicDate(new Date(plan.savedAt))}`, `Last updated ${arabicDate(new Date(plan.savedAt))}`) : null]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </AppText>
                 </View>
-              );
-            })}
-            <View style={[styles.note, { flexDirection: row }]}>
-              <Icon name="info" size={16} color={colors.muted} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <AppText size={12.5} color={colors.muted}>
-                  {tr(`قد تختلف خطتك عن هذه إن التحقت في سنة أخرى. قارنها بخطتك في ${portal}.`, `Your own plan can differ if you joined in another year. Compare it with your plan in ${portal}.`)}
-                </AppText>
-                <AppText size={12} color={colors.faint}>
-                  {[sourceWords, since, plan.savedAt ? tr(`آخر تحديث ${arabicDate(new Date(plan.savedAt))}`, `Last updated ${arabicDate(new Date(plan.savedAt))}`) : null]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </AppText>
               </View>
-            </View>
-          </>
-        )}
-      </ScrollView>
+            </>
+          )}
+        </ScrollView>
+      </SafeAreaView>
 
-      <PickerSheet
-        visible={choosing}
-        title={tracks ? tr('المسار والإصدار', 'Track and version') : tr('إصدار الخطة', 'Plan version')}
-        onClose={() => setChoosing(false)}
-        closeLabel={tr('إغلاق', 'Close')}>
-        <View style={{ gap: 12, paddingBottom: 8 }}>
-          <AppText size={13} color={colors.muted}>
-            {tr(`لا نعرف أي إصدار يخصك، فقارنه بخطتك في ${portal}.`, `We can’t tell which version is yours, so compare it with your plan in ${portal}.`)}
-          </AppText>
-          <VersionList versions={plan.versions} value={version?.id ?? null} onPick={choose} />
+      <PickerSheet visible={choosing} title={tr('المسار', 'Track')} onClose={() => setChoosing(false)} closeLabel={tr('إغلاق', 'Close')}>
+        <View style={{ paddingBottom: 8 }}>
+          <TrackList tracks={plan.versions} value={version?.id ?? null} onPick={choose} />
         </View>
       </PickerSheet>
       {version ? (
@@ -256,13 +246,13 @@ export function PlanView({
         </PickerSheet>
       ) : null}
       {version ? <FeatureTour name="studyPlan" /> : null}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const codeOf = (code: string) => ltr(displayCode(code));
 
-function CourseRow({ course, onPress }: { course: PlanDetail; onPress: () => void }) {
+function CourseRow({ course, wide, onPress }: { course: PlanDetail; wide: boolean; onPress: () => void }) {
   const needs = course.requires?.map(codeOf).join(tr('، ', ', '));
   const detail = [courseHours(course), needs ? tr(`يتطلب ${needs}`, `Needs ${needs}`) : null].filter(Boolean).join(' · ');
   return (
@@ -272,11 +262,11 @@ function CourseRow({ course, onPress }: { course: PlanDetail; onPress: () => voi
       accessibilityLabel={[course.name, displayCode(course.code), detail].filter(Boolean).join('، ')}
       style={({ pressed }) => [styles.course, { flexDirection: row }, pressed && { backgroundColor: colors.surfaceMuted }]}>
       <View style={{ flex: 1 }}>
-        <AppText size={14} weight="medium">
+        <AppText size={wide ? 15 : 14} weight="medium">
           {course.name}
         </AppText>
         {detail ? (
-          <AppText size={12} color={colors.muted}>
+          <AppText size={wide ? 13 : 12} color={colors.muted}>
             {detail}
           </AppText>
         ) : null}
@@ -362,17 +352,11 @@ function LinkedCourse({ code, name, onPress }: { code: string; name?: string; on
   );
 }
 
-function VersionList({ versions, value, onPick }: { versions: PlanVersion[]; value: string | null; onPick: (id: string) => void }) {
+function TrackList({ tracks, value, onPick }: { tracks: PlanVersion[]; value: string | null; onPick: (id: string) => void }) {
   return (
     <View style={{ gap: 10 }} accessibilityRole="radiogroup">
-      {versions.map((v) => {
+      {tracks.map((v) => {
         const selected = v.id === value;
-        const detail = [
-          v.track ? versionTitle(v) : null,
-          v.college ? tr(`كلية ${v.college.replace(/^كلية\s+/, '')}`, v.college) : null,
-          levelsLabel(levelCount(v)),
-          v.total ? hoursLabel(v.total) : null,
-        ].filter(Boolean);
         return (
           <Pressable
             key={v.id}
@@ -382,10 +366,10 @@ function VersionList({ versions, value, onPick }: { versions: PlanVersion[]; val
             style={({ pressed }) => [styles.option, { flexDirection: row }, selected && styles.optionOn, pressed && { opacity: 0.7 }]}>
             <View style={{ flex: 1, gap: 2 }}>
               <AppText size={14.5} weight="semibold">
-                {v.track ?? versionTitle(v)}
+                {v.track}
               </AppText>
               <AppText size={12} color={colors.muted}>
-                {detail.join(' · ')}
+                {totalWords(v)}
               </AppText>
             </View>
             <View style={[styles.radio, selected && styles.radioOn]}>{selected ? <Icon name="check" size={14} color="#FFFFFF" strokeWidth={3} /> : null}</View>
@@ -398,14 +382,13 @@ function VersionList({ versions, value, onPick }: { versions: PlanVersion[]; val
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  header: { gap: 10, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 12, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
-  facts: { alignItems: 'center', gap: 10, flexWrap: 'wrap', paddingHorizontal: 4 },
-  version: {
+  header: { backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
+  headerRow: { alignItems: 'center', gap: 12, paddingTop: 8, paddingBottom: 12 },
+  trackRow: { paddingBottom: 12 },
+  track: {
     alignItems: 'center',
     gap: 5,
-    flexShrink: 1,
     minHeight: 32,
-    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 16,
@@ -413,14 +396,16 @@ const styles = StyleSheet.create({
     borderColor: colors.accentBorder,
     backgroundColor: colors.accentTint,
   },
-  body: { padding: 16, gap: 12, paddingBottom: 32 },
-  bodyWide: { width: '100%', maxWidth: 860, alignSelf: 'center', paddingHorizontal: 32 },
+  body: { paddingTop: 16, gap: 12 },
+  column: { flex: 1, gap: 12 },
   search: { alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, minHeight: 46 },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.text, fontFamily: 'IBMPlexSansArabic_400Regular' },
   level: { borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, overflow: 'hidden' },
-  levelHead: { alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: colors.surfaceMuted },
+  levelHead: { alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10 },
+  levelHeadOpen: { backgroundColor: colors.surfaceMuted },
   course: { alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 11, borderTopWidth: 1, borderTopColor: colors.divider },
-  note: { gap: 8, padding: 12, borderRadius: 14, backgroundColor: colors.surfaceMuted, alignItems: 'flex-start' },
+  note: { gap: 8, paddingHorizontal: 6, paddingVertical: 4, alignItems: 'flex-start' },
+  noteBox: { padding: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   stat: { flex: 1, paddingVertical: 10, borderRadius: 14, backgroundColor: colors.surfaceMuted },
   linked: { alignItems: 'center', gap: 10, minHeight: 44, paddingVertical: 6 },
   option: { alignItems: 'center', gap: 10, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },

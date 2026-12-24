@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { loadPlanVersions, mergeQuVersions, trackLabel, type PlanVersion } from '../../src/lib/portal/planVersions.ts';
+import { loadPlanVersions, mergeQuVersions, plansToShow, trackLabel, type PlanVersion } from '../../src/lib/portal/planVersions.ts';
 import { ELECTIVES, readPlanRows, readWebsiteTracks, type PlanCourse, type StuGateEdition, type WebsiteTrack } from '../../src/lib/portal/plans.ts';
 import { PLAN_UNIVERSITIES, QU_ID, universityById } from '../../src/lib/portal/universities.ts';
-import { cleanStudyPlan, levelCount, needsChoice, opensAfter, planLevels, searchLevels, shownVersion } from '../../src/lib/studyPlan.ts';
+import { cleanStudyPlan, opensAfter, planLevels, searchLevels, shownVersion } from '../../src/lib/studyPlan.ts';
 
 const course = (code: string, level = 'المستوى الأول', more: object = {}): PlanCourse => ({ code, name: code, hours: '3', level, ...more });
 const track = (name: string, version: string, courses = [course('CS101')]): WebsiteTrack => ({ name, version, total: 128, required: 110, elective: 18, courses });
@@ -77,7 +77,6 @@ describe('QU’s two sources in one list', () => {
     const both = mergeQuVersions(tracks, [], { major: 'هندسة كهربائية', collegeId: '' });
     assert.deepEqual(both.map((v) => v.track), ['مسار هندسة القوى الكهربائية', 'مسار هندسة الإلكترونيات والاتصالات']);
     assert.equal(new Set(both.map((v) => v.id)).size, 2);
-    assert.equal(needsChoice(both), true);
     assert.equal(shownVersion({ versions: both, versionId: null }), null);
     assert.equal(shownVersion({ versions: both, versionId: both[1].id }), both[1]);
   });
@@ -103,6 +102,22 @@ describe('QU’s two sources in one list', () => {
   test('a course the website doesn’t have: nothing is said about prerequisites', () => {
     const [v] = mergeQuVersions([track('التاريخ', '371')], [edition(441, 'new', { courses: [course('CS101'), course('X999')] })], { major: 'التاريخ', collegeId: 'new' });
     assert.equal(v.prerequisites, false);
+  });
+
+  test('one plan for a major with two versions: the one of the student’s college', () => {
+    const tracks = [track('التاريخ', '371')];
+    const plan = (collegeId: string) => plansToShow(mergeQuVersions(tracks, [edition(441, 'new')], { major: 'التاريخ', collegeId })).map((v) => v.number);
+    assert.deepEqual(plan('new'), ['441']);
+    assert.deepEqual(plan('old'), ['371']);
+    assert.deepEqual(plansToShow([]), []);
+  });
+
+  test('tracks: each is kept, without stu-gate’s part before them', () => {
+    const tracks = [track('هندسة كهربائية – مسار القوى', '341'), track('هندسة كهربائية – مسار الإلكترونيات', '341')];
+    const plans = (hours: number) => plansToShow(mergeQuVersions(tracks, [edition(441, 'e', { hours })], { major: 'هندسة كهربائية', collegeId: 'e' })).map((v) => v.track ?? v.number);
+    assert.deepEqual(plans(104), ['مسار القوى', 'مسار الإلكترونيات']);
+    // A whole plan there is the major's own.
+    assert.deepEqual(plans(139), ['441']);
   });
 
   test('a track’s label', () => {
@@ -151,9 +166,6 @@ describe('what the page shows', () => {
     assert.deepEqual(opensAfter(courses, 'IC101'), []);
   });
 
-  test('a version’s levels, the electives aside', () => {
-    assert.equal(levelCount(mergeQuVersions([track('علوم الحاسب', '381', courses)], [], { major: 'علوم الحاسب', collegeId: '' })[0]), 2);
-  });
 });
 
 describe('the plan kept on the phone', () => {
@@ -173,8 +185,14 @@ describe('the plan kept on the phone', () => {
     }
   });
 
-  test('a version that is gone after a new read falls back to the first', () => {
+  test('a plan that changed after a new read is shown, whatever was chosen before', () => {
     assert.equal(shownVersion({ versions, versionId: 'website:999::' }), versions[0]);
+  });
+
+  test('two versions kept by an earlier build become one', () => {
+    const two = mergeQuVersions([track('التاريخ', '371')], [edition(441, 'new')], { major: 'التاريخ', collegeId: 'new' });
+    const p = cleanStudyPlan({ ...saved, versions: two, versionId: two[1].id })!;
+    assert.deepEqual([p.versions.length, shownVersion(p)?.number], [1, '441']);
   });
 });
 

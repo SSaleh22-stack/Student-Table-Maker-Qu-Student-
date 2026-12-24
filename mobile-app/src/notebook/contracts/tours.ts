@@ -76,7 +76,7 @@ export const TOUR_TARGETS = {
   calHero: 'cal.hero',
   calClosing: 'cal.closing',
   calUpcoming: 'cal.upcoming',
-  planVersion: 'plan.version',
+  planTrack: 'plan.track',
   planSearch: 'plan.search',
   planLevel: 'plan.level',
   sumStats: 'sum.stats',
