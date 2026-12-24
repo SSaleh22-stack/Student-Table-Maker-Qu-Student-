@@ -67,12 +67,15 @@ export function UniversityPicker({
   onPick,
   remember = true,
   current,
+  universities = PICKER_UNIVERSITIES,
 }: {
   onPick: (university: University) => void;
   /** Keep the pick as the import's «آخر استخدام» (the calendar keeps its own choice instead) */
   remember?: boolean;
   /** Marked «الحالية» instead of the import's last pick (the calendar's chosen university) */
   current?: string | null;
+  /** The ones to choose from (the study plan has fewer than the import) */
+  universities?: University[];
 }) {
   const [importLast, setImportLast] = useState<string | null>(null);
   const last = current !== undefined ? current : importLast;
@@ -84,7 +87,7 @@ export function UniversityPicker({
   }, [current]);
 
   const query = q.trim();
-  const shown = useMemo(() => searchUniversities(pickerOrder(PICKER_UNIVERSITIES, last), query), [last, query]);
+  const shown = useMemo(() => searchUniversities(pickerOrder(universities, last), query), [universities, last, query]);
 
   const columns = width >= 680 ? 4 : width >= 480 ? 3 : 2;
   const tileWidth = width ? Math.floor((width - GAP * (columns - 1)) / columns) : 0;

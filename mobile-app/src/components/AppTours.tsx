@@ -9,7 +9,7 @@
  * - builder and builderResults (اقترح لي جدولاً)
  * - watch (the list) and watchPick (choosing what to watch)
  * - swap, swapAdd, swapMine (تبديل الشعب)
- * - gpa, absence, calendar, summary, export, addCourse, qeeem, reviews, blackboard, tutorials, more
+ * - gpa, absence, calendar, studyPlan, summary, export, addCourse, qeeem, reviews, blackboard, tutorials, more
  *
  * A screen renders <FeatureTour name=… /> where its targets are on screen (after its data has
  * loaded), and marks the targets with useTourTarget(TOUR_TARGETS.…). Steps whose target is not on
@@ -496,6 +496,24 @@ const CALENDAR_STEPS: readonly TourStepDef[] = [
   ),
 ];
 
+const STUDY_PLAN_STEPS: readonly TourStepDef[] = [
+  step(
+    T.planLevel,
+    ['خطتك حسب المستوى', 'Your plan by level'],
+    [
+      'اضغط على المستوى لترى مقرراته، ثم على أي مقرر لترى ساعاته ومتطلبه السابق والمقررات التي يفتحها.',
+      'Tap a level to see its courses, then any course for its hours, what it needs first and what it opens.',
+    ],
+  ),
+  step(T.planSearch, ['ابحث في الخطة', 'Search the plan'], ['ابحث باسم المقرر أو رمزه في كل المستويات.', 'Search every level by course name or code.'], { radius: 14 }),
+  step(
+    T.planVersion,
+    ['أكثر من خطة', 'More than one plan'],
+    ['لتخصصك أكثر من خطة منشورة. اضغط هنا لاختيار ما يطابق خطتك.', 'Your major has more than one published plan. Tap here to choose the one that matches yours.'],
+    { radius: 16 },
+  ),
+];
+
 const SUMMARY_STEPS: readonly TourStepDef[] = [
   step(T.sumStats, ['جدولك بالأرقام', 'Your timetable in numbers'], ['عدد المقررات والساعات المعتمدة والتعارضات.', 'Courses, credit hours and clashes.']),
   step(T.sumList, ['كل مقرر', 'Every course'], ['الشعبة والمواعيد والقاعة وفترة الاختبار لكل مقرر.', 'Each course’s section, times, room and exam period.']),
@@ -627,6 +645,7 @@ const STEPS: Record<AppTourName, readonly TourStepDef[]> = {
   gpa: GPA_STEPS,
   absence: ABSENCE_STEPS,
   calendar: CALENDAR_STEPS,
+  studyPlan: STUDY_PLAN_STEPS,
   summary: SUMMARY_STEPS,
   export: EXPORT_STEPS,
   addCourse: ADD_COURSE_STEPS,

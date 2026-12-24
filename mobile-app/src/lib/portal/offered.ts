@@ -14,7 +14,7 @@ import type { University } from './universities.ts';
 const RETRY_AFTER_MS = 700;
 
 /** Runs a read again once when the portal answered with something unreadable. */
-async function twice<T>(read: () => Promise<T>): Promise<T> {
+export async function twice<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read();
   } catch (e) {
