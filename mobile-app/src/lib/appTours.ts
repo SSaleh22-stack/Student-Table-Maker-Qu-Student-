@@ -32,6 +32,7 @@ export const APP_TOURS = [
   'gpa',
   'absence',
   'calendar',
+  'studyPlan',
   'summary',
   'export',
   'addCourse',

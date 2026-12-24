@@ -108,6 +108,15 @@ export const HIDDEN_UNIVERSITIES = new Set([
 /** The universities the import's picker offers. */
 export const PICKER_UNIVERSITIES: University[] = UNIVERSITIES.filter((u) => !HIDDEN_UNIVERSITIES.has(u.id));
 
+/**
+ * The universities whose study plans the app shows («الخطة الدراسية», app/study-plan.tsx): those of
+ * the picker whose public plans page guests can read (checked 24 December 2026). Left out: King Saud
+ * (its plans page is closed to guests), Prince Sattam (open, but almost every major is empty) and
+ * Al Baha (Banner, not looked at).
+ */
+const WITH_PLANS = new Set([QU_ID, 'iu', 'psu', 'fayha']);
+export const PLAN_UNIVERSITIES: University[] = PICKER_UNIVERSITIES.filter((u) => WITH_PLANS.has(u.id));
+
 export const universityById = (id: string): University | undefined => UNIVERSITIES.find((u) => u.id === id);
 
 /**

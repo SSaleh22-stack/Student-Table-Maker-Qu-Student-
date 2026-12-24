@@ -42,7 +42,7 @@ import { loadCourses, loadLists, loadMajorPlan, loadMajors } from '@/lib/portal/
 import { normalizeName, planCode, type Plan } from '@/lib/portal/plans';
 import { QU_ID, type University } from '@/lib/portal/universities';
 import { durationWords, formatTaskDate, formatTime, todayKey } from '@/lib/tasks';
-import { row, textStart } from '@/lib/rtl';
+import { inputDir, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 import type { Course } from '@/lib/types';
 import { TOUR_TARGETS } from '@/notebook/contracts/tours';
@@ -909,7 +909,7 @@ function MajorList({
           onChangeText={setQ}
           placeholder={tr('ابحث عن كلية أو تخصص', 'Search for a college or major')}
           placeholderTextColor={colors.placeholder}
-          style={[styles.searchInput, { textAlign: textStart }]}
+          style={[styles.searchInput, inputDir()]}
           accessibilityLabel={tr('بحث', 'Search')}
           returnKeyType="search"
         />

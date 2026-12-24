@@ -370,6 +370,8 @@ export interface PlanPart {
   edition: string;
   category: string;
   elective: boolean;
+  /** The hours the student takes from this part */
+  hours?: number;
   /** What to post to open it */
   fields: Record<string, string>;
   link: string;
@@ -388,7 +390,7 @@ export function readPlanParts(form: string): PlanPart[] {
       if (name) fields[name] = i[0].match(/\bvalue="([^"]*)"/)?.[1] ?? '';
     }
     const text = cells.map((c) => textOf(c.replace(/<script\b[\s\S]*?<\/script>/gi, '')));
-    parts.push({ edition: text[2], category: text[5], elective: /اختيار|إختيار|elective|optional/i.test(text[6]), fields, link });
+    parts.push({ edition: text[2], category: text[5], elective: /اختيار|إختيار|elective|optional/i.test(text[6]), hours: Number(text[3]) || undefined, fields, link });
   }
   return parts;
 }
@@ -615,32 +617,95 @@ export async function loadClassicPlan(
   }
 }
 
-async function readPlan(visit: Visit, base: string, pick: { campus: string; degree: string; major: string; collegeName: string }): Promise<Plan | null> {
+/** One edition of a plan, with the hours of its parts added up. */
+export interface ClassicEdition {
+  /** The plan's first term, as the portal writes it */
+  from: string;
+  required: number;
+  elective: number;
+  courses: PlanCourse[];
+}
+
+/** At most this many editions of a plan are read (each part of each is two requests). */
+const MAX_EDITIONS = 3;
+
+/**
+ * Every edition of a major's plan on the portal's public plans page, newest first (nearly always
+ * one); none when the major has no plan there. Throws when the page can't be read, unlike
+ * loadClassicPlan.
+ */
+export async function loadClassicEditions(
+  base: string,
+  pick: { campus: string; degree: string; major: string; collegeName: string },
+  fetchImpl: Fetch = fetch,
+): Promise<ClassicEdition[]> {
+  return portalOf(base, fetchImpl).run(async (visit) => {
+    let left = await openPlanParts(visit, base, pick);
+    const editions: PlanPart[][] = [];
+    while (left.length && editions.length < MAX_EDITIONS) {
+      const newest = newestParts(left);
+      // Two terms of the same year are two editions.
+      const parts = newest.filter((p) => p.edition === newest[0].edition);
+      editions.push(parts.slice(0, MAX_PLAN_PARTS));
+      left = left.filter((p) => p.edition !== parts[0].edition);
+    }
+    const read = await readParts(visit, editions.flat());
+    const sum = (parts: PlanPart[]) => parts.reduce((n, p) => n + (p.hours ?? 0), 0);
+    return editions
+      .map((parts) => ({
+        from: parts[0].edition,
+        required: sum(parts.filter((p) => !p.elective)),
+        elective: sum(parts.filter((p) => p.elective)),
+        courses: mergeParts(parts.map((p) => read.get(p) ?? [])),
+      }))
+      .filter((e) => e.courses.length > 0);
+  });
+}
+
+/** The parts of a major's plans (the page stays on their list); none when the major isn't on the page. */
+async function openPlanParts(visit: Visit, base: string, pick: { campus: string; degree: string; major: string; collegeName: string }): Promise<PlanPart[]> {
   const { tree, fields, index, link } = await openTree(visit, base + PLANS_PATH, pick.campus, pick.degree);
   const { colleges, majors } = readMajorsTree(tree);
   const name = normalizeName(pick.major);
   const college = colleges.find((c) => normalizeName(c.name) === normalizeName(pick.collegeName));
   const major =
     majors.find((m) => normalizeName(m.name) === name && (!college || m.collegeId === college.id)) ?? majors.find((m) => normalizeName(m.name) === name);
-  if (!major) return null;
+  if (!major) return [];
   await visit.post({ ...fields, [index]: major.index, [link]: link });
-  const parts = newestParts(readPlanParts(visit.form!.body)).slice(0, MAX_PLAN_PARTS);
-  const courses: PlanCourse[] = [];
+  return readPlanParts(visit.form!.body);
+}
+
+/** The courses of each part, opened one after the other from the list. */
+async function readParts(visit: Visit, parts: PlanPart[]): Promise<Map<PlanPart, PlanCourse[]>> {
+  const out = new Map<PlanPart, PlanCourse[]>();
   for (let i = 0; i < parts.length; i++) {
     // The list's links keep their names; each post needs the list's current view state.
     const part = i === 0 ? parts[0] : (readPlanParts(visit.form!.body).find((p) => p.link === parts[i].link) ?? parts[i]);
     const details = await visit.post({ ...part.fields, [part.link]: part.link });
-    for (const c of readPlanCourses(details, parts[i])) {
-      const prev = courses.find((p) => p.code === c.code);
-      if (!prev) courses.push(c);
-      else if (!prev.hours && c.hours) prev.hours = c.hours;
-    }
+    out.set(parts[i], readPlanCourses(details, parts[i]));
     if (i < parts.length - 1) {
       const back = backLinkOf(visit.form!.body);
       if (!back) break;
       await visit.post({ [back]: back });
     }
   }
+  return out;
+}
+
+/** A plan's parts in one list, each course once, with its hours from whichever row gives them. */
+function mergeParts(lists: PlanCourse[][]): PlanCourse[] {
+  const courses: PlanCourse[] = [];
+  for (const c of lists.flat()) {
+    const prev = courses.find((p) => p.code === c.code);
+    if (!prev) courses.push(c);
+    else if (!prev.hours && c.hours) prev.hours = c.hours;
+  }
+  return courses;
+}
+
+async function readPlan(visit: Visit, base: string, pick: { campus: string; degree: string; major: string; collegeName: string }): Promise<Plan | null> {
+  const parts = newestParts(await openPlanParts(visit, base, pick)).slice(0, MAX_PLAN_PARTS);
+  const courses = mergeParts([...(await readParts(visit, parts)).values()]);
   return courses.length ? { source: 'portal', courses } : null;
 }
 

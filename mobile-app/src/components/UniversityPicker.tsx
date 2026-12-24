@@ -16,7 +16,7 @@ import { tr } from '@/lib/i18n';
 import { PICKER_UNIVERSITIES, universityById, type University } from '@/lib/portal/universities';
 import { pickerOrder, searchUniversities } from '@/lib/portal/universitySearch';
 import { UNIVERSITY_LOGOS } from '@/lib/portal/universityLogos';
-import { row, textStart } from '@/lib/rtl';
+import { inputDir, row } from '@/lib/rtl';
 import { colors } from '@/lib/theme';
 
 /** The university picked last time (its id) */
@@ -67,12 +67,15 @@ export function UniversityPicker({
   onPick,
   remember = true,
   current,
+  universities = PICKER_UNIVERSITIES,
 }: {
   onPick: (university: University) => void;
   /** Keep the pick as the import's «آخر استخدام» (the calendar keeps its own choice instead) */
   remember?: boolean;
   /** Marked «الحالية» instead of the import's last pick (the calendar's chosen university) */
   current?: string | null;
+  /** The ones to choose from (the study plan has fewer than the import) */
+  universities?: University[];
 }) {
   const [importLast, setImportLast] = useState<string | null>(null);
   const last = current !== undefined ? current : importLast;
@@ -84,7 +87,7 @@ export function UniversityPicker({
   }, [current]);
 
   const query = q.trim();
-  const shown = useMemo(() => searchUniversities(pickerOrder(PICKER_UNIVERSITIES, last), query), [last, query]);
+  const shown = useMemo(() => searchUniversities(pickerOrder(universities, last), query), [universities, last, query]);
 
   const columns = width >= 680 ? 4 : width >= 480 ? 3 : 2;
   const tileWidth = width ? Math.floor((width - GAP * (columns - 1)) / columns) : 0;
@@ -107,7 +110,7 @@ export function UniversityPicker({
           onChangeText={setQ}
           placeholder={tr('ابحث باسم الجامعة أو الكلية', 'Search by university or college name')}
           placeholderTextColor={colors.placeholder}
-          style={[styles.searchInput, { textAlign: textStart }]}
+          style={[styles.searchInput, inputDir()]}
           accessibilityLabel={tr('بحث', 'Search')}
           returnKeyType="search"
         />

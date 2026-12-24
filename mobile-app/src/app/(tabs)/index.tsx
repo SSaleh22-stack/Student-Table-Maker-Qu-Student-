@@ -152,6 +152,14 @@ const features = (): Feature[] => [
     href: '/calendar',
   },
   {
+    icon: 'book',
+    label: tr('الخطة الدراسية', 'Study plan'),
+    title: tr('الخطة الدراسية', 'Study plan'),
+    text: tr('مقررات تخصصك حسب المستوى', 'Your major’s courses by level'),
+    href: '/study-plan' as Href,
+    badge: tr('جديد', 'New'),
+  },
+  {
     icon: 'calculator',
     label: tr('المعدل', 'GPA'),
     title: tr('حاسبة المعدل', 'GPA calculator'),

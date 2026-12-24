@@ -130,6 +130,7 @@ export default function RootLayout() {
                   <Stack.Screen name="summary" />
                   <Stack.Screen name="export" />
                   <Stack.Screen name="calendar" />
+                  <Stack.Screen name="study-plan" />
                   <Stack.Screen name="gpa" />
                   <Stack.Screen name="absence" />
                   <Stack.Screen name="tutorials" />

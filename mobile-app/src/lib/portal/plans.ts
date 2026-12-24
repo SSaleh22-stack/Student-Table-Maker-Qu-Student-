@@ -31,6 +31,15 @@ export interface PlanCourse {
   level: string;
 }
 
+/** A plan course with everything the college website says about it (the study plan page shows it). */
+export interface PlanDetail extends PlanCourse {
+  /** Weekly theory and lab hours */
+  theory?: string;
+  lab?: string;
+  /** The codes to pass first, without spaces */
+  requires?: string[];
+}
+
 export interface Plan {
   /** QU's college website, QU's stu-gate, or another university's portal (./edugate.ts) */
   source: 'website' | 'stu-gate' | 'portal';
@@ -171,17 +180,59 @@ interface Track {
   courses: PlanCourse[];
 }
 
-/** The plan on a program page, by track (one unnamed track when the page has none). */
+/** A track as the program page gives it, with the plan's version and hours. */
+export interface WebsiteTrack {
+  name: string;
+  /** «رقم الإصدار»: "371" */
+  version?: string;
+  /** «إجمالي الساعات», «إجباري», «اختياري» */
+  total?: number;
+  required?: number;
+  elective?: number;
+  courses: PlanDetail[];
+}
+
+/** "COE 122، CSC111" → ["COE122", "CSC111"] */
+const requiredCodes = (text: string): string[] => [
+  ...new Set(
+    text
+      .split(/[,،;؛+/]|\sو\s/)
+      .map(planCode)
+      .filter((c) => /\d/.test(c)),
+  ),
+];
+
+/** The plan on a program page, by track (one unnamed track when the page has none): code, name, hours and level. */
 export function readWebsitePlan(html: string): Track[] {
-  const tracks: Track[] = [];
-  let track: Track | null = null;
+  return readWebsiteTracks(html).map((t) => ({
+    name: t.name,
+    courses: t.courses.map(({ code, name, hours, level }) => ({ code, name, hours, level })),
+  }));
+}
+
+/** The same with all the page says: versions, total hours, theory and lab hours, prerequisites. */
+export function readWebsiteTracks(html: string): WebsiteTrack[] {
+  const tracks: WebsiteTrack[] = [];
+  let track: WebsiteTrack | null = null;
   let level = '';
   const token =
     /<div class="track-info">([\s\S]*?)<\/div>|<summary>\s*<span class="accordion-title-text">([\s\S]*?)<\/span>|<h4[^>]*>([\s\S]*?)<\/h4>|<table class="course-table">([\s\S]*?)<\/table>/g;
   for (const m of html.matchAll(token)) {
     if (m[1] !== undefined) {
       const name = textOf(m[1].match(/اسم المسار:\s*<\/strong>([\s\S]*?)<br/)?.[1] ?? '') || textOf(m[1].match(/اسم البرنامج:\s*<\/strong>([\s\S]*?)<br/)?.[1] ?? '');
-      track = { name, courses: [] };
+      const info = textOf(m[1]);
+      const number = (label: string): number | undefined => {
+        const n = info.match(new RegExp(`${label}\\s*:\\s*(\\d+)`))?.[1];
+        return n === undefined ? undefined : Number(n);
+      };
+      track = {
+        name,
+        version: info.match(/رقم الإصدار\s*:\s*(\d+)/)?.[1],
+        total: number('إجمالي الساعات'),
+        required: number('إجباري'),
+        elective: number('اختياري'),
+        courses: [],
+      };
       tracks.push(track);
       level = '';
     } else if (m[2] !== undefined) {
@@ -199,7 +250,16 @@ export function readWebsitePlan(html: string): Track[] {
         const cell = (label: string) => textOf(row[1].match(new RegExp(`<td data-label="${label}">([\\s\\S]*?)</td>`))?.[1] ?? '');
         const code = planCode(cell('الرمز'));
         if (!code || !/\d/.test(code)) continue;
-        track.courses.push({ code, name: cell('الاسم') || code, hours: cell('الساعات') || undefined, level });
+        const requires = requiredCodes(cell('المتطلب')).filter((c) => c !== code);
+        track.courses.push({
+          code,
+          name: cell('الاسم') || code,
+          hours: cell('الساعات') || undefined,
+          level,
+          theory: cell('نظري') || undefined,
+          lab: cell('عملي') || undefined,
+          requires: requires.length ? requires : undefined,
+        });
       }
     }
   }
@@ -207,47 +267,74 @@ export function readWebsitePlan(html: string): Track[] {
 }
 
 /** One course once: the first place the plan lists it. */
-const unique = (courses: PlanCourse[]): PlanCourse[] => {
+export const unique = <T extends PlanCourse>(courses: T[]): T[] => {
   const seen = new Set<string>();
   return courses.filter((c) => (seen.has(c.code) ? false : (seen.add(c.code), true)));
 };
 
-/** The track a stu-gate major names ("… - مسار هندسة القوى الكهربائية"); all tracks together when it names none. */
+/** The track a stu-gate major names ("… - مسار هندسة القوى الكهربائية"), if it names one. */
+export function namedTrack<T extends Track>(tracks: T[], major: string): T | undefined {
+  const name = normalizeName(major);
+  return (
+    tracks.find((t) => t.name && normalizeName(t.name) === name) ??
+    tracks.find((t) => {
+      const path = normalizeName(t.name).split(' - ').pop() ?? '';
+      return path.length > 3 && name.includes(path);
+    })
+  );
+}
+
+/** The courses of the track a major names; all tracks together when it names none. */
 export function pickTrack(tracks: Track[], major: string): PlanCourse[] {
   if (tracks.length <= 1) return unique(tracks[0]?.courses ?? []);
-  const name = normalizeName(major);
-  const named = tracks.find((t) => t.name && normalizeName(t.name) === name) ?? tracks.find((t) => {
-    const path = normalizeName(t.name).split(' - ').pop() ?? '';
-    return path.length > 3 && name.includes(path);
-  });
+  const named = namedTrack(tracks, major);
   return unique(named ? named.courses : tracks.flatMap((t) => t.courses));
 }
 
-async function websitePlan(major: string, degree: string, fetchImpl: Fetch): Promise<PlanCourse[] | null> {
+/** The page of a stu-gate major's program; null when the website has none for it. */
+export async function programPage(major: string, degree: string, fetchImpl: Fetch): Promise<string | null> {
   const program = findProgram(await loadPrograms(fetchImpl), major, degree);
   if (!program) return null;
   const res = await fetchImpl(program.link, { headers: { Accept: 'text/html' }, credentials: 'omit', signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) return null;
-  const courses = pickTrack(readWebsitePlan(await res.text()), major);
+  if (!res.ok) throw new Error(`http-${res.status}`);
+  return res.text();
+}
+
+async function websitePlan(major: string, degree: string, fetchImpl: Fetch): Promise<PlanCourse[] | null> {
+  const page = await programPage(major, degree, fetchImpl);
+  if (page === null) return null;
+  const courses = pickTrack(readWebsitePlan(page), major);
   return courses.length ? courses : null;
 }
 
 /* ── stu-gate's plan ── */
 
-/** A plan list row: what to post to open it, and its edition (the newest is the highest). */
-export function readPlanRows(html: string): { fields: Record<string, string>; link: string; edition: number }[] {
+/** A plan list row: what to post to open it, its edition (the newest is the highest), first term and hours. */
+export interface PlanRow {
+  fields: Record<string, string>;
+  link: string;
+  edition: number;
+  /** «الفصل الأول 1441» */
+  from?: string;
+  /** The whole plan's hours */
+  hours?: number;
+}
+
+/** The rows of a major’s plans list. */
+export function readPlanRows(html: string): PlanRow[] {
   const src = html.indexOf('id="gpSrc"');
   if (src < 0) return [];
   const table = html.slice(src, html.indexOf('</table>', src));
   const inputs: Record<string, string> = {};
   for (const i of table.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)) inputs[decodeHtml(i[1])] = decodeHtml(i[2]);
-  const rows: { fields: Record<string, string>; link: string; edition: number }[] = [];
+  const rows: PlanRow[] = [];
   for (const tr of table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
     if (textOf(tr[1].match(/<span class="d">([\s\S]*?)<\/span>/)?.[1] ?? '---') === '---') continue;
     const link = tr[1].match(/\{'([^']+)':'\1'\}/)?.[1];
     const own = [...tr[1].matchAll(/name="([^"]+)" value="([^"]*)"/g)].map((i) => Number(i[2]));
     if (!link) continue;
-    rows.push({ fields: inputs, link, edition: Math.max(0, ...own.filter(Number.isFinite)) });
+    const span = (cls: string) => textOf(tr[1].match(new RegExp(`<span class="${cls}">([\\s\\S]*?)</span>`))?.[1] ?? '');
+    rows.push({ fields: inputs, link, edition: Math.max(0, ...own.filter(Number.isFinite)), from: span('s') || undefined, hours: Number(span('h')) || undefined });
   }
   return rows;
 }
@@ -288,6 +375,58 @@ async function stuGatePlan(pick: { campus: string; degree: string; collegeId: st
   const details = await visit.post({ ...newest.fields, [newest.link]: newest.link });
   const courses = readStuGatePlan(details);
   return courses.length ? courses : null;
+}
+
+/** One edition of a major's plan on stu-gate. */
+export interface StuGateEdition {
+  edition: number;
+  /** The college the major is listed under */
+  collegeId: string;
+  college: string;
+  from?: string;
+  hours?: number;
+  courses: PlanCourse[];
+}
+
+/**
+ * Every edition stu-gate lists for a major on its campus. The same major can be listed under two
+ * colleges (before and after a merge), each with its own edition: the picked college's come first.
+ * A list has several rows for one edition, and each opens the whole plan, so one row is read.
+ */
+export async function stuGateEditions(
+  pick: { campus: string; degree: string; collegeId: string; major: string },
+  fetchImpl: Fetch,
+): Promise<StuGateEdition[]> {
+  const visit = new Visit(fetchImpl);
+  const openMajors = async () => {
+    await visit.open(PLANS_URL);
+    return readMajors(await showMajors(visit, pick.campus, pick.degree));
+  };
+  const first = await openMajors();
+  const same = first.majors.filter((m) => m.name === pick.major).sort((a, b) => Number(b.collegeId === pick.collegeId) - Number(a.collegeId === pick.collegeId));
+  const out: StuGateEdition[] = [];
+  let fresh = true;
+  for (const major of same) {
+    const seen = new Set<number>();
+    for (;;) {
+      // Each list is reached from the majors page: going back in the same visit isn't possible.
+      if (!fresh) await openMajors();
+      fresh = false;
+      const list = await visit.post({ select2: pick.campus, select1: pick.degree, index: major.index, commandLink: 'commandLink' });
+      const row = readPlanRows(list)
+        .sort((a, b) => b.edition - a.edition)
+        .find((r) => !seen.has(r.edition));
+      if (!row) break;
+      seen.add(row.edition);
+      const courses = readStuGatePlan(await visit.post({ ...row.fields, [row.link]: row.link }));
+      if (courses.length) {
+        const college = first.colleges.find((c) => c.id === major.collegeId)?.name ?? '';
+        out.push({ edition: row.edition, collegeId: major.collegeId, college, from: row.from, hours: row.hours, courses });
+      }
+      if (new Set(readPlanRows(list).map((r) => r.edition)).size <= seen.size) break;
+    }
+  }
+  return out;
 }
 
 /**
