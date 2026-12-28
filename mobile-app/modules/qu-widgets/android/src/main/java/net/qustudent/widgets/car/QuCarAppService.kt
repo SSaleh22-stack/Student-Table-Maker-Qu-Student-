@@ -3,13 +3,15 @@ package net.qustudent.widgets.car
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import androidx.car.app.CarAppService
+import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 import net.qustudent.widgets.WidgetStore
 
 /**
- * Android Auto (Car App Library, category POI): today's lectures with their buildings (a tap starts
+ * Android Auto (Car App Library, category POI; also NAVIGATION in builds with full-screen notebook
+ * pages, plugins/withCarApps.ts): today's lectures with their buildings (a tap starts
  * navigation there), the tasks, the academic calendar and, when turned on, the notebooks. It reads
  * the same snapshot as the home-screen widgets (WidgetData.kt), so it works without opening the app.
  *
@@ -42,11 +44,14 @@ class QuCarAppService : CarAppService() {
       handle(intent)
     }
 
-    /** The Navigate button of the before-lecture alert (LectureAlerts.kt). */
     private fun handle(intent: Intent) {
-      if (intent.action != LectureAlerts.ACTION_NAVIGATE) return
-      val room = intent.getStringExtra(LectureAlerts.EXTRA_ROOM) ?: return
-      navigate(carContext, room, CarTxt(WidgetStore.load(carContext)?.ar ?: true))
+      val c = CarTxt(WidgetStore.load(carContext)?.ar ?: true)
+      when (intent.action) {
+        // The Navigate button of the before-lecture alert (LectureAlerts.kt).
+        LectureAlerts.ACTION_NAVIGATE -> navigate(carContext, intent.getStringExtra(LectureAlerts.EXTRA_ROOM) ?: return, c)
+        // Only in builds with full-screen notebook pages, which count as a navigation app.
+        CarContext.ACTION_NAVIGATE -> passToMaps(carContext, intent.data, c)
+      }
     }
   }
 }

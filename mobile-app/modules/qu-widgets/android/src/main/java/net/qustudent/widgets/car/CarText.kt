@@ -61,6 +61,7 @@ internal class CarTxt(val ar: Boolean) {
     listOf(kind, if (section.isNotEmpty()) "${x.section} $section" else "").filter { it.isNotEmpty() }.joinToString(" · ")
   val noneSoon get() = t("لا محاضرات في الأسبوعين القادمين", "No lectures in the next two weeks")
   val cantNavigate get() = t("تعذّر بدء الملاحة", "Couldn't start navigation")
+  val openMaps get() = t("إذا لم تبدأ الملاحة فافتح خرائط قوقل", "If navigation doesn't start, open Google Maps")
   val navigate get() = t("ابدأ الملاحة", "Navigate")
   val navigateShort get() = t("ملاحة", "Navigate")
 
@@ -151,6 +152,10 @@ internal class CarTxt(val ar: Boolean) {
   val next get() = t("التالية", "Next")
   val firstPage get() = t("هذه أول صفحة", "This is the first page")
   val lastPage get() = t("هذه آخر صفحة", "This is the last page")
+  val pagesWhenStopped get() = t("الصفحات تُعرض عند التوقف فقط", "Pages show only while stopped")
+  val stopToRead get() = t("أوقف السيارة لمتابعة القراءة", "Stop the car to keep reading")
+  /** Said on the car while the phone asks for the permission. */
+  val allowSpeed get() = t("اسمح من الجوال بقراءة السرعة لإخفاء الصفحة أثناء القيادة", "Allow reading the speed on your phone, to hide pages while driving")
   val noNotebooks get() = t("لا مذكرات بعد", "No notebooks yet")
   val openAppForNotebooks get() = t("افتح التطبيق مرة لتظهر مذكراتك هنا", "Open the app once to see your notebooks here")
   /** The app saves page pictures for the car when it starts and when it goes to the background. */

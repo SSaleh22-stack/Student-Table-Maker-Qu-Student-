@@ -1,10 +1,12 @@
 package net.qustudent.widgets.car
 
+import android.app.ActivityOptions
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.view.Display
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.constraints.ConstraintManager
@@ -24,6 +26,7 @@ import net.qustudent.widgets.Ticker
 import net.qustudent.widgets.WTask
 import net.qustudent.widgets.WidgetStore
 import net.qustudent.widgets.cancelReminders
+import java.net.URLDecoder
 
 /** Teal, the app's accent, for icons on dark car screens. */
 internal const val TEAL = 0xFF3CC4DAL
@@ -119,6 +122,46 @@ internal fun navigate(c: CarContext, room: String, txt: CarTxt) {
   } catch (_: Exception) {
     CarToast.makeText(c, txt.d(txt.cantNavigate), CarToast.LENGTH_LONG).show()
   }
+}
+
+/**
+ * A request to navigate that the car sent to this app. Android Auto sends them to the navigation app
+ * opened last, and a build with full-screen notebook pages counts as one (plugins/withCarApps.ts), so
+ * its own arrow on a lecture, or a voice command, can come back here. Google Maps on the phone takes
+ * it over, and guides on the car's screen; a line says what to do if the phone doesn't let it open.
+ */
+internal fun passToMaps(c: CarContext, request: Uri?, txt: CarTxt) {
+  val place = navigationTarget(request?.encodedSchemeSpecificPart) ?: return
+  try {
+    c.startActivity(
+      Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(place)))
+        .setPackage("com.google.android.apps.maps")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      // On the phone's screen: this context belongs to the car's.
+      ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle(),
+    )
+  } catch (_: Exception) {
+  }
+  CarToast.makeText(c, txt.d(txt.openMaps), CarToast.LENGTH_LONG).show()
+}
+
+/** The place in a "geo:" request, after its scheme: "0,0?q=a+place" → "a place"; "26.3,43.7" → itself. */
+internal fun navigationTarget(geo: String?): String? {
+  if (geo.isNullOrBlank()) return null
+  val q = geo.substringAfter('?', "").split('&').firstOrNull { it.startsWith("q=") }?.removePrefix("q=")
+  val place = try {
+    URLDecoder.decode(if (q.isNullOrBlank()) geo.substringBefore('?') else q, "UTF-8").trim()
+  } catch (_: Exception) {
+    return null
+  }
+  return place.takeIf { it.isNotEmpty() && it != "0,0" }
+}
+
+/** The permissions this build's manifest asks for (the car screens' switches: plugins/withCarApps.ts). */
+internal fun CarContext.askedPermissions(): Set<String> = try {
+  packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS).requestedPermissions?.toSet() ?: emptySet()
+} catch (_: Exception) {
+  emptySet()
 }
 
 /**

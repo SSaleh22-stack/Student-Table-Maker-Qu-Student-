@@ -236,6 +236,7 @@
         {
           "androidAuto": true,
           "carNotebooks": true,
+          "carNotebookFullScreen": false,
           "carPlayEntitlement": "com.apple.developer.carplay-driving-task"
         }
       ],

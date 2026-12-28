@@ -17,6 +17,8 @@ type QuWidgetsModule = {
    * so the app should save page pictures for it (src/notebook/export/carPages.ts). Missing on iOS.
    */
   carNotebooksWanted?(): boolean;
+  /** Android: pixels across those pictures (more when an opened page fills the car's screen). */
+  carPageWidth?(): number;
 };
 
 // Missing on web, in Expo Go and in builds made before the widgets were added.
@@ -48,6 +50,16 @@ export function carNotebooksWanted(): boolean {
     return native?.carNotebooksWanted?.() === true;
   } catch {
     return false;
+  }
+}
+
+/** Pixels across a page picture for Android Auto; null in builds that don't say (see carPageWidth above). */
+export function carPageWidth(): number | null {
+  try {
+    const w = native?.carPageWidth?.();
+    return typeof w === 'number' && w > 0 ? w : null;
+  } catch {
+    return null;
   }
 }
 

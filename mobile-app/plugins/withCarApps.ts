@@ -19,8 +19,17 @@
  *   while parked. Google's rules for places apps allow no pictures other than icons, so it has its own
  *   switch: set it to false if the car review objects, and the rest of the car screen stays.
  *   It also asks for the car's drawing surface (ACCESS_SURFACE and MAP_TEMPLATES): an opened page is
- *   drawn on the surface of the map template, the only way a places app can fill the screen with it
+ *   drawn on the surface of the map template, beside the card that template always keeps
  *   (car/PageSurface.kt). Off, neither permission is asked for.
+ *
+ * - carNotebookFullScreen: true lets an opened page fill the whole car screen with nothing on it (with
+ *   carNotebooks only). Android Auto has one screen without a card, NavigationTemplate, and opens it
+ *   only to apps declared as navigation apps, so this declares that category too, with its permission,
+ *   and the permission to read the car's speed (pages hide while driving). What that brings:
+ *     - Google's review most likely refuses it: navigation apps must give turn-by-turn directions.
+ *       Keep it off in builds for open testing and production; internal testing has no car review.
+ *     - Android Auto sends navigation requests to the navigation app opened last. That can now be this
+ *       app, also for its own lecture arrow: it hands them to Google Maps (car/CarCommon.kt passToMaps).
  */
 import {
   AndroidConfig,
@@ -35,15 +44,23 @@ export interface CarAppsProps {
   androidAuto?: boolean;
   carPlayEntitlement?: string;
   carNotebooks?: boolean;
+  carNotebookFullScreen?: boolean;
 }
 
 const CAR_SERVICE = 'net.qustudent.widgets.car.QuCarAppService';
 /** The car's drawing surface, for the notebooks tab's full-screen page (car/PageSurface.kt). */
 const SURFACE_PERMISSIONS = ['androidx.car.app.ACCESS_SURFACE', 'androidx.car.app.MAP_TEMPLATES'];
+/** The same for a page that fills the screen, and the car's speed (car/CarMotion.kt). */
+const FULL_SCREEN_PERMISSIONS = [
+  'androidx.car.app.ACCESS_SURFACE',
+  'androidx.car.app.NAVIGATION_TEMPLATES',
+  'com.google.android.gms.permission.CAR_SPEED',
+];
+const CAR_PERMISSIONS = new Set([...SURFACE_PERMISSIONS, ...FULL_SCREEN_PERMISSIONS]);
 const CARPLAY_DELEGATE = 'QUCarPlaySceneDelegate';
 const CARPLAY_ROLE = 'CPTemplateApplicationSceneSessionRoleApplication';
 
-const withAndroidAuto: ConfigPlugin<{ notebooks: boolean }> = (config, { notebooks }) =>
+const withAndroidAuto: ConfigPlugin<{ notebooks: boolean; fullScreen: boolean }> = (config, { notebooks, fullScreen }) =>
   withAndroidManifest(config, (cfg) => {
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(cfg.modResults);
     AndroidConfig.Manifest.addMetaDataItemToMainApplication(app, 'com.google.android.gms.car.application', '@xml/qw_car_app_desc', 'resource');
@@ -64,14 +81,17 @@ const withAndroidAuto: ConfigPlugin<{ notebooks: boolean }> = (config, { noteboo
       'intent-filter': [
         {
           action: [{ $: { 'android:name': 'androidx.car.app.CarAppService' } }],
-          category: [{ $: { 'android:name': 'androidx.car.app.category.POI' } }],
+          category: ['POI', ...(fullScreen ? ['NAVIGATION'] : [])].map((c) => ({
+            $: { 'android:name': `androidx.car.app.category.${c}` },
+          })),
         },
       ],
     });
     app.service = services;
 
-    const asked = (cfg.modResults.manifest['uses-permission'] ?? []).filter((p) => !SURFACE_PERMISSIONS.includes(p.$['android:name']));
-    if (notebooks) SURFACE_PERMISSIONS.forEach((name) => asked.push({ $: { 'android:name': name } }));
+    const asked = (cfg.modResults.manifest['uses-permission'] ?? []).filter((p) => !CAR_PERMISSIONS.has(p.$['android:name']));
+    const needed = fullScreen ? FULL_SCREEN_PERMISSIONS : notebooks ? SURFACE_PERMISSIONS : [];
+    needed.forEach((name) => asked.push({ $: { 'android:name': name } }));
     cfg.modResults.manifest['uses-permission'] = asked;
     return cfg;
   });
@@ -111,7 +131,10 @@ const withCarPlay: ConfigPlugin<string> = (config, entitlement) => {
 };
 
 const withCarApps: ConfigPlugin<CarAppsProps | void> = (config, props) => {
-  if (props?.androidAuto) config = withAndroidAuto(config, { notebooks: props.carNotebooks === true });
+  if (props?.androidAuto) {
+    const notebooks = props.carNotebooks === true;
+    config = withAndroidAuto(config, { notebooks, fullScreen: notebooks && props.carNotebookFullScreen === true });
+  }
   const entitlement = props?.carPlayEntitlement;
   if (entitlement) {
     if (!/^com\.apple\.developer\.carplay-[a-z-]+$/.test(entitlement)) {

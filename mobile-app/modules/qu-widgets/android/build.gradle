@@ -40,4 +40,6 @@ dependencies {
   implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
   // Android Auto (car/): declared in the app's manifest only when app.json turns it on (plugins/withCarApps.ts).
   implementation 'androidx.car.app:app:1.7.0'
+  // The car's speed on Android Auto (car/CarMotion.kt); without the permission nothing is read.
+  implementation 'androidx.car.app:app-projected:1.7.0'
 }
