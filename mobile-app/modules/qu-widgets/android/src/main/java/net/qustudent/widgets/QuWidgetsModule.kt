@@ -26,5 +26,11 @@ class QuWidgetsModule : Module() {
       val context = appContext.reactContext ?: return@Function false
       net.qustudent.widgets.car.CarNotebooksFlag.wanted(context)
     }
+
+    // How wide those pictures should be: wider when an opened page fills the car's screen.
+    Function("carPageWidth") {
+      val context = appContext.reactContext ?: return@Function 0
+      net.qustudent.widgets.car.CarNotebooksFlag.pageWidth(context)
+    }
   }
 }

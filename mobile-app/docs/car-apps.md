@@ -15,7 +15,7 @@ without opening the app. Holidays and the academic calendar are respected the sa
 | Holiday | The holiday's name and "تعود الدراسة … · بعد 9 أيام". | Same, as the list's empty message. |
 | **المهام** | Overdue, today's and tomorrow's open tasks (no count in the tab's title: see below). A tap ticks a task off; it stays as "تمّت · اضغط مرة أخرى للتراجع" until the car screen closes. A timer icon for quizzes, a sheet for homework (guessed from the title). Tasks with notes get a button that opens the notes, shown only while parked. | Same, without the notes (CarPlay has no parked mode). |
 | **التقويم** | The academic calendar: closing soon (withdrawal, transfers…), going on now, coming up; a tap opens the event, and the final exams list each course's exam period. | Same. |
-| **المذكرات** | Only when `carNotebooks` is on (below): the notebooks changed last, read only. A notebook opens its pages, a page opens with Previous and Next; opening works only while parked. On cars with Car App API level 7 the page is drawn on the screen itself and fills it at full height beside a small card with the buttons (`car/PageSurface.kt`); older cars show it as a pane's side picture. | — (not allowed for driving-task apps) |
+| **المذكرات** | Only when `carNotebooks` is on (below): the notebooks changed last, read only. A notebook opens its pages, a page opens with Previous and Next; opening works only while parked. On cars with Car App API level 7 the page is drawn on the screen itself and fills it at full height beside a small card with the buttons (`car/PageSurface.kt`); older cars show it as a pane's side picture. With `carNotebookFullScreen` on (below) it fills the whole screen with no card. | — (not allowed for driving-task apps) |
 
 Cars whose Android Auto is older than car API level 6 can't show tabs: they get the Lectures tab as one
 list. All text follows the app's language (Arabic or English).
@@ -53,7 +53,7 @@ once CarPlay is on). Android may deliver it a few minutes late when the phone do
 | --- | --- |
 | Car data in the snapshot | `src/lib/carData.ts` (tests: `tests/lib/carData.test.ts`) |
 | Android Auto | `modules/qu-widgets/android/src/main/java/net/qustudent/widgets/car/` |
-| Notebook page pictures (Android) | `src/notebook/export/carPages.ts` → `notebooks/<id>/car/<n>.png` (shown at most 256 px in grids, 480 px opened; `CarArt` sizes) |
+| Notebook page pictures (Android) | `src/notebook/export/carPages.ts` → `notebooks/<id>/car/<n>.png` (shown at most 256 px in grids, 480 px opened; `CarArt` sizes), or `<n>.jpg` 1200 px wide with `carNotebookFullScreen` |
 | CarPlay scene | `modules/qu-widgets/ios/CarPlaySceneDelegate.swift` |
 | Before-lecture alert | `car/LectureAlerts.kt` (Android), `src/lib/lectureAlerts.ts` (iOS) |
 | On/off switches | `plugins/withCarApps.ts`, set in `app.json` |
@@ -70,6 +70,7 @@ Turned on, `app.json` has:
 ["./plugins/withCarApps", {
   "androidAuto": true,
   "carNotebooks": true,
+  "carNotebookFullScreen": false,
   "carPlayEntitlement": "com.apple.developer.carplay-driving-task"
 }]
 ```
@@ -81,12 +82,35 @@ Turned on, `app.json` has:
   (`androidx.car.app.ACCESS_SURFACE` and `androidx.car.app.MAP_TEMPLATES`): a places app may draw only
   on the surface of `MapWithContentTemplate`, which is how an opened page fills the screen. Turning a
   page only draws again, so it never counts towards the car's limit of screens in a row.
+- `carNotebookFullScreen` (off; chosen by the user on 28 December 2026 from the Figma file "QU Student —
+  Car PDF full screen", option B) lets an opened page fill the whole car screen. See the next section
+  before turning it on.
 - Leave out a key, or set `androidAuto` to `false`, and that platform is built exactly as before.
 
 `android/` is generated, so after changing `androidAuto` run `npx expo prebuild --platform android --no-install`
 again before a local build. It rebuilds `android/` from scratch: set `versionCode` again in
 `android/app/build.gradle` afterwards (it goes back to 1), and put back `package.json`'s `android`
 and `ios` scripts, which it rewrites. EAS builds run prebuild themselves.
+
+### A page with no card (`carNotebookFullScreen`)
+
+`MapWithContentTemplate`, the only drawing screen for places apps, always keeps a card beside the page.
+`NavigationTemplate` has none, and hides its buttons after a few seconds, but Android Auto opens it only
+to apps that declare the **navigation** category. So this switch adds that category to POI, and asks for
+`androidx.car.app.NAVIGATION_TEMPLATES` and the car's speed (`com.google.android.gms.permission.CAR_SPEED`).
+
+- The page is as wide as the screen and starts at its top. Drag to read on; pinch, double tap or + and −
+  to zoom (`car/PageView.kt`). Next, previous and close are at the top; the page's number shows for 3
+  seconds after it opens.
+- While the car moves the page is replaced by «الصفحات تُعرض عند التوقف فقط» and comes back when it stops
+  (`car/CarMotion.kt`). The phone asks for the speed permission the first time a page is opened. Without
+  it, or in a car that doesn't share its speed, the page stays on while driving.
+- **Google's review will most likely refuse it**: navigation apps must give turn-by-turn directions
+  (quality rules NF-1 to NF-7). Closed testing only reports it; open testing and production block, and
+  hold every update of the app. **Internal testing has no car review**, so that is where to try it.
+- **Navigation requests.** Android Auto sends "navigate to…" to the navigation app opened last. With this
+  switch on that can be QU Student itself, for voice commands and for its own lecture arrow. The app then
+  opens Google Maps on the phone with the place (`passToMaps`). Check this in the car first.
 
 ## Android Auto
 
